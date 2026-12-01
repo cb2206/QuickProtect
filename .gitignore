@@ -44,3 +44,6 @@ dotnet/native/
 
 # Launch-video render output (/brag skill)
 brag-output/
+
+# Porkbun API key lives in ~/.config/porkbun/env, never in a repo (this repo is public)
+.porkbun.env
