@@ -7,6 +7,11 @@ final class HotkeyManagerTests: XCTestCase {
         XCTAssertEqual(HotkeyManager.carbonModifiers(from: .command), UInt32(cmdKey))
     }
 
+    func testCarbonModifiersCombined() {
+        let mods = HotkeyManager.carbonModifiers(from: [.command, .shift])
+        XCTAssertEqual(mods, UInt32(cmdKey) | UInt32(shiftKey))
+    }
+
     func testCarbonModifiersAll() {
         let mods = HotkeyManager.carbonModifiers(from: [.command, .shift, .option, .control])
         XCTAssertEqual(mods, UInt32(cmdKey) | UInt32(shiftKey) | UInt32(optionKey) | UInt32(controlKey))

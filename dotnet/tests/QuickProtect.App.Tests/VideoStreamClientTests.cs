@@ -33,17 +33,19 @@ public class VideoStreamClientTests
         catch { return false; }
     }
 
+    private static bool EngineRequired => Environment.GetEnvironmentVariable("QUICKPROTECT_REQUIRE_ENGINE") == "1";
+
     /// <summary>
     /// Whether the live-decode tests can run here. Where they must run (the
-    /// Linux CI leg sets QUICKPROTECT_REQUIRE_ENGINE), a missing binary or
-    /// library fails them instead of letting them pass without testing anything.
+    /// Linux CI leg sets QUICKPROTECT_REQUIRE_ENGINE), a missing binary,
+    /// encoder or library fails them instead of letting them pass without testing anything.
     /// </summary>
     private static bool EngineAvailable()
     {
         var binary = FfmpegBinaryAvailable();
         if (binary) FfmpegEngine.Initialize();
         var available = binary && FfmpegEngine.IsAvailable;
-        if (Environment.GetEnvironmentVariable("QUICKPROTECT_REQUIRE_ENGINE") == "1")
+        if (EngineRequired)
             Assert.True(available, $"ffmpeg binary: {binary}, engine libraries: {FfmpegEngine.IsAvailable}");
         return available;
     }
@@ -81,7 +83,7 @@ public class VideoStreamClientTests
             if (server!.HasExited)
             {
                 var err = await server.StandardError.ReadToEndAsync();
-                if (err.Contains("Unknown encoder", StringComparison.OrdinalIgnoreCase)) return;
+                if (!EngineRequired && err.Contains("Unknown encoder", StringComparison.OrdinalIgnoreCase)) return;
                 Assert.Fail($"ffmpeg server exited early: {err}");
             }
 
@@ -184,7 +186,7 @@ public class VideoStreamClientTests
             if (server!.HasExited)
             {
                 var err = await server.StandardError.ReadToEndAsync();
-                if (err.Contains("Unknown encoder", StringComparison.OrdinalIgnoreCase)) return;
+                if (!EngineRequired && err.Contains("Unknown encoder", StringComparison.OrdinalIgnoreCase)) return;
                 Assert.Fail($"ffmpeg server exited early: {err}");
             }
 

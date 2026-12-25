@@ -62,14 +62,15 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg dbus-daemon >/dev/null
           wait "$natives"
-          command -v ffmpeg dbus-daemon
+          command -v ffmpeg
+          command -v dbus-daemon
           echo "QUICKPROTECT_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
 
       # Builds the whole solution (warnings are errors, analyzers on) and
-      # runs both test projects.
+      # runs both test projects. A hung test fails after 5 minutes.
       - name: Build and test
         working-directory: dotnet
-        run: dotnet test QuickProtect.sln --no-restore
+        run: dotnet test QuickProtect.sln --no-restore -- RunConfiguration.TestSessionTimeout=300000
 
   # One platform is enough: the result does not depend on the OS, and on its own
   # it does not hold up the tests.

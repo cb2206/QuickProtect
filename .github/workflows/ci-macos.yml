@@ -42,7 +42,7 @@ jobs:
       # Nothing here reads the editor index, so the compiler need not write it.
       - name: Run tests
         working-directory: macos
-        run: xcodebuild test -scheme QuickProtect -destination 'platform=macOS' -quiet COMPILER_INDEX_STORE_ENABLE=NO
+        run: xcodebuild test -scheme QuickProtect -destination 'platform=macOS' -quiet COMPILER_INDEX_STORE_ENABLE=NO SWIFT_COMPILATION_MODE=wholemodule
 
       - name: SwiftLint (strict)
         working-directory: macos

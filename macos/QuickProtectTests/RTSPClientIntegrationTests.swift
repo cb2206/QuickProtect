@@ -53,8 +53,8 @@ final class RTSPClientIntegrationTests: XCTestCase {
         client.connect(to: url)
         XCTAssertTrue(pump(until: { CertificateTrust.Store().pending(host: "127.0.0.1") != nil }, timeout: 6),
                       "the server's key was never refused")
-        // Longer than an accepted connection needs to its first frame (1 s GOP).
-        XCTAssertFalse(pump(until: { client.hasFrame }, timeout: 2))
+        // Several times what an accepted connection needs to its first frame (1 s GOP).
+        XCTAssertFalse(pump(until: { client.hasFrame || client.isConnected }, timeout: 4))
         client.disconnect()
     }
 
@@ -151,6 +151,8 @@ final class RTSPClientIntegrationTests: XCTestCase {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: try XCTUnwrap(Self.path(of: tool)))
         p.arguments = args
+        // mediamtx drops an auto.key/auto.crt pair into its working directory.
+        p.currentDirectoryURL = workDir
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         try p.run()
