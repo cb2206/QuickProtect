@@ -309,9 +309,7 @@ public sealed class GridLayout
         // not a sum: the large tile's last few percent must not cost the small
         // ones most of their size. `fill` counts against black bars.
         var fill = (mainArea + stripArea) / (block.Size.Width * block.Size.Height);
-        // A panorama can cover more than a portrait "large" tile; last resort.
-        var standsOut = strip.Frames.Values.Max(f => f.Area) < mainArea ? 1 : 0.1;
-        return (block, Math.Pow(mainArea, 0.7) * Math.Pow(stripArea, 0.3) * fill * standsOut);
+        return (block, Math.Pow(mainArea, 0.7) * Math.Pow(stripArea, 0.3) * fill);
     }
 
     /// <summary>Puts the strip next to the large tile, the two centred on each other.</summary>

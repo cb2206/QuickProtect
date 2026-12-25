@@ -683,12 +683,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ft.PtzStopAll();
         SecondaryTile = null;
         FocusTile = null;
+        // Opened with a camera enlarged, the panel hasn't started the grid yet.
+        // This camera's tile takes its stream over before the enlarged one lets go.
+        if (!_panelHidden && Tiles.FirstOrDefault(t => t.Camera.Id == ft.Camera.Id) is { IsStarted: false } same)
+            _ = same.StartAsync();
         pip?.Dispose();
         ft.Dispose(); // releases the high-quality desire → shared stream settles back down
         foreach (var tile in Tiles) tile.GridHidden = false;
         // The panel may have changed meanwhile; tiles that need another quality take turns.
         OnGridChanged();
-        // Opened with a camera enlarged, the panel hasn't started the grid yet.
         if (!_panelHidden) StartInTurns(Tiles.Where(t => !t.IsStarted).ToList());
     }
 
@@ -716,7 +719,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Start streams top-left → bottom-right in a 90ms cascade (macOS behavior):
+    /// Start streams top-left → bottom-right in a cascade, like macOS:
     /// the grid lights up progressively instead of contending all at once.
     /// </summary>
     public void StartAll()
@@ -726,13 +729,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Each start may be a request, and the console takes only 10 a second.</summary>
+    private const int StartIntervalMs = 110;
+
     private void StartInTurns(IReadOnlyList<CameraTileViewModel> tiles)
     {
         for (var i = 0; i < tiles.Count; i++)
         {
             var tile = tiles[i];
             if (i == 0) { _ = tile.StartAsync(); continue; }
-            _ = Task.Delay(i * 90).ContinueWith(_ => Dispatcher.UIThread.Post(() =>
+            _ = Task.Delay(i * StartIntervalMs).ContinueWith(_ => Dispatcher.UIThread.Post(() =>
             {
                 // Hidden, or removed from the grid, in the meantime.
                 if (!_panelHidden && Tiles.Contains(tile)) _ = tile.StartAsync();

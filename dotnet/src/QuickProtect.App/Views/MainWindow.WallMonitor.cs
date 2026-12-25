@@ -14,13 +14,18 @@ public partial class MainWindow
 {
     private WallMonitorController.Display? _wallDisplay;
     private DispatcherTimer? _wallTimer;
+    private bool _wallTakesKeyboard;
 
     /// <summary>The display the wall monitor was sent to; null when the panel isn't one.</summary>
     public PixelRect? WallMonitorBounds => Vm is { IsWallMonitor: true } ? _wallDisplay?.Bounds : null;
 
     /// <summary>Fills <paramref name="display"/> with the grid. The panel must be showing.</summary>
-    public void FillDisplay(WallMonitorController.Display display)
+    /// <param name="takeKeyboard">The user just picked the display. Filling it again
+    /// later, after a display change, leaves the keyboard where it is.</param>
+    public void FillDisplay(WallMonitorController.Display display, bool takeKeyboard = false)
     {
+        // Still on its way there: what the user asked for stands.
+        _wallTakesKeyboard = takeKeyboard || (_wallTakesKeyboard && _wallTimer is { IsEnabled: true });
         _wallDisplay = display;
         var attempts = 0;
         var next = 0;
@@ -37,7 +42,7 @@ public partial class MainWindow
             {
                 _wallTimer.Stop();
                 // Moving it there left the keyboard behind.
-                if (IsOverlay && !OpensQuietly) Hyprland.FocusWindow(Title ?? "");
+                if (IsOverlay && _wallTakesKeyboard) Hyprland.FocusWindow(Title ?? "");
                 return;
             }
             if (++attempts > 20)

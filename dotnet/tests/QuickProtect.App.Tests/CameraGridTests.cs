@@ -295,6 +295,21 @@ public class CameraGridTests(ITestOutputHelper output)
         PumpUntil(() => vm.Tiles.All(t => t.IsStarted));
     });
 
+    /// <summary>…and its own tile takes over the running stream instead of stopping it and asking for a new one.</summary>
+    [Fact]
+    public void The_camera_left_keeps_its_stream() => WithStreams(3, (h, vm, allocator) =>
+    {
+        vm.Focus(Tile(vm, "cam1").Camera);
+        vm.PanelHidden();
+        vm.StopAll();
+        vm.PanelShown();
+        PumpFor(TimeSpan.FromMilliseconds(200));
+        var enlarged = vm.FocusTile!.Client;
+        Assert.NotNull(enlarged);
+        vm.ExitFocus();
+        Assert.Same(enlarged, Tile(vm, "cam1").Client);
+    });
+
     /// <summary>The console takes 10 requests a second.</summary>
     [Fact]
     public void A_full_grid_does_not_start_all_at_once() => WithStreams(8, (_, _, allocator) =>

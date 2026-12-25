@@ -50,6 +50,7 @@ public sealed class WallMonitorController : IDisposable
     private readonly IDisposable? _hyprlandEvents;
     private DispatcherTimer? _reconcile;
     private DispatcherTimer? _forget;
+    private DispatcherTimer? _stillRunning;
     private bool _active;
     private bool _keepSetting;
     private bool _closedByWindowManager;
@@ -109,6 +110,7 @@ public sealed class WallMonitorController : IDisposable
     public void Toggle(string display)
     {
         StopForgetting();
+        NotQuitting();
         if (IsActiveOn(display))
         {
             _panel()?.Hide();
@@ -127,11 +129,31 @@ public sealed class WallMonitorController : IDisposable
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>The app is quitting: windows closing from here on don't end the mode.</summary>
+    /// <summary>
+    /// The app is quitting: windows closing from here on don't end the mode.
+    /// A shutdown the desktop asks for can still be called off (the panel and
+    /// the settings hide instead of closing, which does just that), so an app
+    /// that is still there a while later carries on.
+    /// </summary>
     public void Quitting()
     {
+        NotQuitting();
         _quitting = true;
         StopForgetting();
+        _stillRunning = new DispatcherTimer { Interval = ClosedByWindowManagerGrace };
+        _stillRunning.Tick += (_, _) =>
+        {
+            NotQuitting();
+            Reconcile();
+        };
+        _stillRunning.Start();
+    }
+
+    private void NotQuitting()
+    {
+        _stillRunning?.Stop();
+        _stillRunning = null;
+        _quitting = false;
     }
 
     /// <summary>The window manager asked the panel to close; <see cref="PanelHidden"/> follows.</summary>
@@ -221,7 +243,7 @@ public sealed class WallMonitorController : IDisposable
                     vm.ExitFocus();
                     vm.IsWallMonitor = true;
                 }
-                panel.FillDisplay(display);
+                panel.FillDisplay(display, takeKeyboard: asked);
                 _awake.Start();
                 break;
         }
@@ -231,6 +253,7 @@ public sealed class WallMonitorController : IDisposable
     public void Dispose()
     {
         _reconcile?.Stop();
+        _stillRunning?.Stop();
         StopForgetting();
         _hyprlandEvents?.Dispose();
         _awake.Dispose();
