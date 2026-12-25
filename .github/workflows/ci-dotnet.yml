@@ -35,8 +35,14 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
-          cache: true
-          cache-dependency-path: dotnet/**/packages.lock.json
+
+      # Restoring is the slowest step on Windows, and D: is the faster disk there.
+      # (Caching the packages does not pay: they are ~1 GB, so fetching the cache
+      # takes as long as the restore.)
+      - name: Packages on the fast disk
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo 'NUGET_PACKAGES=D:\nuget-packages' >> "$GITHUB_ENV"
 
       # Locked mode: the committed packages.lock.json files are the only
       # versions allowed — a drifted or tampered feed fails here.
@@ -76,8 +82,6 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
-          cache: true
-          cache-dependency-path: dotnet/**/packages.lock.json
 
       - name: Restore (locked)
         working-directory: dotnet
@@ -103,8 +107,6 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
-          cache: true
-          cache-dependency-path: dotnet/**/packages.lock.json
 
       - name: Build tarball
         run: dotnet/scripts/package-linux.sh --rid ${{ matrix.rid }}
