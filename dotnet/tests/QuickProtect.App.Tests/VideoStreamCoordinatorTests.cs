@@ -339,4 +339,121 @@ public class VideoStreamCoordinatorTests
         await Task.Delay(300);
         Assert.Single(svc.Snapshot(), x => x == "create a medium");
     }
+
+    // MARK: - Switches that overlap (the macOS StreamTiersTests cases)
+
+    /// <summary>Clicked, then Esc before the controller answered: nothing to switch, one allocation to give back.</summary>
+    [Fact]
+    public async Task A_quick_look_gives_its_allocation_back_and_leaves_the_tile_alone()
+    {
+        var svc = new FakeAllocator();
+        using var coord = Coord(svc);
+        using var grid = coord.Acquire(Cam("a"), "low");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a low")));
+
+        var gate = svc.Gate = new TaskCompletionSource();
+        var focus = coord.Acquire(Cam("a"), "high");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a high")));
+        focus.Dispose();
+        svc.Gate = null;
+        gate.SetResult();
+
+        Assert.True(await svc.WaitFor(c => c.Contains("release a high")));
+        await Task.Delay(1000); // past the downgrade settle and the switch grace
+        Assert.Equal(new[] { "create a low", "create a high", "release a high" }, svc.Snapshot());
+    }
+
+    /// <summary>The same look, a moment longer: the tile must come back down to its own quality.</summary>
+    [Fact]
+    public async Task A_look_that_reached_high_settles_back_without_losing_the_low_stream()
+    {
+        var svc = new FakeAllocator();
+        using var coord = Coord(svc);
+        using var grid = coord.Acquire(Cam("a"), "low");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a low")));
+        var focus = coord.Acquire(Cam("a"), "high");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a high")));
+        focus.Dispose();
+
+        Assert.True(await svc.WaitFor(c => c.Contains("release a high")));
+        await Task.Delay(800);
+        var calls = svc.Snapshot();
+        Assert.Equal(1, calls.Count(c => c == "create a high"));
+        Assert.Equal(2, calls.Count(c => c == "create a low"));
+        // Low is what plays now: nothing may have released it after it was allocated again.
+        Assert.True(Array.LastIndexOf(calls, "release a low") < Array.LastIndexOf(calls, "create a low"));
+    }
+
+    /// <summary>
+    /// Low is allocated again while the first low session is still on its way
+    /// out. Its late release must not delete the allocation playing now.
+    /// </summary>
+    [Fact]
+    public async Task A_late_release_spares_a_quality_that_plays_again()
+    {
+        var grace = VideoStreamClient.SwitchGrace;
+        VideoStreamClient.SwitchGrace = TimeSpan.FromMilliseconds(1500); // longer than the downgrade settle
+        try
+        {
+            var svc = new FakeAllocator();
+            using var coord = Coord(svc);
+            using var grid = coord.Acquire(Cam("a"), "low");
+            Assert.True(await svc.WaitFor(c => c.Contains("create a low")));
+            var focus = coord.Acquire(Cam("a"), "high");
+            Assert.True(await svc.WaitFor(c => c.Contains("create a high")));
+            focus.Dispose();
+            Assert.True(await svc.WaitFor(c => c.Count(x => x == "create a low") == 2));
+            Assert.True(await svc.WaitFor(c => c.Contains("release a high")));
+            await Task.Delay(300);
+            Assert.DoesNotContain("release a low", svc.Snapshot());
+        }
+        finally
+        {
+            VideoStreamClient.SwitchGrace = grace;
+        }
+    }
+
+    [Fact]
+    public async Task A_missing_quality_is_asked_for_once_even_across_reconnects()
+    {
+        var svc = new FakeAllocator();
+        svc.Grants["medium"] = "low"; // camera has no medium substream
+        using var coord = Coord(svc);
+        using var grid = coord.Acquire(Cam("a"), "low");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a low")));
+
+        grid.SetDesiredQuality("medium"); // the panel grew
+        Assert.True(await svc.WaitFor(c => c.Contains("create a medium")));
+        await Task.Delay(100);
+        grid.SetDesiredQuality("low");
+        grid.SetDesiredQuality("medium"); // …and again
+        await Task.Delay(800);
+        Assert.Equal(new[] { "create a low", "create a medium" }, svc.Snapshot());
+
+        grid.Client.RaiseAllocationLostForTest(); // reconnect: straight to what the camera has
+        Assert.True(await svc.WaitFor(c => c.Count(x => x == "create a low") == 2));
+        await Task.Delay(200);
+        Assert.Equal(1, svc.Snapshot().Count(x => x == "create a medium"));
+        Assert.DoesNotContain(svc.Snapshot(), x => x.StartsWith("release"));
+    }
+
+    [Fact]
+    public async Task A_failed_switch_keeps_the_picture_and_is_retried()
+    {
+        var svc = new FakeAllocator();
+        using var coord = Coord(svc);
+        using var grid = coord.Acquire(Cam("a"), "low");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a low")));
+
+        svc.Grants["medium"] = null; // 429
+        grid.SetDesiredQuality("medium");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a medium")));
+        await Task.Delay(100);
+        Assert.NotEqual(VideoState.Failed, grid.Client.State);
+        Assert.DoesNotContain("release a low", svc.Snapshot());
+
+        svc.Grants["medium"] = "medium";
+        Assert.True(await svc.WaitFor(c => c.Count(x => x == "create a medium") == 2, 3000));
+        Assert.True(await svc.WaitFor(c => c.Contains("release a low")));
+    }
 }

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -47,6 +48,9 @@ internal sealed class ScriptedController : IAsyncDisposable
 
     /// <summary>The script; requests it doesn't route get a 404.</summary>
     public Func<FakeRequest, FakeResponse> Handler { get; set; } = _ => FakeResponse.NotFound;
+
+    /// <summary>Serves WebSocket upgrades the script answers with status 101; the socket closes when it returns.</summary>
+    public Func<FakeRequest, WebSocket, Task>? OnWebSocket { get; set; }
 
     public ScriptedController(Func<FakeRequest, FakeResponse>? handler = null)
     {
@@ -144,6 +148,19 @@ internal sealed class ScriptedController : IAsyncDisposable
         {
             _received.TrySetResult();
             _received = NewSignal();
+        }
+
+        if (response.Status == 101)
+        {
+            var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(
+                request.Header("Sec-WebSocket-Key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+            await tls.WriteAsync(Encoding.ASCII.GetBytes(
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                + $"Sec-WebSocket-Accept: {accept}\r\n\r\n"));
+            await tls.FlushAsync();
+            using var socket = WebSocket.CreateFromStream(tls, new WebSocketCreationOptions { IsServer = true });
+            if (OnWebSocket is { } serve) await serve(request, socket);
+            return;
         }
 
         var payload = Encoding.UTF8.GetBytes(response.Body);

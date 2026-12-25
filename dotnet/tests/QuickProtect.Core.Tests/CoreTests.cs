@@ -8,12 +8,14 @@ namespace QuickProtect.Core.Tests;
 public class StreamQualityTests
 {
     [Theory]
-    [InlineData(StreamQuality.Auto, true, false, StreamQuality.High)]   // focus → high
-    [InlineData(StreamQuality.Auto, false, true, StreamQuality.Medium)] // grid large → medium
-    [InlineData(StreamQuality.Auto, false, false, StreamQuality.Low)]   // grid small → low
-    [InlineData(StreamQuality.High, false, false, StreamQuality.High)]  // explicit passes through
-    public void Resolve_matches_macOS_behavior(StreamQuality q, bool focused, bool large, StreamQuality expected)
-        => Assert.Equal(expected, q.Resolve(focused, large));
+    [InlineData(StreamQuality.Auto, true, StreamQuality.Low, StreamQuality.High)]     // focus → high
+    [InlineData(StreamQuality.Auto, false, StreamQuality.Low, StreamQuality.Low)]     // grid → the tile's tier
+    [InlineData(StreamQuality.Auto, false, StreamQuality.Medium, StreamQuality.Medium)]
+    [InlineData(StreamQuality.Auto, false, StreamQuality.High, StreamQuality.High)]
+    [InlineData(StreamQuality.High, false, StreamQuality.Low, StreamQuality.High)]    // explicit passes through
+    [InlineData(StreamQuality.Low, true, StreamQuality.High, StreamQuality.Low)]
+    public void Resolve_matches_macOS_behavior(StreamQuality q, bool focused, StreamQuality grid, StreamQuality expected)
+        => Assert.Equal(expected, q.Resolve(focused, grid));
 
     [Fact]
     public void ApiValue_maps_auto_to_medium()

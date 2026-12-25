@@ -25,8 +25,15 @@ namespace QuickProtect.App.Video;
 ///  • A client whose URL stops opening (the allocation was deleted on the
 ///    controller — by another QuickProtect, say) gets a freshly allocated URL,
 ///    with backoff until the stream plays again.
+///  • A quality the camera doesn't offer is asked for once; its substitute is
+///    remembered while anyone watches, so reconnects and grid resizes don't
+///    keep asking.
+///  • A quality that is no longer wanted when the controller answers (a quick
+///    look at a camera) is given back instead of being switched to and from.
 ///
-/// Entry state (<c>ActiveQuality</c>, <c>Switching</c>, <c>Generation</c>) is
+/// So playing (<c>ActiveQuality</c>), pending (<c>Switching</c>) and newest
+/// (<c>Desires</c>, <c>Generation</c>) are tracked separately — the job
+/// <c>StreamTiers</c> has on macOS. Entry state is
 /// only touched under <c>_lock</c>.
 /// </summary>
 public sealed class VideoStreamCoordinator : IDisposable
@@ -56,6 +63,8 @@ public sealed class VideoStreamCoordinator : IDisposable
         public Dictionary<object, string> Desires { get; } = new();
         public string? RequestedQuality;   // tier the coordinator asked for (desires compare to this)
         public string? ActiveQuality;      // tier the controller granted (may be a fallback; released by this name)
+        /// <summary>What the controller served for a quality this camera doesn't have.</summary>
+        public Dictionary<string, string> Fallbacks { get; } = new();
         public int Generation;             // invalidates stale delayed switches and retries
         public bool Switching;
         public TimeSpan RetryDelay = RetryInitial;
@@ -127,6 +136,8 @@ public sealed class VideoStreamCoordinator : IDisposable
         lock (_lock)
         {
             if (!_entries.TryGetValue(handle.Key, out entry)) return;
+            // Saying the same again must not call off a retry that is waiting.
+            if (entry.Desires.TryGetValue(handle.Token, out var before) && before == quality) return;
             entry.Desires[handle.Token] = quality;
         }
         Resolve(entry, immediate: false);
@@ -192,6 +203,12 @@ public sealed class VideoStreamCoordinator : IDisposable
             // fallback tier, and re-resolving on that would loop forever.
             active = entry.RequestedQuality;
             gen = ++entry.Generation;
+            // That quality, or the best this camera has for it, is playing already.
+            if (want != null && entry.Fallbacks.GetValueOrDefault(want, want) == entry.ActiveQuality)
+            {
+                entry.RequestedQuality = active = want;
+            }
+            if (want == null) entry.Fallbacks.Clear(); // the next viewer asks afresh
         }
 
         if (want == null)
@@ -238,49 +255,66 @@ public sealed class VideoStreamCoordinator : IDisposable
         var settled = false;
         try
         {
+            string ask;
+            lock (_lock) ask = entry.Fallbacks.GetValueOrDefault(quality, quality);
             // Allocate the new quality BEFORE releasing the old one.
             var result = entry.Pinned
-                ? await _service.CreatePinnedStreamUrlAsync(entry.Camera, quality)
-                : await _service.CreateRtspStreamUrlAsync(entry.Camera, quality);
+                ? await _service.CreatePinnedStreamUrlAsync(entry.Camera, ask)
+                : await _service.CreateRtspStreamUrlAsync(entry.Camera, ask);
             if (result is not { } r)
             {
                 ScheduleRetry(entry, quality, gen);
                 return;
             }
 
-            // The last consumer may have released while the POST was in flight
-            // (panel closed): adopting the allocation now would leak it
-            // server-side — release it instead and leave the client stopped.
-            bool abandoned;
-            lock (_lock) abandoned = entry.Desires.Count == 0;
-            if (abandoned)
+            string? old;
+            bool abandoned, superseded, release;
+            lock (_lock)
             {
-                if (entry.Pinned) _service.ReleasePinnedStream(entry.Camera.Id, r.quality);
-                else _service.ReleaseStream(entry.Camera.Id, r.quality);
+                if (r.quality == quality) entry.Fallbacks.Remove(quality);
+                else entry.Fallbacks[quality] = r.quality;
+                old = entry.ActiveQuality;
+                var want = Wanted(entry);
+                // The last consumer may have released while the POST was in
+                // flight (panel closed): adopting the allocation now would leak
+                // it server-side.
+                abandoned = want == null;
+                // Another quality is wanted by now, and a picture is up: don't
+                // hand over to a stream that is on its way out again.
+                superseded = want != null && want != quality && want != r.quality && old != null;
+                if (abandoned || superseded)
+                {
+                    // Unless it is the very allocation still playing.
+                    release = r.quality != old;
+                }
+                else
+                {
+                    release = false;
+                    entry.RequestedQuality = want == r.quality ? want : quality;
+                    entry.ActiveQuality = r.quality;
+                }
+                entry.RetryDelay = RetryInitial;
+            }
+            if (abandoned || superseded)
+            {
+                if (release) ReleaseQuality(entry, r.quality);
                 settled = true;
                 return;
             }
 
-            string? old;
-            lock (_lock)
-            {
-                old = entry.ActiveQuality;
-                entry.RequestedQuality = quality;
-                entry.ActiveQuality = r.quality;
-                entry.RetryDelay = RetryInitial;
-            }
             if (old != null && old != r.quality)
             {
                 // Seamless switch: the client keeps the old session decoding
                 // (live picture) until the new one paints its first frame.
                 // Releasing the old allocation any earlier would kill that
                 // session server-side and freeze the picture for the handover.
-                var pinned = entry.Pinned;
-                var cameraId = entry.Camera.Id;
                 entry.Client.Start(FfmpegEngine.MapUrl(r.url), onPreviousSessionEnded: () =>
                 {
-                    if (pinned) _service.ReleasePinnedStream(cameraId, old);
-                    else _service.ReleaseStream(cameraId, old);
+                    // Unless a later switch went back to it: the controller has
+                    // one allocation per quality, and it is playing again.
+                    bool inUse;
+                    lock (_lock) inUse = entry.ActiveQuality == old;
+                    if (!inUse) ReleaseQuality(entry, old);
                 });
             }
             else
@@ -327,6 +361,7 @@ public sealed class VideoStreamCoordinator : IDisposable
             {
                 if (e.Switching || Wanted(e) is not { } want) continue;
                 if (e.ActiveQuality != null && e.Client.State != VideoState.Failed) continue;
+                e.Fallbacks.Clear();
                 e.RetryDelay = RetryInitial;
                 e.ReallocateDelay = ReallocateInitial;
                 e.NextReallocate = DateTime.MinValue;
@@ -362,18 +397,21 @@ public sealed class VideoStreamCoordinator : IDisposable
 
     /// <summary>
     /// A failed allocation (429/5xx, unreachable controller) is retried with
-    /// exponential backoff while the desire stands. The tile is told so its
-    /// spinner doesn't stay up forever; the last frame (if any) stays on screen.
+    /// exponential backoff while the desire stands. A tile without a stream is
+    /// told, so its spinner doesn't stay up forever (the last frame, if any,
+    /// stays on screen); one that only failed to change quality plays on.
     /// </summary>
     private void ScheduleRetry(Entry entry, string quality, int gen)
     {
         TimeSpan delay;
+        bool playsOn;
         lock (_lock)
         {
+            playsOn = entry.ActiveQuality != null;
             delay = entry.RetryDelay;
             entry.RetryDelay = TimeSpan.FromTicks(Math.Min(entry.RetryDelay.Ticks * 2, RetryMax.Ticks));
         }
-        entry.Client.ReportFailure();
+        if (!playsOn) entry.Client.ReportFailure();
         Log.Line($"[Video] allocation failed for {entry.Camera.Name}; retrying in {delay.TotalSeconds:0.#}s");
         _ = SwitchLater(entry, quality, gen, delay);
     }
@@ -387,9 +425,13 @@ public sealed class VideoStreamCoordinator : IDisposable
             entry.ActiveQuality = null;
             entry.RequestedQuality = null;
         }
-        if (q == null) return;
-        if (entry.Pinned) _service.ReleasePinnedStream(entry.Camera.Id, q);
-        else _service.ReleaseStream(entry.Camera.Id, q);
+        if (q != null) ReleaseQuality(entry, q);
+    }
+
+    private void ReleaseQuality(Entry entry, string quality)
+    {
+        if (entry.Pinned) _service.ReleasePinnedStream(entry.Camera.Id, quality);
+        else _service.ReleaseStream(entry.Camera.Id, quality);
     }
 
     public void Dispose()

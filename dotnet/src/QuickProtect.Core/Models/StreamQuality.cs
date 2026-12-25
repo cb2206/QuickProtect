@@ -4,7 +4,7 @@ namespace QuickProtect.Core.Models;
 /// User-selectable RTSP stream quality. <c>High</c>/<c>Medium</c>/<c>Low</c> map
 /// directly to the <c>qualities</c> key the rtsps-stream endpoint accepts;
 /// <c>Auto</c> is a UI-level choice that resolves to a concrete quality based on
-/// whether the camera is enlarged (low in the grid, high in focus).
+/// whether the camera is enlarged and how large its grid tile is.
 /// Mirrors <c>StreamQuality</c> in the macOS app.
 /// </summary>
 public enum StreamQuality
@@ -36,14 +36,13 @@ public static class StreamQualityExtensions
 
     /// <summary>
     /// Resolve <c>Auto</c> to a concrete quality for the current view state:
-    /// high in focus, and in the grid medium for a large tile / low otherwise.
-    /// Pass-through for explicit cases.
+    /// high in focus, and in the grid whatever <see cref="GridQuality"/> found
+    /// for the tile's size. Pass-through for explicit cases.
     /// </summary>
-    public static StreamQuality Resolve(this StreamQuality q, bool focused, bool gridIsLarge = false)
+    public static StreamQuality Resolve(this StreamQuality q, bool focused, StreamQuality grid)
     {
         if (q != StreamQuality.Auto) return q;
-        if (focused) return StreamQuality.High;
-        return gridIsLarge ? StreamQuality.Medium : StreamQuality.Low;
+        return focused ? StreamQuality.High : grid;
     }
 
     /// <summary>Resolution ordering (low &lt; medium &lt; high); Auto sits with medium.</summary>

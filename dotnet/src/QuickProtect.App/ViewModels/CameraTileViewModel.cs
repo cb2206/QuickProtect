@@ -353,10 +353,9 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     {
         if (!FfmpegEngine.IsAvailable || !Camera.IsOnline) return Task.CompletedTask;
 
-        var gridIsLarge = _settings.SizeFor(Camera.Id) == AppSettings.CameraSize.Large;
         var quality = _fixedQuality
             ?? _settings.EffectiveStreamQuality(Camera.Id)
-                .Resolve(focused: IsFocused || _pinned, gridIsLarge: gridIsLarge)
+                .Resolve(focused: IsFocused || _pinned, grid: StreamQuality.Low)
                 .ApiValue();
 
         RefreshGridPip();

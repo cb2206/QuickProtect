@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Net;
+using System.Net.WebSockets;
 using System.Net.Http.Json;
 using System.Net.Security;
 using System.Runtime.CompilerServices;
@@ -182,6 +183,41 @@ public sealed class ProtectService : INotifyPropertyChanged, IDisposable, IStrea
     /// <summary>Percent-encodes a controller-supplied identifier for use as one path segment.</summary>
     private static string PathSegment(string value) => Uri.EscapeDataString(value);
 
+    // MARK: - Event feed (Integration API)
+
+    /// <summary>The feed is silent while nothing happens; pings notice a dead connection and keep it from idling out.</summary>
+    internal static readonly TimeSpan EventPingInterval = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan EventPingTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// Connects to the console's event WebSocket; null while the site isn't
+    /// configured, and throws when the console refuses. The handshake goes
+    /// through the same <see cref="HttpClient"/> as the camera list, so the feed
+    /// trusts exactly the certificate that does.
+    /// </summary>
+    public async Task<WebSocket?> ConnectEventSocketAsync(CancellationToken ct = default)
+    {
+        if (ApiKeyHeader.Length == 0
+            || MakeUrl("proxy/protect/integration/v1/subscribe/events") is not { } https) return null;
+        var url = new UriBuilder(https) { Scheme = "wss" }.Uri;
+        var socket = new ClientWebSocket();
+        try
+        {
+            socket.Options.SetRequestHeader("X-API-Key", ApiKeyHeader);
+            socket.Options.KeepAliveInterval = EventPingInterval;
+            socket.Options.KeepAliveTimeout = EventPingTimeout;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            await socket.ConnectAsync(url, _integration, timeout.Token).ConfigureAwait(false);
+            return socket;
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
     // MARK: - Fetch camera list
 
     // Fetch-coalescing state, touched from arbitrary caller contexts (tray
@@ -197,6 +233,16 @@ public sealed class ProtectService : INotifyPropertyChanged, IDisposable, IStrea
     private ControllerRequestPolicy.PtzEnrichRecord? _lastPtzEnrich;
 
     private string Connection => $"{_settings.IpAddress}\n{_settings.ApiKey}";
+
+    /// <summary>
+    /// The camera list came from the console configured now. False before the
+    /// first answer, and after a fetch that was cancelled or failed since the
+    /// connection changed.
+    /// </summary>
+    public bool HasCurrentCameraList
+    {
+        get { lock (_fetchLock) return _camerasConnection == Connection; }
+    }
 
     /// <summary>
     /// Fetches the camera list, coalescing concurrent calls into one request

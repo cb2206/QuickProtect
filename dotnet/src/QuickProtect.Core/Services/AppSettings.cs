@@ -32,6 +32,9 @@ public sealed class AppSettings : INotifyPropertyChanged
         _streamKeepAliveSeconds = ClampStreamKeepAlive(_prefs.GetInt(Keys.StreamKeepAliveSeconds) ?? StreamKeepAliveDefault);
         _pauseDecodeWhileClosed = _prefs.GetBool(Keys.PauseDecodeWhileClosed) ?? true;
         _keepPanelOpen = _prefs.GetBool(Keys.KeepPanelOpen) ?? false;
+        _shapePanelToGrid = _prefs.GetBool(Keys.ShapePanelToGrid) ?? true;
+        _highlightActivity = _prefs.GetBool(Keys.HighlightActivity) ?? true;
+        _wallMonitorDisplay = _prefs.GetString(Keys.WallMonitorDisplay);
         _defaultStreamQuality = StreamQualityExtensions.FromRawValue(_prefs.GetString(Keys.DefaultStreamQuality)) ?? StreamQuality.Auto;
         _appearance = (AppearanceMode)(_prefs.GetInt(Keys.Appearance) ?? 0);
         _accentColorHex = _prefs.GetString(Keys.AccentColorHex) ?? "0a84ff";
@@ -218,6 +221,38 @@ public sealed class AppSettings : INotifyPropertyChanged
     {
         get => _keepPanelOpen;
         set { _keepPanelOpen = value; _prefs.SetBool(Keys.KeepPanelOpen, value); Raise(); }
+    }
+
+    private bool _shapePanelToGrid;
+    /// <summary>Whether the panel takes the shape of the grid (Fit and One Large Camera), so no
+    /// empty bars remain around the cameras. Default on.</summary>
+    public bool ShapePanelToGrid
+    {
+        get => _shapePanelToGrid;
+        set { _shapePanelToGrid = value; _prefs.SetBool(Keys.ShapePanelToGrid, value); Raise(); }
+    }
+
+    private bool _highlightActivity;
+    /// <summary>Whether tiles are outlined while their camera reports motion, a detection or a
+    /// doorbell ring. Default on.</summary>
+    public bool HighlightActivity
+    {
+        get => _highlightActivity;
+        set { _highlightActivity = value; _prefs.SetBool(Keys.HighlightActivity, value); Raise(); }
+    }
+
+    private string? _wallMonitorDisplay;
+    /// <summary>The display showing the grid as a wall monitor (the platform's name for it), or
+    /// null when that mode is off. Resumed at launch.</summary>
+    public string? WallMonitorDisplay
+    {
+        get => _wallMonitorDisplay;
+        set
+        {
+            _wallMonitorDisplay = value;
+            if (value == null) _prefs.Remove(Keys.WallMonitorDisplay); else _prefs.SetString(Keys.WallMonitorDisplay, value);
+            Raise();
+        }
     }
 
     // MARK: - Appearance / behavior
@@ -436,12 +471,16 @@ public sealed class AppSettings : INotifyPropertyChanged
         Raise(nameof(Profiles));
     }
 
-    /// <summary>Stored content for a profile: order / sizes / hidden.</summary>
+    /// <summary>Stored content for a profile: order / sizes / hidden / mode / featured.</summary>
     private sealed class ProfileContent
     {
         public List<string> order { get; set; } = new();
         public Dictionary<string, int> sizes { get; set; } = new();
         public List<string> hidden { get; set; } = new();
+        /// <summary><see cref="GridMode"/> raw value; null in a profile saved before modes existed.</summary>
+        public string? mode { get; set; }
+        /// <summary>The large camera in <see cref="GridMode.Featured"/>; null = the first one.</summary>
+        public string? featured { get; set; }
     }
 
     private Dictionary<string, ProfileContent> AllLayouts()
@@ -505,6 +544,7 @@ public sealed class AppSettings : INotifyPropertyChanged
     public void SetCameraOrder(IEnumerable<string> ids)
     {
         var c = Layout(ActiveProfileId); c.order = ids.ToList(); SaveLayout(ActiveProfileId, c);
+        Raise(nameof(CameraOrder));
     }
 
     public IReadOnlyList<Camera> OrderedCameras(IReadOnlyList<Camera> cameras)
@@ -525,6 +565,7 @@ public sealed class AppSettings : INotifyPropertyChanged
         var c = Layout(ActiveProfileId);
         if (size is { } s) c.sizes[id] = (int)s; else c.sizes.Remove(id);
         SaveLayout(ActiveProfileId, c);
+        Raise(nameof(SizeFor));
     }
 
     public bool IsHidden(string id) => Layout(ActiveProfileId).hidden.Contains(id);
@@ -548,6 +589,76 @@ public sealed class AppSettings : INotifyPropertyChanged
         order.Add(id);
         SetCameraOrder(order);
     }
+
+    // MARK: - Grid mode (per active profile)
+
+    /// <summary>
+    /// The active profile's arrangement. A profile saved before modes existed
+    /// has none until <see cref="SeedGridModesIfNeeded"/> runs;
+    /// <paramref name="visible"/> decides meanwhile.
+    /// </summary>
+    public GridMode GridModeFor(IEnumerable<Camera> visible)
+    {
+        var content = Layout(ActiveProfileId);
+        return GridModeExtensions.FromRawValue(content.mode) ?? InferredGridMode(content, visible.Select(c => c.Id));
+    }
+
+    public void SetGridMode(GridMode mode)
+    {
+        var c = Layout(ActiveProfileId);
+        c.mode = mode.RawValue();
+        SaveLayout(ActiveProfileId, c);
+        Raise(nameof(GridModeFor));
+    }
+
+    /// <summary>
+    /// A layout that mixes sizes was arranged on purpose and keeps them. One
+    /// where every camera has the same size carries no such intent (often it is
+    /// a failed attempt to make them fit), so it gets Fit.
+    /// </summary>
+    private static GridMode InferredGridMode(ProfileContent content, IEnumerable<string> visibleIds)
+        => visibleIds.Select(id => content.sizes.GetValueOrDefault(id, (int)CameraSize.Medium)).Distinct().Count() > 1
+            ? GridMode.Custom : GridMode.Fit;
+
+    /// <summary>
+    /// Settles the mode of every profile that has none, once its cameras are
+    /// known, so later size or visibility changes don't flip it. Call it only
+    /// with the complete camera list.
+    /// </summary>
+    public void SeedGridModesIfNeeded(IReadOnlyCollection<string> cameraIds)
+    {
+        if (cameraIds.Count == 0) return;
+        var all = AllLayouts();
+        var changed = false;
+        foreach (var profile in Profiles())
+        {
+            var content = all.TryGetValue(profile.Id, out var c) ? c : new ProfileContent();
+            if (GridModeExtensions.FromRawValue(content.mode) != null) continue;
+            content.mode = InferredGridMode(content, cameraIds.Where(id => !content.hidden.Contains(id))).RawValue();
+            all[profile.Id] = content;
+            changed = true;
+        }
+        if (changed) _prefs.SetJson(Keys.ProfileLayout, all);
+    }
+
+    /// <summary>The large camera in <see cref="GridMode.Featured"/>; null means the first one.</summary>
+    public string? FeaturedCameraId() => Layout(ActiveProfileId).featured;
+
+    /// <summary>Makes <paramref name="id"/> the large camera and switches the profile to that mode.</summary>
+    public void SetFeaturedCamera(string id)
+    {
+        var c = Layout(ActiveProfileId);
+        c.featured = id;
+        SaveLayout(ActiveProfileId, c);
+        SetGridMode(GridMode.Featured);
+    }
+
+    /// <summary>What the grid shows for <paramref name="cameras"/> (already filtered and ordered).</summary>
+    /// <param name="mode">Overrides the mode, for a grid that is only a search result.</param>
+    public GridLayout GridLayoutFor(IReadOnlyList<Camera> cameras, GridSize viewport, GridMode? mode = null)
+        => new(cameras.Select(c => new GridLayout.Item(c.Id, CachedAspectRatio(c.Id) ?? 16.0 / 9.0,
+                   (int)(SizeFor(c.Id) ?? CameraSize.Medium))).ToList(),
+               mode ?? GridModeFor(cameras), viewport, FeaturedCameraId());
 
     // MARK: - Pinned floating windows (global)
 
@@ -601,9 +712,14 @@ public sealed class AppSettings : INotifyPropertyChanged
     public void CacheVideoDimensions(double width, double height, string id)
     {
         if (width <= 0 || height <= 0) return;
+        var previous = CachedAspectRatio(id) ?? 16.0 / 9.0;
         var dict = _prefs.GetJson<Dictionary<string, Dictionary<string, double>>>(Keys.VideoDimensions) ?? new();
         dict[id] = new() { ["w"] = width, ["h"] = height };
         _prefs.SetJson(Keys.VideoDimensions, dict);
+        // The grid is laid out from these shapes; tiers of one camera differ by
+        // a pixel or so, which must not shift every tile.
+        var aspect = width / height;
+        if (Math.Abs(aspect - previous) > 0.03 * aspect) Raise(nameof(CachedAspectRatio));
     }
 
     // MARK: - Global hotkey (stored generically; the platform layer maps to native codes)
@@ -679,6 +795,9 @@ public sealed class AppSettings : INotifyPropertyChanged
         public const string StreamKeepAliveSeconds = "unifi.streamKeepAliveSeconds";
         public const string PauseDecodeWhileClosed = "unifi.pauseDecodeWhileClosed";
         public const string KeepPanelOpen = "unifi.keepPanelOpen";
+        public const string ShapePanelToGrid = "unifi.shapePanelToGrid";
+        public const string HighlightActivity = "unifi.highlightActivity";
+        public const string WallMonitorDisplay = "unifi.wallMonitorDisplay";
         public const string HiddenCameras = "unifi.hiddenCameras";
         public const string Profiles = "unifi.profiles";
         public const string ProfileLayout = "unifi.profileLayout";

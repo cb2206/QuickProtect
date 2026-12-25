@@ -1,0 +1,85 @@
+using QuickProtect.Core.Models;
+using Xunit;
+
+namespace QuickProtect.Core.Tests;
+
+/// <summary>Port of the shape tests in the macOS <c>PanelPlacementTests</c>.</summary>
+public class PanelShapeTests
+{
+    private static readonly GridSize Minimum = new(400, 300);
+
+    private static GridLayout Fit(int count, GridSize requested, double chrome, double aspect = 16.0 / 9.0)
+        => new(Enumerable.Range(0, count).Select(i => new GridLayout.Item($"c{i}", aspect)).ToList(), GridMode.Fit,
+               requested with { Height = requested.Height - chrome });
+
+    /// <summary>The reported case: zooming the panel on a 1920×1080 screen shows all four cameras, edge to edge.</summary>
+    [Fact]
+    public void Shape_trims_the_bars_beside_the_cameras()
+    {
+        var requested = new GridSize(1920, 1050);
+        var size = PanelShape.ShapedSize(requested, 71, Fit(4, requested, 71), Minimum);
+        Assert.InRange(size.Height, 1049, 1050);
+        Assert.InRange(size.Width, 1733, 1743);
+    }
+
+    [Fact]
+    public void Shaping_a_shaped_panel_changes_nothing()
+    {
+        var requested = new GridSize(1200, 500);
+        var once = PanelShape.ShapedSize(requested, 71, Fit(5, requested, 71), Minimum);
+        var twice = PanelShape.ShapedSize(once, 71, Fit(5, once, 71), Minimum);
+        Assert.InRange(twice.Width - once.Width, -1, 1);
+        Assert.InRange(twice.Height - once.Height, -1, 1);
+    }
+
+    [Fact]
+    public void Shape_respects_the_minimum_and_leaves_scrolling_or_empty_grids_alone()
+    {
+        var requested = new GridSize(900, 420);
+        Assert.Equal(400, PanelShape.ShapedSize(requested, 71, Fit(1, requested, 71, 0.6), Minimum).Width);
+        foreach (var count in new[] { 0, 60 })
+            Assert.Equal(requested, PanelShape.ShapedSize(requested, 71, Fit(count, requested, 71), Minimum));
+    }
+
+    [Fact]
+    public void Resized_frame_keeps_the_top_left_corner_on_screen()
+    {
+        var screen = new GridRect(0, 0, 1920, 1050);
+        Assert.Equal(new GridRect(100, 250, 700, 400),
+            PanelShape.ResizedFrame(new GridRect(100, 250, 800, 600), new GridSize(700, 400), screen));
+        Assert.Equal(new GridRect(920, 150, 1000, 900),
+            PanelShape.ResizedFrame(new GridRect(1500, 750, 400, 300), new GridSize(1000, 900), screen));
+    }
+
+    /// <summary>
+    /// Mixed shapes, seen on screen: the panel was shaped to one split, and the
+    /// grid then preferred another inside it, with bars above and below.
+    /// </summary>
+    [Fact]
+    public void Shaped_panel_has_no_bars_with_mixed_camera_shapes()
+    {
+        const double wide = 16.0 / 9.0, chrome = 74.5;
+        var items = new[] { wide, wide, wide, wide, 0.75, 2560.0 / 720 }
+            .Select((aspect, i) => new GridLayout.Item($"c{i}", aspect)).ToList();
+        GridLayout Layout(GridSize size)
+            => new(items, GridMode.Featured, size with { Height = size.Height - chrome }, "c3");
+
+        var size = PanelShape.SettledSize(new GridSize(700, 400),
+            s => PanelShape.ShapedSize(s, chrome, Layout(s), Minimum));
+
+        Assert.InRange(Layout(size).HuggingSize.Height - (size.Height - chrome), -3, 3);
+        Assert.InRange(Layout(size).HuggingSize.Width - size.Width, -3, 3);
+    }
+
+    [Fact]
+    public void Settled_size_stops_when_nothing_settles()
+    {
+        var calls = 0;
+        PanelShape.SettledSize(new GridSize(1000, 1000), size =>
+        {
+            calls++;
+            return size with { Width = size.Width - 50 };
+        });
+        Assert.Equal(4, calls);
+    }
+}
