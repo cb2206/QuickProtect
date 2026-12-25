@@ -619,11 +619,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public StreamQuality DefaultQuality => _settings.DefaultStreamQuality;
 
     /// <summary>Open the camera in the controller's web UI (macOS "Open in Protect").</summary>
-    public void OpenInProtect(CameraTileViewModel tile)
+    /// <returns>False when the camera's console isn't known (any more).</returns>
+    public bool OpenInProtect(CameraTileViewModel tile)
     {
         // The console this camera belongs to.
-        if (_service.ControllerAddressFor(tile.Camera) is not { } address) return;
+        if (_service.ControllerAddressFor(tile.Camera) is not { } address) return false;
         Platform.UrlOpener.Open($"{address.HttpsBase}/protect/dashboard/all/sidepanel/device/{Uri.EscapeDataString(tile.Camera.Id)}");
+        return true;
     }
 
     /// <summary>"Save Current View as New Profile…" (header profile menu parity).</summary>

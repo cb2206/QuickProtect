@@ -104,16 +104,31 @@ public static class Fade
 
     static Fade() => ShownProperty.Changed.AddClassHandler<Control>((c, e) => Apply(c, e.GetNewValue<bool>()));
 
+    /// <summary>Counts the changes, so the end of an earlier fade can't cut a later one short.</summary>
+    private static readonly AttachedProperty<int> RunProperty =
+        AvaloniaProperty.RegisterAttached<Control, int>("Run", typeof(Fade));
+
+    /// <summary>Hides a control whose fade-out has just begun at once.</summary>
+    public static void HideNow(Control control) => Set(control, false);
+
+    private static void Set(Control control, bool shown)
+    {
+        control.SetValue(RunProperty, control.GetValue(RunProperty) + 1);
+        control.Transitions = null;
+        control.Opacity = shown ? 1 : 0;
+        control.IsVisible = shown;
+    }
+
     private static void Apply(Control control, bool shown)
     {
         // Not on screen: nothing to see, so no fade.
         if (TopLevel.GetTopLevel(control) is not { IsVisible: true })
         {
-            control.Transitions = null;
-            control.Opacity = shown ? 1 : 0;
-            control.IsVisible = shown;
+            Set(control, shown);
             return;
         }
+        var run = control.GetValue(RunProperty) + 1;
+        control.SetValue(RunProperty, run);
         var duration = TimeSpan.FromSeconds(shown ? GetIn(control) : GetOut(control));
         control.Transitions =
         [
@@ -122,6 +137,6 @@ public static class Fade
         if (shown) control.IsVisible = true;
         control.Opacity = shown ? 1 : 0;
         if (!shown)
-            DispatcherTimer.RunOnce(() => { if (!GetShown(control)) control.IsVisible = false; }, duration);
+            DispatcherTimer.RunOnce(() => { if (control.GetValue(RunProperty) == run) control.IsVisible = false; }, duration);
     }
 }

@@ -228,7 +228,13 @@ port (`dotnet/`).
     of its tile and shrinks back into it (`MainWindow.Motion.cs`, a third video
     surface between the grid and the focus view, which are one view on macOS);
     the panel eases into the grid's shape; header, HUD and the first picture
-    fade (`Fade`). Dragging a camera rearranges the grid live.
+    fade (`Fade`). Dragging a camera rearranges the grid live. Different on
+    purpose: the way into and out of fullscreen is the window manager's to
+    animate; and off Hyprland a panel that has to move while it changes shape
+    (a popover in its corner) jumps, because size and position don't reach the
+    screen together there.
+  - *One Large Camera* keeps the large tile the largest whatever the pictures'
+    shapes; macOS only prefers such an arrangement.
   - *Wall monitor* — `WallMonitorController` and `MainWindow.WallMonitor.cs`.
   - *Activity highlights* — `CameraActivity`/`ActivityFeed` (Core), one
     `subscribe/events` socket per site through the same HTTP client, and with it

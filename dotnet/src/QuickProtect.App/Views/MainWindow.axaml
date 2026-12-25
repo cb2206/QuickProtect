@@ -23,7 +23,8 @@
            Also the popover's drag handle — the window has no title bar. In the
            fullscreen grid it lies over the cameras and hides with the pointer
            (see MainWindow.Fullscreen.cs). -->
-      <Border Name="HeaderBar" Grid.Row="0" ZIndex="1" VerticalAlignment="Top"
+      <Panel Name="HeaderLayer" Grid.Row="0" ZIndex="1" VerticalAlignment="Top">
+      <Border Name="HeaderBar"
               Background="{DynamicResource QpPopoverBg}" views:Fade.Shown="{Binding HeaderVisible}" views:Fade.In="0.15" views:Fade.Out="0.3">
       <Border Background="{DynamicResource QpChrome}"
               BorderBrush="{DynamicResource QpChromeBorder}" BorderThickness="0,0,0,1"
@@ -104,6 +105,7 @@
         </views:GridHeaderPanel>
       </Border>
       </Border>
+      </Panel>
 
       <!-- Error banner (own layout row so it never fights the tiles). -->
       <Border Grid.Row="1" Background="{DynamicResource QpStatusRedSurface}" Padding="12,8"

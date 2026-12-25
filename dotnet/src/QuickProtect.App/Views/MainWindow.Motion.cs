@@ -37,7 +37,7 @@ public partial class MainWindow
         _growing = vm.IsFocusMode;
         _enlargedFrom = _enlarged = underway ? _enlarged : _growing ? 0 : 1;
         _gridOpacityFrom = underway ? GridScroll.Opacity : _growing ? 1 : 0;
-        GridScroll.Opacity = _gridOpacityFrom;
+        SetGridOpacity(_gridOpacityFrom);
         TravellerSurface.Fill = focus.FillMode;
         TravellerSurface.Source = client;
         TravellerSurface.ShowLatestFrame();
@@ -58,13 +58,16 @@ public partial class MainWindow
         }
         var progress = Motion.Spring(elapsed);
         _enlarged = Motion.Lerp(_enlargedFrom, _growing ? 1 : 0, progress);
-        GridScroll.Opacity = Motion.Lerp(_gridOpacityFrom, _growing ? 0 : 1, Motion.EaseOut(elapsed, Motion.Neighbours));
+        SetGridOpacity(Motion.Lerp(_gridOpacityFrom, _growing ? 0 : 1, Motion.EaseOut(elapsed, Motion.Neighbours)));
         if (_growing) FocusChrome.Opacity = Math.Clamp(progress, 0, 1);
         PlaceTraveller();
         if (elapsed < Motion.Focus) return true;
         EndFocusMotion();
         return false;
     }
+
+    /// <summary>The header comes and goes with the other cameras.</summary>
+    private void SetGridOpacity(double opacity) => GridScroll.Opacity = HeaderLayer.Opacity = opacity;
 
     /// <summary>Both ends are looked up every time: the panel can change size meanwhile (fullscreen).</summary>
     private void PlaceTraveller()
@@ -85,7 +88,7 @@ public partial class MainWindow
         _travelling = null;
         Traveller.IsVisible = false;
         TravellerSurface.Source = null;
-        GridScroll.Opacity = 1;
+        SetGridOpacity(1);
         FocusSurface.Opacity = FocusBackdrop.Opacity = FocusChrome.Opacity = 1;
         _enlarged = Vm is { IsFocusMode: true } ? 1 : 0;
         if (Vm is { } vm) vm.GridLingers = false;
@@ -109,10 +112,30 @@ public partial class MainWindow
 
     private void StopPanelMotion() => _panelClock?.Stop();
 
+    /// <summary>Something else takes over the window: straight to the end, so no size on the way is mistaken for a chosen one.</summary>
+    /// <param name="moves">False leaves the panel where it is right now.</param>
+    private void FinishPanelMotion(bool moves = true)
+    {
+        if (!PanelIsMoving) return;
+        StopPanelMotion();
+        SetSize(new(_panelTo.Width, _panelTo.Height));
+        if (moves) Position = PanelTarget;
+    }
+
+    private PixelPoint PanelTarget => new((int)_panelTo.X, (int)_panelTo.Y);
+
     /// <param name="from">Position in screen pixels, size in window units; so is <paramref name="to"/>.</param>
     private void MovePanel(Rect from, Rect to)
     {
         (_panelFrom, _panelTo) = (from, to);
+        // Size and position reach the screen one after the other. Hyprland keeps
+        // up; elsewhere a panel held in a corner would tremble all the way.
+        if (!IsOverlay && from.Position != to.Position)
+        {
+            SetSize(new(to.Width, to.Height));
+            Position = PanelTarget;
+            return;
+        }
         _panelClock ??= new FrameClock(this, elapsed =>
         {
             // The user takes over, or another state decides the size.

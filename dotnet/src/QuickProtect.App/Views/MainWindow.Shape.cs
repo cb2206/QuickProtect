@@ -38,10 +38,19 @@ public partial class MainWindow
     {
         // The per-profile panel size (macOS persists panel geometry).
         _requested = AppSettings.Shared.PanelSize() is { } saved
-            ? new GridSize(saved.Width, saved.Height) : new GridSize(Width, Height);
+            ? new GridSize(saved.Width, saved.Height) : DefaultSize();
         SetSize(_requested);
         SizeChanged += (_, _) => ScheduleShape(IsOverlay ? ShapeDelay : ForeignResizeDelay);
         Grips.ResizeEnded += (_, _) => ScheduleShape(ShapeDelay);
+    }
+
+    /// <summary>For a panel nobody has sized yet: by the display it is about to open on.</summary>
+    private GridSize DefaultSize()
+    {
+        var monitor = IsOverlay ? Hyprland.FocusedMonitor() : null;
+        if (OpeningScreen(monitor) is not { } screen) return new GridSize(Width, Height);
+        var area = IsOverlay ? OverlayArea(screen, monitor) : screen.WorkingArea;
+        return PanelShape.DefaultSize(new GridSize(area.Width / screen.Scaling, area.Height / screen.Scaling));
     }
 
     private void ScheduleShape(TimeSpan delay)
@@ -59,15 +68,23 @@ public partial class MainWindow
     /// <summary>
     /// Lets the panel take the grid's shape, unless something else decides its
     /// size right now: a drag, fullscreen, the wall monitor on its way to its
-    /// display, or a single camera filling it.
+    /// display, or a single camera filling it (the grid's shape waits until the
+    /// camera is back in its tile).
     /// </summary>
     private void Shape()
     {
         if (!IsVisible || WindowState != WindowState.Normal || Grips.IsResizing || PanelIsMoving || Vm is { IsWallMonitor: true }) return;
         var refused = TakeUserSize();
+        var returning = _returningToNormal;
         _returningToNormal = false;
         if (Vm is not { } vm) return;
-        var target = vm.IsFocusMode ? _requested : ShapedSize();
+        if (vm.IsFocusMode)
+        {
+            // Hyprland remembers an older size than the one before fullscreen.
+            if (returning) SetSize(_applied);
+            return;
+        }
+        var target = ShapedSize();
         // The window manager won't have this size (a tiled window): asking
         // again would go on forever.
         if (refused && Same(target, _applied)) return;
@@ -112,8 +129,7 @@ public partial class MainWindow
     /// </summary>
     private PixelPoint PositionFor(GridSize size)
     {
-        // On the way to another shape already: from there on.
-        var now = PanelIsMoving ? new PixelPoint((int)_panelTo.X, (int)_panelTo.Y) : Position;
+        var now = Position;
         if (IsOverlay && _centeredAt == now)
         {
             if (OverlayPosition(size) is not { } overlay) return now;
@@ -135,7 +151,7 @@ public partial class MainWindow
     private void ShapeBeforeShowing()
     {
         if (WindowState != WindowState.Normal) return;
-        SetSize(Vm is { IsFocusMode: false } ? ShapedSize() : _requested);
+        SetSize(ShapedSize());
     }
 
     private void SaveGeometry()

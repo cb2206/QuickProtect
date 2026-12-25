@@ -17,7 +17,9 @@ public partial class MainWindow
     private void EnterFullscreen()
     {
         if (WindowState == WindowState.FullScreen) return;
-        _positionBeforeFullscreen = Position;
+        var position = PanelIsMoving ? PanelTarget : Position;
+        FinishPanelMotion();
+        _positionBeforeFullscreen = position;
         WindowState = WindowState.FullScreen;
     }
 
@@ -37,7 +39,9 @@ public partial class MainWindow
         {
             vm.FullscreenStartedFromGrid = !vm.IsFocusMode;
             vm.IsFullscreen = true;
-            Grid.SetRow(HeaderBar, 2);
+            // Over the cameras from here on, and gone until the pointer moves.
+            Grid.SetRow(HeaderLayer, 2);
+            if (!vm.HeaderVisible) Fade.HideNow(HeaderBar);
             RestartHudTimer();
             StartCursorPoll();
             return;
@@ -46,7 +50,7 @@ public partial class MainWindow
         {
             vm.FullscreenStartedFromGrid = false;
             vm.IsFullscreen = false;
-            Grid.SetRow(HeaderBar, 0);
+            Grid.SetRow(HeaderLayer, 0);
             _cursorPoll?.Stop();
             ShowHud(stopTimer: true);
             CheckWallMonitorFullscreen();
@@ -70,8 +74,7 @@ public partial class MainWindow
     // chrome resurfaces on any mouse movement, including over children that
     // handle the pointer themselves; elsewhere the window's own events do it.
 
-    private static readonly TimeSpan HudDelay = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan HeaderDelay = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan IdleDelay = TimeSpan.FromSeconds(2);
 
     private DispatcherTimer? _hudTimer;
     private DispatcherTimer? _cursorPoll;
@@ -104,11 +107,10 @@ public partial class MainWindow
     {
         if (_hudTimer == null)
         {
-            _hudTimer = new DispatcherTimer();
+            _hudTimer = new DispatcherTimer { Interval = IdleDelay };
             _hudTimer.Tick += HudTimer_Tick;
         }
         _hudTimer.Stop();
-        _hudTimer.Interval = Vm is { IsFocusMode: true } ? HudDelay : HeaderDelay;
         _hudTimer.Start();
     }
 
@@ -247,6 +249,13 @@ public partial class MainWindow
     private bool HandleGridKeyDown(KeyEventArgs e)
     {
         if (Vm is not { IsGridMode: true }) return false;
+        // Esc puts a dragged camera down, and does nothing else.
+        if (e.Key == Key.Escape && _dragging)
+        {
+            EndDrag();
+            _dragCancelled = true;
+            return true;
+        }
         var focused = FocusManager?.GetFocusedElement();
         if (e.Key is not (Key.F or Key.Space)
             || (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0) return false;

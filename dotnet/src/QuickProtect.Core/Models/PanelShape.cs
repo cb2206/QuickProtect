@@ -6,6 +6,14 @@ namespace QuickProtect.Core.Models;
 /// </summary>
 public static class PanelShape
 {
+    /// <summary>The first size, before the user has chosen one: a quarter of the visible screen at 16:10.</summary>
+    public static GridSize DefaultSize(GridSize visible)
+    {
+        var width = Math.Round(Math.Sqrt(visible.Width * visible.Height * 0.25 * 16 / 10), MidpointRounding.AwayFromZero);
+        var height = Math.Round(width * 10 / 16, MidpointRounding.AwayFromZero);
+        return new GridSize(Math.Min(width, 1400), Math.Min(height, 900));
+    }
+
     /// <summary>
     /// Repeats <paramref name="shape"/> until it stops changing the size. In the
     /// smaller panel another arrangement can be the best one, which would leave

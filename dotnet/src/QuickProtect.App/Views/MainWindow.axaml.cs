@@ -247,14 +247,17 @@ public partial class MainWindow : Window
                 is { } restored)
             return (restored, false);
         var monitor = Hyprland.FocusedMonitor();
-        var screen = Screens.All.FirstOrDefault(s => monitor != null && s.DisplayName == monitor.Name)
-                     ?? Screens.Primary ?? Screens.All.FirstOrDefault();
-        if (screen == null) return null;
+        if (OpeningScreen(monitor) is not { } screen) return null;
         var area = OverlayArea(screen, monitor);
         var w = (int)Math.Round(panel.Width * screen.Scaling);
         var h = (int)Math.Round(panel.Height * screen.Scaling);
         return (new PixelPoint(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2), true);
     }
+
+    /// <summary>Hyprland's focused monitor; elsewhere the primary one.</summary>
+    private Avalonia.Platform.Screen? OpeningScreen(Hyprland.Monitor? monitor)
+        => Screens.All.FirstOrDefault(s => monitor != null && s.DisplayName == monitor.Name)
+           ?? Screens.Primary ?? Screens.All.FirstOrDefault();
 
     /// <summary>The part of <paramref name="screen"/> the bar leaves free, in the screen's pixels.</summary>
     private static PixelRect OverlayArea(Avalonia.Platform.Screen screen, Hyprland.Monitor? monitor = null)
@@ -387,7 +390,10 @@ public partial class MainWindow : Window
         // but only when the press isn't on an interactive control.
         if (e.Source is Control c && c.FindAncestorOfType<Button>() == null
             && c.FindAncestorOfType<ComboBox>() == null && c.FindAncestorOfType<TextBox>() == null)
+        {
+            FinishPanelMotion(moves: false);
             BeginMoveDrag(e);
+        }
     }
 
     // Start/stop streams as the panel is shown/hidden so a closed panel never
@@ -422,6 +428,7 @@ public partial class MainWindow : Window
                 SaveGeometry();
                 StopPanelMotion();
                 EndFocusMotion();
+                EndDrag();
                 // The panel opens as a window again.
                 if (WindowState == WindowState.FullScreen) WindowState = WindowState.Normal;
                 App.Instance.PanelClosed(vm);
@@ -439,6 +446,10 @@ public partial class MainWindow : Window
     /// <summary>The tile whose place the pointer was over last; only reaching another one moves the camera.</summary>
     private CameraTileViewModel? _dragOver;
     private Point _dragGrip;
+    /// <summary>The camera has just moved; the grid still has to say what is under the pointer now.</summary>
+    private bool _dragSettling;
+    /// <summary>Put down with Esc; letting the button go afterwards isn't a click.</summary>
+    private bool _dragCancelled;
 
     private static Border? TileBorderAt(object? source)
     {
@@ -449,6 +460,7 @@ public partial class MainWindow : Window
 
     private void Tile_DragPressed(object? sender, PointerPressedEventArgs e)
     {
+        _dragCancelled = false;
         if (Vm is not { IsGridMode: true }) return;
         if (TileBorderAt(e.Source) is not { DataContext: CameraTileViewModel tile } border) return;
         _dragTile = tile;
@@ -460,6 +472,12 @@ public partial class MainWindow : Window
     private void Tile_DragMoved(object? sender, PointerEventArgs e)
     {
         if (_dragTile is not { } tile) return;
+        // Let go where the window didn't hear of it.
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            EndDrag();
+            return;
+        }
         if (!_dragging)
         {
             var d = e.GetPosition(this) - _dragStart;
@@ -486,14 +504,19 @@ public partial class MainWindow : Window
     /// <summary>The grid rearranges while the camera is dragged, like macOS, not only once it is dropped.</summary>
     private void DragOver(CameraTileViewModel tile, Point at)
     {
-        if (Vm is not { } vm) return;
+        if (Vm is not { } vm || _dragSettling) return;
         var over = TileAt(vm, at);
         if (over == _dragOver) return;
         _dragOver = over;
         if (over == null || over == tile) return;
         vm.MoveTile(tile, over);
         // Whatever the new arrangement brings under the pointer wasn't dragged to.
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (_dragging) _dragOver = TileAt(vm, at); },
+        _dragSettling = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                _dragSettling = false;
+                if (_dragging) _dragOver = TileAt(vm, at);
+            },
             Avalonia.Threading.DispatcherPriority.Background);
     }
 
@@ -514,6 +537,12 @@ public partial class MainWindow : Window
 
     private void Tile_DragReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_dragCancelled)
+        {
+            _dragCancelled = false;
+            e.Handled = true;
+            return;
+        }
         var tile = _dragTile;
         var wasDragging = _dragging;
         if (tile != null && wasDragging) DragOver(tile, e.GetPosition(Cameras));
@@ -545,7 +574,7 @@ public partial class MainWindow : Window
         items.Add(fullscreen);
 
         var openProtect = new MenuItem { Header = Localization.Loc.Get("Open in Protect") };
-        openProtect.Click += (_, _) => vm.OpenInProtect(tile);
+        openProtect.Click += (_, _) => OpenInProtect(vm, tile);
         items.Add(openProtect);
 
         var pinned = App.Instance.PinnedWindows.IsPinned(tile.Camera.Id);
@@ -661,6 +690,12 @@ public partial class MainWindow : Window
         _ => "Low"
     });
 
+    /// <summary>The browser takes over: the panel would only be in front of it. The wall monitor stays.</summary>
+    private void OpenInProtect(MainViewModel vm, CameraTileViewModel tile)
+    {
+        if (vm.OpenInProtect(tile) && !vm.IsWallMonitor) Hide();
+    }
+
     // MARK: - Focus entry / exit
 
     private void Focus_Back(object? sender, RoutedEventArgs e) => ExitFocus();
@@ -670,18 +705,21 @@ public partial class MainWindow : Window
 
     private Point _focusPressPos;
     private bool _focusDragPanned;
+    /// <summary>The second click of a double-click isn't one for going back.</summary>
+    private bool _focusDoubleClicked;
     private CancellationTokenSource? _pendingExit;
 
     private void FocusSurface_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
         _focusPressPos = e.GetPosition(FocusSurface);
         _focusDragPanned = false;
-        if (e.ClickCount == 2)
+        _focusDoubleClicked = e.ClickCount == 2;
+        if (_focusDoubleClicked)
         {
             // Double-click: open in Protect (cancels the pending single-click exit).
             _pendingExit?.Cancel();
             _pendingExit = null;
-            if (Vm is { FocusTile: { } ft } vm) vm.OpenInProtect(ft);
+            if (Vm is { FocusTile: { } ft } vm) OpenInProtect(vm, ft);
             e.Handled = true;
         }
     }
@@ -703,7 +741,7 @@ public partial class MainWindow : Window
 
     private void FocusSurface_PointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (_focusDragPanned || e.InitialPressMouseButton != MouseButton.Left) return;
+        if (_focusDragPanned || _focusDoubleClicked || e.InitialPressMouseButton != MouseButton.Left) return;
         // Single click on the video goes back to the grid (macOS tap behavior),
         // deferred briefly so a double-click can cancel it.
         _pendingExit?.Cancel();

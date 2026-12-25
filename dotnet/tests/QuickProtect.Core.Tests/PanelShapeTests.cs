@@ -12,6 +12,13 @@ public class PanelShapeTests
         => new(Enumerable.Range(0, count).Select(i => new GridLayout.Item($"c{i}", aspect)).ToList(), GridMode.Fit,
                requested with { Height = requested.Height - chrome });
 
+    [Theory]
+    [InlineData(1920, 1050, 898, 561)]
+    [InlineData(1470, 923, 737, 461)]
+    [InlineData(5120, 2880, 1400, 900)] // no larger than this
+    public void First_size_is_a_quarter_of_the_screen(double w, double h, double width, double height)
+        => Assert.Equal(new GridSize(width, height), PanelShape.DefaultSize(new GridSize(w, h)));
+
     /// <summary>The reported case: zooming the panel on a 1920×1080 screen shows all four cameras, edge to edge.</summary>
     [Fact]
     public void Shape_trims_the_bars_beside_the_cameras()
