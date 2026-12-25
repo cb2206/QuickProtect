@@ -129,8 +129,13 @@ extension AppSettings {
 
     func cacheVideoDimensions(_ size: CGSize, for cameraId: String) {
         guard size.width > 0, size.height > 0 else { return }
+        let previous = cachedAspectRatio(for: cameraId)
         var dict = (defaults.dictionary(forKey: Keys.videoDimensions) as? [String: [String: Double]]) ?? [:]
         dict[cameraId] = ["w": Double(size.width), "h": Double(size.height)]
         defaults.set(dict, forKey: Keys.videoDimensions)
+        // The grid is laid out from these shapes; tiers of one camera differ by
+        // a pixel or so, which must not shift every tile.
+        let aspect = size.width / size.height
+        if abs(aspect - (previous ?? 16.0 / 9.0)) > 0.03 * aspect { objectWillChange.send() }
     }
 }

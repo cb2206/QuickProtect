@@ -69,7 +69,7 @@ extension AppSettings {
         defaults.set(all, forKey: Keys.profileLayout)
     }
 
-    /// Stored content for a profile: `order`, `sizes`, `hidden`.
+    /// Stored content for a profile: `order`, `sizes`, `hidden`, `mode`, `featured`.
     func profileLayout(_ id: String) -> [String: Any] {
         allProfileLayouts()[id] ?? [:]
     }
@@ -163,6 +163,65 @@ extension AppSettings {
         var sizes = (profileLayout(activeProfileID)["sizes"] as? [String: Int]) ?? [:]
         if let size { sizes[id] = size.rawValue } else { sizes.removeValue(forKey: id) }
         setProfileLayoutValue(activeProfileID, subKey: "sizes", value: sizes)
+    }
+
+    // MARK: - Grid mode (per-profile)
+
+    /// The active profile's arrangement. A profile saved before modes existed
+    /// has none until `seedGridModesIfNeeded` runs; `visible` decides meanwhile.
+    func gridMode(visible: [Camera]) -> GridMode {
+        storedGridMode(activeProfileID) ?? inferredGridMode(activeProfileID, visibleIDs: visible.map(\.id))
+    }
+
+    private func storedGridMode(_ profileID: String) -> GridMode? {
+        (profileLayout(profileID)["mode"] as? String).flatMap(GridMode.init(rawValue:))
+    }
+
+    func setGridMode(_ mode: GridMode) {
+        setProfileLayoutValue(activeProfileID, subKey: "mode", value: mode.rawValue)
+        objectWillChange.send()
+    }
+
+    /// A layout that mixes sizes was arranged on purpose and keeps them. One
+    /// where every camera has the same size carries no such intent (often
+    /// it is a failed attempt to make them fit), so it gets Fit.
+    private func inferredGridMode(_ profileID: String, visibleIDs: [String]) -> GridMode {
+        let sizes = (profileLayout(profileID)["sizes"] as? [String: Int]) ?? [:]
+        let used = Set(visibleIDs.map { sizes[$0] ?? CameraSize.medium.rawValue })
+        return used.count > 1 ? .custom : .fit
+    }
+
+    /// Settles the mode of every profile that has none, once its cameras are
+    /// known, so later size or visibility changes don't flip it.
+    func seedGridModesIfNeeded(cameraIDs: [String]) {
+        guard !cameraIDs.isEmpty else { return }
+        for profile in profiles() where storedGridMode(profile.id) == nil {
+            let hidden = Set((profileLayout(profile.id)["hidden"] as? [String]) ?? [])
+            let mode = inferredGridMode(profile.id, visibleIDs: cameraIDs.filter { !hidden.contains($0) })
+            setProfileLayoutValue(profile.id, subKey: "mode", value: mode.rawValue)
+        }
+    }
+
+    /// The large camera in `.featured` mode; nil means the first one.
+    func featuredCameraID() -> String? {
+        profileLayout(activeProfileID)["featured"] as? String
+    }
+
+    /// Makes `id` the large camera and switches the profile to that mode.
+    func setFeaturedCamera(_ id: String) {
+        setProfileLayoutValue(activeProfileID, subKey: "featured", value: id)
+        setGridMode(.featured)
+    }
+
+    /// What the grid shows for `cameras` (already filtered and ordered).
+    func gridLayout(for cameras: [Camera], viewport: CGSize) -> GridLayout {
+        let items = cameras.map {
+            GridLayout.Item(id: $0.id,
+                            aspect: cachedAspectRatio(for: $0.id) ?? (16.0 / 9.0),
+                            span: (cameraSize(for: $0.id) ?? .medium).rawValue)
+        }
+        return GridLayout(items: items, mode: gridMode(visible: cameras),
+                          featuredID: featuredCameraID(), viewport: viewport)
     }
 
     // MARK: - Panel size (per-profile, per-display)

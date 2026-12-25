@@ -185,11 +185,11 @@ de = {
     "Zoom in (I)": "Heranzoomen (I)",
     "Zoom out (O)": "Herauszoomen (O)",
     "back to popover": "zurück zum Popover",
+    "back to grid": "zurück zum Raster",
     "exit fullscreen": "Vollbild beenden",
     "just now": "gerade eben",
     "v%@ available": "v%@ verfügbar",
     "© 2026 Christian Bartels · Released under the MIT License.": "© 2026 Christian Bartels · Veröffentlicht unter der MIT-Lizenz.",
-    "⌘+scroll": "⌘+Scrollen",
 }
 
 # ---------------------------------------------------------------------------
@@ -376,11 +376,11 @@ fr = {
     "Zoom in (I)": "Zoom avant (I)",
     "Zoom out (O)": "Zoom arrière (O)",
     "back to popover": "retour à la fenêtre",
+    "back to grid": "retour à la grille",
     "exit fullscreen": "quitter le plein écran",
     "just now": "à l'instant",
     "v%@ available": "v%@ disponible",
     "© 2026 Christian Bartels · Released under the MIT License.": "© 2026 Christian Bartels · Distribué sous licence MIT.",
-    "⌘+scroll": "⌘+défilement",
 }
 
 # ---------------------------------------------------------------------------
@@ -567,11 +567,11 @@ es = {
     "Zoom in (I)": "Acercar (I)",
     "Zoom out (O)": "Alejar (O)",
     "back to popover": "volver a la ventana",
+    "back to grid": "volver a la cuadrícula",
     "exit fullscreen": "salir de pantalla completa",
     "just now": "ahora mismo",
     "v%@ available": "v%@ disponible",
     "© 2026 Christian Bartels · Released under the MIT License.": "© 2026 Christian Bartels · Publicado bajo la licencia MIT.",
-    "⌘+scroll": "⌘+desplazamiento",
 }
 
 # ---------------------------------------------------------------------------
@@ -758,11 +758,11 @@ nl = {
     "Zoom in (I)": "Inzoomen (I)",
     "Zoom out (O)": "Uitzoomen (O)",
     "back to popover": "terug naar pop-over",
+    "back to grid": "terug naar raster",
     "exit fullscreen": "volledig scherm sluiten",
     "just now": "zojuist",
     "v%@ available": "v%@ beschikbaar",
     "© 2026 Christian Bartels · Released under the MIT License.": "© 2026 Christian Bartels · Uitgebracht onder de MIT-licentie.",
-    "⌘+scroll": "⌘+scrollen",
 }
 
 # ---------------------------------------------------------------------------
@@ -949,11 +949,11 @@ it = {
     "Zoom in (I)": "Zoom avanti (I)",
     "Zoom out (O)": "Zoom indietro (O)",
     "back to popover": "torna al popover",
+    "back to grid": "torna alla griglia",
     "exit fullscreen": "esci da schermo intero",
     "just now": "proprio ora",
     "v%@ available": "v%@ disponibile",
     "© 2026 Christian Bartels · Released under the MIT License.": "© 2026 Christian Bartels · Rilasciato sotto licenza MIT.",
-    "⌘+scroll": "⌘+scorrimento",
 }
 
 # ---------------------------------------------------------------------------
@@ -1140,11 +1140,11 @@ pt_br = {
     "Zoom in (I)": "Aproximar (I)",
     "Zoom out (O)": "Afastar (O)",
     "back to popover": "voltar à janela",
+    "back to grid": "voltar à grade",
     "exit fullscreen": "sair da tela cheia",
     "just now": "agora mesmo",
     "v%@ available": "v%@ disponível",
     "© 2026 Christian Bartels · Released under the MIT License.": "© 2026 Christian Bartels · Lançado sob a licença MIT.",
-    "⌘+scroll": "⌘+rolagem",
 }
 
 # ---------------------------------------------------------------------------
@@ -1222,13 +1222,6 @@ _streaming = {
     "Stream quality": ("Streamqualität", "Qualité du flux", "Calidad del flujo", "Streamkwaliteit", "Qualità dello stream", "Qualidade da transmissão"),
     "Use default": ("Standard verwenden", "Utiliser la valeur par défaut", "Usar predeterminada", "Standaard gebruiken", "Usa predefinita", "Usar padrão"),
     "Default stream quality": ("Standard-Streamqualität", "Qualité du flux par défaut", "Calidad de flujo predeterminada", "Standaard streamkwaliteit", "Qualità stream predefinita", "Qualidade de transmissão padrão"),
-    "Auto streams low quality in the grid and high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile.": (
-        "Auto streamt im Raster in niedriger Qualität und in der Großansicht in hoher Qualität – das spart CPU und Bandbreite. Überschreibe die Einstellung pro Kamera per Rechtsklick auf die Kachel.",
-        "Auto diffuse en basse qualité dans la grille et en haute qualité lorsqu'une caméra est agrandie, ce qui économise le processeur et la bande passante. Remplacez ce réglage par caméra d'un clic droit sur sa tuile.",
-        "Auto transmite en baja calidad en la cuadrícula y en alta calidad cuando se amplía una cámara, lo que ahorra CPU y ancho de banda. Anula este ajuste por cámara haciendo clic derecho en su mosaico.",
-        "Auto streamt in lage kwaliteit in het raster en in hoge kwaliteit wanneer een camera vergroot is — dat bespaart CPU en bandbreedte. Overschrijf dit per camera door rechts te klikken op de tegel.",
-        "Auto trasmette in bassa qualità nella griglia e in alta qualità quando una telecamera è ingrandita, risparmiando CPU e larghezza di banda. Sostituisci l'impostazione per telecamera facendo clic con il tasto destro sul riquadro.",
-        "Auto transmite em baixa qualidade na grade e em alta qualidade quando uma câmera é ampliada — economizando CPU e largura de banda. Substitua por câmera clicando com o botão direito no bloco."),
 }
 for _k, (_de, _fr, _es, _nl, _it, _pt) in _streaming.items():
     de[_k] = _de; fr[_k] = _fr; es[_k] = _es; nl[_k] = _nl; it[_k] = _it; pt_br[_k] = _pt
@@ -1433,7 +1426,7 @@ _sites = {
     "Site Name": ("Standortname", "Nom du site", "Nombre del sitio", "Locatienaam", "Nome del sito", "Nome do site"),
     "Shown on camera tiles when you have more than one site":
         ("Wird auf den Kamerakacheln angezeigt, wenn du mehr als einen Standort hast",
-         "Affiché sur les vignettes des caméras lorsque vous avez plusieurs sites",
+         "Affiché sur les tuiles des caméras lorsque vous avez plusieurs sites",
          "Se muestra en las miniaturas de las cámaras cuando tienes más de un sitio",
          "Wordt op de camerategels getoond als je meer dan één locatie hebt",
          "Mostrato sui riquadri delle telecamere quando hai più di un sito",
@@ -1483,6 +1476,52 @@ _panel = {
          "Clicar fora não o fecha mais. Ele fica acima das outras janelas e reabre onde você o deixou. Feche-o com o botão de fechar, o ícone do QuickProtect ou o atalho de teclado. As câmeras continuam transmitindo enquanto ele estiver aberto."),
 }
 for _k, (_de, _fr, _es, _nl, _it, _pt) in _panel.items():
+    de[_k] = _de; fr[_k] = _fr; es[_k] = _es; nl[_k] = _nl; it[_k] = _it; pt_br[_k] = _pt
+
+# Grid layouts, fullscreen grid, wall monitor and activity highlights. German
+# keeps the informal du. Each entry: key -> (de, fr, es, nl, it, pt-BR).
+_grid = {
+    "Layout": ("Layout", "Disposition", "Disposición", "Indeling", "Disposizione", "Layout"),
+    "Fit All Cameras": ("Alle einpassen", "Tout afficher", "Ajustar todas", "Alles passend", "Adatta tutte", "Ajustar todas"),
+    "One Large Camera": ("Eine große Kamera", "Une grande caméra", "Una cámara grande", "Eén grote camera", "Una telecamera grande", "Uma câmera grande"),
+    "Custom Sizes": ("Eigene Größen", "Tailles libres", "Tamaños propios", "Eigen formaten", "Dimensioni libere", "Tamanhos livres"),
+    "Show as Large Camera": ("Als große Kamera zeigen", "Afficher en grand", "Mostrar como cámara grande", "Als grote camera tonen", "Mostra come telecamera grande", "Mostrar como câmera grande"),
+    "Show all cameras fullscreen (F)": ("Alle Kameras im Vollbild zeigen (F)", "Afficher toutes les caméras en plein écran (F)", "Mostrar todas las cámaras a pantalla completa (F)", "Alle camera's op volledig scherm tonen (F)", "Mostra tutte le telecamere a schermo intero (F)", "Mostrar todas as câmeras em tela cheia (F)"),
+    "Exit fullscreen (F)": ("Vollbild beenden (F)", "Quitter le plein écran (F)", "Salir de pantalla completa (F)", "Volledig scherm sluiten (F)", "Esci da schermo intero (F)", "Sair da tela cheia (F)"),
+    "Wall Monitor": ("Wandmonitor", "Écran mural", "Monitor de pared", "Wandmonitor", "Monitor a parete", "Monitor de parede"),
+    "Turn Off": ("Ausschalten", "Désactiver", "Desactivar", "Uitschakelen", "Disattiva", "Desativar"),
+    "Match the panel to the cameras": ("Panel an die Kameras anpassen", "Adapter le panneau aux caméras", "Adaptar el panel a las cámaras", "Paneel aan de camera's aanpassen", "Adatta il pannello alle telecamere", "Ajustar o painel às câmeras"),
+    "The panel takes the shape of the grid, so no empty bars remain around your cameras.":
+        ("Das Panel nimmt die Form des Rasters an, sodass keine leeren Ränder um deine Kameras bleiben.",
+         "Le panneau prend la forme de la grille, sans bandes vides autour de vos caméras.",
+         "El panel toma la forma de la cuadrícula, sin franjas vacías alrededor de tus cámaras.",
+         "Het paneel neemt de vorm van het raster aan, zodat er geen lege randen rond je camera's blijven.",
+         "Il pannello assume la forma della griglia, senza bande vuote intorno alle telecamere.",
+         "O painel assume a forma da grade, sem faixas vazias ao redor das suas câmeras."),
+    "Highlight activity": ("Aktivität hervorheben", "Signaler l'activité", "Resaltar la actividad", "Activiteit markeren", "Evidenzia attività", "Destacar atividade"),
+    "Outlines a camera in the grid while it reports motion, a detection or a doorbell ring.":
+        ("Umrandet eine Kamera im Raster, solange sie Bewegung, eine Erkennung oder ein Klingeln meldet.",
+         "Encadre une caméra dans la grille lorsqu'elle signale un mouvement, une détection ou un coup de sonnette.",
+         "Enmarca una cámara en la cuadrícula mientras notifica movimiento, una detección o una llamada al timbre.",
+         "Omlijnt een camera in het raster zolang die beweging, een detectie of een deurbel meldt.",
+         "Contorna una telecamera nella griglia mentre segnala movimento, un rilevamento o il campanello.",
+         "Contorna uma câmera na grade enquanto ela informa movimento, uma detecção ou um toque de campainha."),
+    "Doorbell ring": ("Es klingelt", "Coup de sonnette", "Llaman al timbre", "Er wordt aangebeld", "Suona il campanello", "Toque de campainha"),
+    "Person detected": ("Person erkannt", "Personne détectée", "Persona detectada", "Persoon gedetecteerd", "Persona rilevata", "Pessoa detectada"),
+    "Vehicle detected": ("Fahrzeug erkannt", "Véhicule détecté", "Vehículo detectado", "Voertuig gedetecteerd", "Veicolo rilevato", "Veículo detectado"),
+    "Animal detected": ("Tier erkannt", "Animal détecté", "Animal detectado", "Dier gedetecteerd", "Animale rilevato", "Animal detectado"),
+    "Package detected": ("Paket erkannt", "Colis détecté", "Paquete detectado", "Pakket gedetecteerd", "Pacco rilevato", "Pacote detectado"),
+    "Motion detected": ("Bewegung erkannt", "Mouvement détecté", "Movimiento detectado", "Beweging gedetecteerd", "Movimento rilevato", "Movimento detectado"),
+    "Scroll  ·  Pinch": ("Scrollen  ·  Zoomgeste", "Défilement  ·  Pincement", "Desplazar  ·  Pellizcar", "Scrollen  ·  Knijpen", "Scorri  ·  Pizzica", "Rolar  ·  Pinçar"),
+    "Auto matches each stream to the size of its tile and uses high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile.":
+        ("Auto passt jeden Stream an die Größe seiner Kachel an und nutzt hohe Qualität, wenn eine Kamera vergrößert ist – das spart CPU und Bandbreite. Pro Kamera per Rechtsklick auf die Kachel änderbar.",
+         "Auto adapte chaque flux à la taille de sa tuile et utilise la haute qualité lorsqu'une caméra est agrandie, pour économiser le processeur et la bande passante. Modifiable par caméra d'un clic droit sur sa tuile.",
+         "Auto adapta cada transmisión al tamaño de su mosaico y usa calidad alta cuando se amplía una cámara, para ahorrar CPU y ancho de banda. Cámbialo por cámara con clic derecho en su mosaico.",
+         "Auto stemt elke stream af op de grootte van de tegel en gebruikt hoge kwaliteit wanneer een camera is vergroot – dat spaart CPU en bandbreedte. Per camera aan te passen door met rechts op de tegel te klikken.",
+         "Auto adatta ogni stream alle dimensioni del riquadro e usa la qualità alta quando una telecamera è ingrandita, risparmiando CPU e banda. Modificabile per telecamera con un clic destro sul riquadro.",
+         "Auto adapta cada transmissão ao tamanho do bloco e usa alta qualidade quando uma câmera é ampliada, economizando CPU e banda. Altere por câmera clicando com o botão direito no bloco."),
+}
+for _k, (_de, _fr, _es, _nl, _it, _pt) in _grid.items():
     de[_k] = _de; fr[_k] = _fr; es[_k] = _es; nl[_k] = _nl; it[_k] = _it; pt_br[_k] = _pt
 
 LANGS = {"de": de, "fr": fr, "es": es, "nl": nl, "it": it, "pt-BR": pt_br}

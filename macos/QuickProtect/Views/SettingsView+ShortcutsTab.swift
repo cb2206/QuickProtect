@@ -57,7 +57,7 @@ extension SettingsView {
                     (String(localized: "Pan & tilt (PTZ)"),   "← → ↑ ↓"),
                     (String(localized: "Zoom (PTZ)"),         "I  ·  O"),
                     (String(localized: "Open in Protect"),    String(localized: "Double-click")),
-                    (String(localized: "Digital zoom"),       String(localized: "⌘+scroll")),
+                    (String(localized: "Digital zoom"),       String(localized: "Scroll  ·  Pinch")),
                 ]
                 ForEach(Array(rows.enumerated()), id: \.offset) { idx, r in
                     AuroraSettingsRow(isLast: idx == rows.count - 1) {

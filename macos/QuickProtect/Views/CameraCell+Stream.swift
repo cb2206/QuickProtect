@@ -24,7 +24,7 @@ extension CameraCell {
         mode = .connecting
 
         let quality = desiredPrimaryQuality
-        primaryQuality = quality
+        tiers.connect(to: quality)
 
         // Stagger connects by grid position so tiles light up as a calm
         // top-left → bottom-right cascade rather than a random scatter. Cap the
@@ -47,7 +47,7 @@ extension CameraCell {
 
             // Track the quality the server actually served (a fallback may differ
             // from what we asked for) so the next switch releases the right key.
-            primaryQuality = StreamQuality(rawValue: stream.quality) ?? quality
+            tiers.connected(requested: quality, served: StreamQuality(rawValue: stream.quality) ?? quality)
             streamTask = nil
             rtspClient.connect(to: stream.url, pinKey: service.controllerAddress(for: camera)?.pinKey, keepLastFrame: keepLastFrame)
         }
@@ -108,9 +108,9 @@ extension CameraCell {
         downSwitchWork?.cancel()
         downSwitchWork = nil
         let desired = desiredPrimaryQuality
-        guard desired != primaryQuality else { return }
+        guard tiers.needsSwitch(to: desired) else { return }
 
-        let isDowngrade = primaryQuality.map { desired.rank < $0.rank } ?? false
+        let isDowngrade = tiers.current.map { desired.rank < $0.rank } ?? false
         if isDowngrade {
             let work = DispatchWorkItem { applyQualitySwitch() }
             downSwitchWork = work
@@ -118,6 +118,23 @@ extension CameraCell {
         } else {
             applyQualitySwitch()
         }
+    }
+
+    /// Follow a new tile size once it has settled: dragging the panel's edge
+    /// passes many sizes, and each switch costs the controller two requests.
+    /// Tiles usually cross a tier together, so they take turns to stay under
+    /// its 10 requests a second.
+    func scheduleGridQualitySwitch() {
+        gridQualityWork?.cancel()
+        let work = DispatchWorkItem {
+            gridQualityWork = nil
+            // Focus has its own quality and settles this when it ends; a
+            // stopped stream picks the right tier when it starts.
+            guard focusedCameraId == nil, service.isPopoverOpen, tiers.current != nil else { return }
+            reconcilePrimaryQuality()
+        }
+        gridQualityWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8 + 0.25 * Double(loadOrder), execute: work)
     }
 
     /// Switch the primary stream to the now-desired quality — seamlessly when a
@@ -131,7 +148,7 @@ extension CameraCell {
     func applyQualitySwitch() {
         downSwitchWork = nil
         guard rtspClient.hasFrame else {
-            let previous = primaryQuality
+            let previous = tiers.playing
             preservingFrame = true
             streamTask?.cancel()
             streamTask = nil
@@ -144,36 +161,54 @@ extension CameraCell {
             return
         }
 
-        let previous = primaryQuality
         let desired = desiredPrimaryQuality
-        streamTask?.cancel()
+        // A switch still asking the controller runs on: cancelling the request
+        // would leave open whether a stream was allocated. It notices that it
+        // was superseded and gives the allocation back.
+        if tiers.pending == nil { streamTask?.cancel() }
         streamTask = nil
+        // Back to what is still on screen (a quick look at a camera): there is
+        // nothing to request, only the warm-up to call off.
+        if tiers.isPlaying(desired) {
+            tiers.cancelSwitch()
+            rtspClient.cancelSwitch()
+            return
+        }
+        let id = tiers.beginSwitch(to: desired)
         streamTask = Task {
-            guard let stream = await service.createRtspStreamURL(for: camera, quality: desired.apiValue) else {
-                streamTask = nil
+            let stream = await service.createRtspStreamURL(for: camera, quality: desired.apiValue)
+            // A newer switch has replaced this task; `streamTask` is its.
+            if tiers.isNewest(id) { streamTask = nil }
+            guard let stream else {
+                endQualitySwitch(id, adopted: nil, unused: nil, attempted: desired)
                 return
             }
-            streamTask = nil
-            guard !Task.isCancelled else { return }
-
-            let newQuality = StreamQuality(rawValue: stream.quality) ?? desired
-            // Claim the new quality up front so reconcile treats the warm-up as
-            // settled instead of starting a second switch; reverted on failure.
-            primaryQuality = newQuality
+            let served = StreamQuality(rawValue: stream.quality) ?? desired
+            guard !Task.isCancelled, tiers.allocated(id, requested: desired, served: served) else {
+                endQualitySwitch(id, adopted: nil, unused: served, attempted: desired)
+                return
+            }
             rtspClient.switchStream(to: stream.url) { success in
-                if success {
-                    if let previous, previous != newQuality {
-                        service.releaseStream(for: camera.id, quality: previous.apiValue)
-                    }
-                } else {
-                    // Warm-up abandoned — the old stream is still live.
-                    primaryQuality = previous
-                    if newQuality != previous {
-                        service.releaseStream(for: camera.id, quality: newQuality.apiValue)
-                    }
-                }
-                // Apply any desire change that raced the handover.
-                reconcilePrimaryQuality()
+                endQualitySwitch(id, adopted: success ? served : nil, unused: success ? nil : served, attempted: desired)
+            }
+        }
+    }
+
+    /// Settles a switch: frees the allocation it left behind (the replaced
+    /// quality, or the new one if the switch was abandoned) unless something
+    /// still needs it.
+    private func endQualitySwitch(_ id: Int, adopted: StreamQuality?, unused: StreamQuality?, attempted: StreamQuality) {
+        let replaced = tiers.finishSwitch(id, adopted: adopted)
+        if let leftover = replaced ?? unused, !tiers.uses(leftover) {
+            service.releaseStream(for: camera.id, quality: leftover.apiValue)
+        }
+        guard service.isPopoverOpen else { return }
+        if tiers.isStray(id, adopted: adopted) || (tiers.isNewest(id) && desiredPrimaryQuality != attempted) {
+            reconcilePrimaryQuality()  // the wish changed meanwhile
+        } else if tiers.isNewest(id), adopted == nil {
+            // It failed: the old stream plays on. Try again, but not at once.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+                if tiers.isNewest(id), service.isPopoverOpen { reconcilePrimaryQuality() }
             }
         }
     }

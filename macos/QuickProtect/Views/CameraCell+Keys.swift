@@ -17,11 +17,17 @@ extension CameraCell {
         // system-wide keystroke hook that needs Input Monitoring permission.
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [self] event in
             guard focusedCameraId == camera.id else { return event }
+            // Typing in Settings or a dialog belongs to that window. Key-ups
+            // pass, so a held PTZ key always ends its move.
+            if event.type == .keyDown, let window = event.window, !(window is CameraPanel) { return event }
             if event.type == .keyUp {
                 return handlePtzKeyUp(event.keyCode) ? nil : event
             }
             // keyDown
-            if event.keyCode == 3 { toggleTrueFullscreen(); return nil }    // F
+            if event.keyCode == 3 || event.keyCode == 49 {                  // F, Space
+                if !event.isARepeat { toggleTrueFullscreen() }
+                return nil
+            }
             if event.keyCode == 53 { handleEscape(); return nil }
             if event.keyCode == 46 { toggleMute(); return nil }             // M
             if event.keyCode == 8, showsPip { swapLenses(); return nil }    // C
@@ -40,7 +46,10 @@ extension CameraCell {
     }
 
     func toggleTrueFullscreen() {
-        if appState.isInTrueFullscreen {
+        if appState.isWallMonitor {
+            // Its fullscreen isn't the camera's to end.
+            exitFocus()
+        } else if appState.isInTrueFullscreen {
             NotificationCenter.default.post(name: .exitTrueFullscreen, object: nil)
         } else {
             NotificationCenter.default.post(name: .enterTrueFullscreen, object: nil)
@@ -48,11 +57,11 @@ extension CameraCell {
     }
 
     func handleEscape() {
-        if appState.isInTrueFullscreen {
+        if appState.isInTrueFullscreen, !appState.fullscreenStartedFromGrid {
             // Exit true fullscreen first, stay in popover focus
             NotificationCenter.default.post(name: .exitTrueFullscreen, object: nil)
         } else {
-            // Exit popover focus
+            // Back to the grid, in the window or fullscreen
             exitFocus()
         }
     }

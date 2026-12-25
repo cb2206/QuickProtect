@@ -141,6 +141,22 @@ final class ProtectHubTests: XCTestCase {
         XCTAssertEqual(hub.siteIssues.first?.message, ControllerErrors.apiKeyRejected)
     }
 
+    /// While Cabin is down only equal sizes are in sight. Settling on Fit then
+    /// would drop the arrangement that shows once Cabin is back.
+    func testAFailingSiteDoesNotSettleTheGridMode() async throws {
+        let (hub, _, _) = try makeHub()
+        settings.setCameraSize(.large, for: "b1")
+        settings.markSiteSeeded(settings.sites[1].id)
+        HubStub.replies = ["10.0.0.1": Self.list("i1", "i2")]
+        await hub.fetchCameras(forced: true)
+        XCTAssertFalse(hub.siteIssues.isEmpty)
+        XCTAssertNil(settings.profileLayout(settings.activeProfileID)["mode"])
+
+        HubStub.replies["10.0.0.2"] = Self.list("b1")
+        await hub.fetchCameras(forced: true)
+        XCTAssertEqual(settings.profileLayout(settings.activeProfileID)["mode"] as? String, GridMode.custom.rawValue)
+    }
+
     func testEverySiteFailingShowsOneLinePerSite() async throws {
         let (hub, _, _) = try makeHub()
         HubStub.replies = ["10.0.0.1": .status(401), "10.0.0.2": .status(401)]

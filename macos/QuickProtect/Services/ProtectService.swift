@@ -329,6 +329,22 @@ final class ProtectService: NSObject, ObservableObject {
             at: Date(), username: settings.username, password: settings.password)
     }
 
+    // MARK: - Event feed (Integration API)
+
+    /// The console's event WebSocket, not yet resumed; nil while the site isn't
+    /// configured. Uses the pinned session, so the feed trusts exactly the
+    /// certificate the camera list does.
+    func makeEventSocket() -> URLSessionWebSocketTask? {
+        guard !apiKeyHeader.isEmpty,
+              let https = makeURL(path: "proxy/protect/integration/v1/subscribe/events"),
+              var parts = URLComponents(url: https, resolvingAgainstBaseURL: false) else { return nil }
+        parts.scheme = "wss"
+        guard let url = parts.url else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.setValue(apiKeyHeader, forHTTPHeaderField: "X-API-Key")
+        return tlsSession.webSocketTask(with: request)
+    }
+
     // MARK: - RTSP stream creation (Integration API)
 
     /// Creates an on-demand RTSP stream, degrading through the remaining quality

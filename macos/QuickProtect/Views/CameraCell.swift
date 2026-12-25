@@ -7,7 +7,13 @@ import AppKit
 struct CameraCell: View {
     let camera: Camera
     let service: ProtectHub
-    let span: Int
+    /// The tile is large enough for a slightly larger name.
+    let isProminent: Bool
+    let qualityBoard: GridQualityBoard
+    /// `qualityBoard`'s value when this view was made; only here to notice changes.
+    let gridQuality: StreamQuality
+    /// Why the camera is highlighted right now, if it is.
+    let activity: ActivityKind?
     let loadOrder: Int
     @Binding var focusedCameraId: String?
 
@@ -23,10 +29,16 @@ struct CameraCell: View {
     /// Deferred main-lens snapshot shown while the stream waits for its first
     /// keyframe (see `scheduleStreamPlaceholder`).
     @State var streamPlaceholderTask: Task<Void, Never>?
-    /// Concrete quality the primary client is currently connected (or connecting)
-    /// at. Tracks the resolved substream so a quality change can release the old
-    /// server allocation instead of leaking it until cleanup.
-    @State var primaryQuality: StreamQuality?
+    /// Which substream the primary client plays, so a quality change can release
+    /// the old server allocation instead of leaking it until cleanup.
+    /// Kept with the client, which outlives this view: a reopened panel must
+    /// know what its still-running stream is.
+    var tiers: StreamTiers {
+        get { rtspClient.tiers }
+        nonmutating set { rtspClient.tiers = newValue }
+    }
+    /// Pending switch after the tile's size changed (see `scheduleGridQualitySwitch`).
+    @State var gridQualityWork: DispatchWorkItem?
     /// True while a quality switch reconnects with the previous frame left on the
     /// display layer (see `RTSPClient.connect(keepLastFrame:)`). Suppresses the
     /// connecting overlay so the held frame shows through until the new feed
@@ -72,11 +84,15 @@ struct CameraCell: View {
     /// a high damping fraction keeps it from overshooting (no bounce on video).
     static let focusAnimation: Animation = .spring(response: 0.40, dampingFraction: 0.86)
 
-    init(camera: Camera, service: ProtectHub, span: Int,
-         focusedCameraId: Binding<String?>, clientManager: RTSPClientManager, loadOrder: Int) {
+    init(camera: Camera, service: ProtectHub, isProminent: Bool,
+         focusedCameraId: Binding<String?>, clientManager: RTSPClientManager, loadOrder: Int,
+         qualityBoard: GridQualityBoard, gridQuality: StreamQuality, activity: ActivityKind?) {
         self.camera = camera
         self.service = service
-        self.span = span
+        self.isProminent = isProminent
+        self.qualityBoard = qualityBoard
+        self.gridQuality = gridQuality
+        self.activity = activity
         self.loadOrder = loadOrder
         self._focusedCameraId = focusedCameraId
         self._rtspClient = ObservedObject(wrappedValue: clientManager.client(for: camera.id, name: camera.name))
@@ -132,11 +148,11 @@ struct CameraCell: View {
 
     /// The concrete substream this tile should be playing right now: the camera's
     /// effective quality (override or global default) resolved for the current
-    /// focus state — so `.auto` is low in the grid and high when enlarged.
+    /// focus state — so `.auto` follows the tile's size in the grid and is high
+    /// when enlarged. Reads the board, not `gridQuality`: see `GridQualityBoard`.
     var desiredPrimaryQuality: StreamQuality {
         AppSettings.shared.effectiveStreamQuality(for: camera.id)
-            .resolve(focused: isFocused,
-                     gridIsLarge: AppSettings.shared.cameraSize(for: camera.id) == .large)
+            .resolve(focused: isFocused, grid: qualityBoard.quality(for: camera.id))
     }
 
     /// The tile reads as live whenever it's playing or holding the previous frame
@@ -174,7 +190,7 @@ struct CameraCell: View {
                         lastPanOffset = panOffset
                     } : nil,
                     onKeyPress: isFocused ? { keyCode in
-                        if keyCode == 3 { toggleTrueFullscreen() }     // F
+                        if keyCode == 3 || keyCode == 49 { toggleTrueFullscreen() } // F, Space
                         else if keyCode == 53 { handleEscape() }       // Escape
                         else if keyCode == 46 { toggleMute() }         // M
                         else if keyCode == 8, showsPip { swapLenses() } // C
@@ -214,6 +230,7 @@ struct CameraCell: View {
 
             if !isFocused {
                 nameBadge
+                if let activity { activityHighlight(activity) }
             }
 
             if isFocused {
@@ -225,7 +242,8 @@ struct CameraCell: View {
                         visible: hudVisible,
                         canZoom: camera.canZoom,
                         hasAudio: rtspClient.hasAudio,
-                        isMuted: rtspClient.isMuted
+                        isMuted: rtspClient.isMuted,
+                        returnsToGrid: appState.fullscreenStartedFromGrid
                     )
                     .transition(.opacity)
                 } else {
@@ -265,6 +283,9 @@ struct CameraCell: View {
         .onAppear {
             if rtspClient.hasFrame {
                 mode = .playing
+                // Kept alive from before the panel closed, maybe at the tier
+                // of another size or of the focus view.
+                scheduleGridQualitySwitch()
             } else if rtspClient.error != nil {
                 mode = .failed
             } else {
@@ -275,6 +296,7 @@ struct CameraCell: View {
                 installKeyMonitor(); startClockTimer()
                 activateAudio()
                 secondaryIsPrimary = false
+                adoptFullscreen()
             }
             // Self-gates on `wantsSecondaryStream`, so this also starts the grid
             // PiP stream for an unfocused tile when that setting is on.
@@ -287,6 +309,8 @@ struct CameraCell: View {
             streamPlaceholderTask = nil
             downSwitchWork?.cancel()
             downSwitchWork = nil
+            gridQualityWork?.cancel()
+            gridQualityWork = nil
             preservingFrame = false
             removeKeyMonitor()
             stopClockTimer()
@@ -331,11 +355,14 @@ struct CameraCell: View {
             if err != nil { mode = .failed; preservingFrame = false }
         }
         .onChange(of: rtspClient.videoDimensions) { dims in
-            if dims.width > 0 && dims.height > 0 {
+            // A shape learned while enlarged must not move the tile behind it.
+            if dims.width > 0 && dims.height > 0,
+               !isFocused || AppSettings.shared.cachedAspectRatio(for: camera.id) == nil {
                 AppSettings.shared.cacheVideoDimensions(dims, for: camera.id)
             }
         }
         .onChange(of: focusedCameraId) { newId in
+            let wasFocused = keyMonitor != nil
             if newId == camera.id {
                 // Restore the saved fit/fill choice; new cameras default to fit.
                 focusFillMode = AppSettings.shared.cameraFillMode(for: camera.id) ?? false
@@ -345,6 +372,7 @@ struct CameraCell: View {
                 // Always reopen with the main lens large (matches Protect).
                 secondaryIsPrimary = false
                 startSecondaryStream()
+                adoptFullscreen()
             } else {
                 // Only the previously-focused cell holds a key monitor; make
                 // sure no axis keeps moving after focus is gone (a held key's
@@ -376,8 +404,15 @@ struct CameraCell: View {
             }
             // Auto cameras stream low in the grid and high in focus; this swaps
             // the substream on either transition. No-op for explicit qualities.
-            reconcilePrimaryQuality()
+            // The other tiles may have changed size meanwhile; they take turns.
+            if wasFocused || newId == camera.id {
+                reconcilePrimaryQuality()
+            } else if newId == nil {
+                scheduleGridQualitySwitch()
+            }
         }
+        // The tile grew or shrank past a tier (panel resized, other layout).
+        .onChange(of: gridQuality) { _ in scheduleGridQualitySwitch() }
         .onChange(of: focusFillMode) { newValue in
             // Persist the user's fit/fill choice per camera while focused.
             guard isFocused else { return }
@@ -413,10 +448,24 @@ struct CameraCell: View {
 
     // MARK: - Focus management
 
+    /// Back to the grid: the fullscreen one if the camera was opened there,
+    /// otherwise the window's.
     func exitFocus() {
+        if appState.isInTrueFullscreen, !appState.fullscreenStartedFromGrid {
+            NotificationCenter.default.post(name: .exitTrueFullscreen, object: nil)
+        }
         withAnimation(Self.focusAnimation) {
             focusedCameraId = nil
         }
+    }
+
+    /// A camera opened from the fullscreen grid starts out fullscreen, with
+    /// the auto-hiding HUD instead of the window's focus bar.
+    func adoptFullscreen() {
+        guard appState.isInTrueFullscreen else { return }
+        isTrueFullscreen = true
+        installMouseMonitor()
+        bumpHud()
     }
 
     // MARK: - Audio

@@ -3,23 +3,22 @@ import Foundation
 /// User-selectable RTSP stream quality. `.high`/`.medium`/`.low` map directly to
 /// the `qualities` key the rtsps-stream endpoint accepts; `.auto` is a UI-level
 /// choice that resolves to a concrete quality based on whether the camera is
-/// enlarged (low in the grid, high in focus) — see `resolve(focused:)`.
+/// enlarged and how large its grid tile is — see `resolve(focused:grid:)`.
 enum StreamQuality: String, CaseIterable, Codable {
     case auto, high, medium, low
 
     /// Concrete substream key for the rtsps-stream endpoint. `.auto` must be
-    /// resolved with `resolve(focused:)` before reaching the network layer; if a
+    /// resolved with `resolve(focused:grid:)` before reaching the network layer; if a
     /// raw `.auto` slips through it falls back to `.medium`.
     var apiValue: String { self == .auto ? "medium" : rawValue }
 
-    /// Resolve `.auto` to a concrete quality for the current view state:
-    /// high in focus, and in the grid scaled to tile size — medium for a Large
-    /// tile (low looks too grainy enlarged), low otherwise. Pass-through for the
-    /// explicit cases so callers can resolve unconditionally.
-    func resolve(focused: Bool, gridIsLarge: Bool = false) -> StreamQuality {
+    /// Resolve `.auto` to a concrete quality for the current view state: high
+    /// in focus, and in the grid whatever the tile's size calls for (see
+    /// `GridQuality`). Pass-through for the explicit cases so callers can
+    /// resolve unconditionally.
+    func resolve(focused: Bool, grid: StreamQuality = .low) -> StreamQuality {
         guard self == .auto else { return self }
-        if focused { return .high }
-        return gridIsLarge ? .medium : .low
+        return focused ? .high : grid
     }
 
     /// Resolution ordering (low < medium < high) used to tell an upgrade from a

@@ -216,6 +216,29 @@ extension CameraCell {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: item)
     }
 
+    // MARK: - Activity highlight
+
+    /// An outline with a small symbol. Static on purpose: see `AuroraRecDot`
+    /// for what animating over live video costs.
+    func activityHighlight(_ kind: ActivityKind) -> some View {
+        let side: CGFloat = isTiny ? 16 : 22
+        let color = kind == .ring ? AuroraTokens.statusOrange : Color(hex: AppSettings.shared.accentColorHex)
+        return RoundedRectangle(cornerRadius: 4)
+            .strokeBorder(color, lineWidth: kind == .motion ? 2 : 3)
+            .overlay(alignment: .topTrailing) {
+                Image(systemName: kind.symbolName)
+                    .font(.system(size: side / 2, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: side, height: side)
+                    .background(Circle().fill(color))
+                    .padding(isTiny ? 4 : 8)
+            }
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(kind.label))
+            .transition(.opacity)
+    }
+
     // MARK: - Name badge (Aurora hairline pill)
 
     /// One line on any tile width: a narrow tile first drops the word "PTZ"
@@ -226,7 +249,7 @@ extension CameraCell {
             nameBadgeRow(showsPtzWord: false, showsSite: true)
             nameBadgeRow(showsPtzWord: false, showsSite: false)
         }
-        .padding(.horizontal, 8).padding(.vertical, 4)
+        .padding(.horizontal, isTiny ? 5 : 8).padding(.vertical, isTiny ? 2 : 4)
         // Plain fill, deliberately not a blur: a withinWindow blur whose
         // backdrop is live video forces a re-blur on every frame, per tile.
         .background(Color.black.opacity(0.7))
@@ -235,8 +258,11 @@ extension CameraCell {
                 .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
         )
         .clipShape(RoundedRectangle(cornerRadius: 5))
-        .padding(8)
+        .padding(isTiny ? 4 : 8)
     }
+
+    /// A tile where the badges at their normal size would cover the picture.
+    private var isTiny: Bool { cellSize.height > 0 && cellSize.height < 110 }
 
     /// "Front Door · Cabin" in the focus header while several sites exist.
     var focusTitle: String {
@@ -252,7 +278,7 @@ extension CameraCell {
                 Circle().fill(AuroraTokens.statusOrange).frame(width: 5, height: 5)
             }
             Text(camera.name)
-                .font(.system(size: span >= 4 ? 12 : 11, weight: .medium))
+                .font(.system(size: isProminent ? 12 : (isTiny ? 9 : 11), weight: .medium))
                 .foregroundColor(.white)
                 .tracking(-0.1)
                 .lineLimit(1)
@@ -281,6 +307,30 @@ extension CameraCell {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text("PTZ"))
             }
+        }
+    }
+}
+
+extension ActivityKind {
+    var symbolName: String {
+        switch self {
+        case .ring:    return "bell.fill"
+        case .person:  return "person.fill"
+        case .vehicle: return "car.fill"
+        case .animal:  return "pawprint.fill"
+        case .package: return "shippingbox.fill"
+        case .motion:  return "figure.walk.motion"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .ring:    return String(localized: "Doorbell ring")
+        case .person:  return String(localized: "Person detected")
+        case .vehicle: return String(localized: "Vehicle detected")
+        case .animal:  return String(localized: "Animal detected")
+        case .package: return String(localized: "Package detected")
+        case .motion:  return String(localized: "Motion detected")
         }
     }
 }

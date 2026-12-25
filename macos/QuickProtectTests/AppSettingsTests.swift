@@ -43,6 +43,76 @@ final class AppSettingsTests: XCTestCase {
         AppSettings(defaults: defaults, secrets: secrets)
     }
 
+    // MARK: - Grid mode
+
+    private func cameras(_ ids: String...) throws -> [Camera] {
+        try ids.map { try JSONDecoder().decode(Camera.self, from: Data(#"{"id":"\#($0)","name":"\#($0)","state":"CONNECTED"}"#.utf8)) }
+    }
+
+    func testFreshLayoutsFit() throws {
+        XCTAssertEqual(makeSettings().gridMode(visible: try cameras("a", "b")), .fit)
+    }
+
+    /// The reported case: every camera set to Small (or all to Medium) while
+    /// looking for a size that fits must not lock the profile out of Fit.
+    func testUniformSizesMigrateToFit() throws {
+        let s = makeSettings()
+        s.setCameraSize(.small, for: "a")
+        s.setCameraSize(.small, for: "b")
+        s.seedGridModesIfNeeded(cameraIDs: ["a", "b"])
+        XCTAssertEqual(s.gridMode(visible: try cameras("a", "b")), .fit)
+    }
+
+    func testMixedSizesKeepTheirArrangement() throws {
+        let s = makeSettings()
+        s.setCameraSize(.large, for: "a")
+        let both = try cameras("a", "b")
+        XCTAssertEqual(s.gridMode(visible: both), .custom)
+        s.seedGridModesIfNeeded(cameraIDs: ["a", "b"])
+        // Settled: hiding one doesn't flip the mode any more.
+        XCTAssertEqual(s.gridMode(visible: try cameras("b")), .custom)
+        XCTAssertEqual(makeSettings().gridMode(visible: both), .custom)
+    }
+
+    func testSeedingLeavesAChosenModeAloneAndNeedsCameras() throws {
+        let s = makeSettings()
+        s.seedGridModesIfNeeded(cameraIDs: [])
+        s.setCameraSize(.large, for: "a")
+        s.setGridMode(.fit)
+        s.seedGridModesIfNeeded(cameraIDs: ["a", "b"])
+        XCTAssertEqual(s.gridMode(visible: try cameras("a", "b")), .fit)
+    }
+
+    func testFeaturedCameraBelongsToTheProfile() throws {
+        let s = makeSettings()
+        let first = s.activeProfileID
+        s.createProfile(named: "Doors")
+        s.setFeaturedCamera("b")
+        let all = try cameras("a", "b", "c")
+        XCTAssertEqual(s.gridMode(visible: all), .featured)
+        let layout = s.gridLayout(for: all, viewport: CGSize(width: 1200, height: 700))
+        XCTAssertEqual(layout.frames.max { $0.value.height < $1.value.height }?.key, "b")
+        s.switchProfile(to: first)
+        XCTAssertNil(s.featuredCameraID())
+        XCTAssertEqual(s.gridMode(visible: all), .fit)
+    }
+
+    func testGridPreferencesDefaultOnAndPersist() {
+        let s = makeSettings()
+        XCTAssertTrue(s.shapePanelToGrid)
+        XCTAssertTrue(s.highlightActivity)
+        XCTAssertNil(s.wallMonitorDisplay)
+        s.shapePanelToGrid = false
+        s.highlightActivity = false
+        s.wallMonitorDisplay = "UUID"
+        let reloaded = makeSettings()
+        XCTAssertFalse(reloaded.shapePanelToGrid)
+        XCTAssertFalse(reloaded.highlightActivity)
+        XCTAssertEqual(reloaded.wallMonitorDisplay, "UUID")
+        reloaded.wallMonitorDisplay = nil
+        XCTAssertNil(makeSettings().wallMonitorDisplay)
+    }
+
     // MARK: - Keep the panel open
 
     func testKeepPanelOpenDefaultsOffAndPersists() {

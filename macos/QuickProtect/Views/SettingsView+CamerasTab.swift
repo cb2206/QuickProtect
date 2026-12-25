@@ -15,7 +15,26 @@ extension SettingsView {
                     .foregroundColor(palette.subtext)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if !service.cameras.isEmpty { layoutSection }
             cameraListSection
+        }
+    }
+
+    private var gridMode: GridMode {
+        settings.gridMode(visible: settings.visibleCameras(service.cameras))
+    }
+
+    private var layoutSection: some View {
+        AuroraSettingsSection {
+            AuroraSettingsRow(String(localized: "Layout"), isLast: true) {
+                AuroraSegmented(
+                    options: GridMode.allCases.map { ($0.displayName, $0) },
+                    selection: Binding(get: { gridMode }, set: { mode in
+                        settings.setGridMode(mode)
+                        service.objectWillChange.send()
+                    })
+                )
+            }
         }
     }
 
@@ -49,6 +68,7 @@ extension SettingsView {
                     CameraRow(
                         camera: cam,
                         size: settings.cameraSize(for: cam.id),
+                        showsSize: gridMode == .custom,
                         hidden: settings.isHidden(cam.id),
                         showsPip: settings.showsSecondaryLensPip(for: cam.id),
                         showsGridPip: settings.showsSecondaryLensPipInGrid(for: cam.id),
@@ -81,6 +101,8 @@ extension SettingsView {
 private struct CameraRow: View {
     let camera: Camera
     let size: AppSettings.CameraSize?
+    /// Sizes only mean something in the Custom Sizes layout.
+    let showsSize: Bool
     let hidden: Bool
     let showsPip: Bool
     let showsGridPip: Bool
@@ -119,15 +141,17 @@ private struct CameraRow: View {
                         .foregroundColor(palette.subtext)
                 }
                 Spacer()
-                AuroraSegmented(
-                    options: [
-                        (String(localized: "Auto"), nil as AppSettings.CameraSize?),
-                        ("S",    .small),
-                        ("M",    .medium),
-                        ("L",    .large)
-                    ],
-                    selection: Binding(get: { size }, set: onSize)
-                )
+                if showsSize {
+                    AuroraSegmented(
+                        options: [
+                            (String(localized: "Auto"), nil as AppSettings.CameraSize?),
+                            ("S",    .small),
+                            ("M",    .medium),
+                            ("L",    .large)
+                        ],
+                        selection: Binding(get: { size }, set: onSize)
+                    )
+                }
                 Toggle("", isOn: Binding(get: { !hidden }, set: { onHide(!$0) }))
                     .toggleStyle(.switch)
                     .labelsHidden()

@@ -41,17 +41,29 @@ extension CameraCell {
 
         Divider()
 
-        let current = AppSettings.shared.cameraSize(for: camera.id)
-        Section("Size") {
-            Button { setSize(.small) } label: {
-                Label("Small",  systemImage: current == .small  ? "checkmark" : "")
+        let mode = AppSettings.shared.gridMode(visible: visibleCameras)
+        if mode == .custom {
+            let current = AppSettings.shared.cameraSize(for: camera.id)
+            Section("Size") {
+                Button { setSize(.small) } label: {
+                    Label("Small",  systemImage: current == .small  ? "checkmark" : "")
+                }
+                Button { setSize(.medium) } label: {
+                    Label("Medium", systemImage: (current == .medium || current == nil) ? "checkmark" : "")
+                }
+                Button { setSize(.large) } label: {
+                    Label("Large",  systemImage: current == .large  ? "checkmark" : "")
+                }
             }
-            Button { setSize(.medium) } label: {
-                Label("Medium", systemImage: (current == .medium || current == nil) ? "checkmark" : "")
+        } else if visibleCameras.count > 1 {
+            Button {
+                AppSettings.shared.setFeaturedCamera(camera.id)
+                service.objectWillChange.send()
+            } label: {
+                Label("Show as Large Camera", systemImage: "rectangle.inset.topleft.filled")
             }
-            Button { setSize(.large) } label: {
-                Label("Large",  systemImage: current == .large  ? "checkmark" : "")
-            }
+            .disabled(mode == .featured
+                      && camera.id == (AppSettings.shared.featuredCameraID() ?? visibleCameras.first?.id))
         }
 
         let quality = AppSettings.shared.streamQuality(for: camera.id)
@@ -103,17 +115,21 @@ extension CameraCell {
         } label: {
             Label("Hide this camera", systemImage: "eye.slash")
         }
-        Button { setSize(nil) } label: {
-            Label("Reset size to Auto", systemImage: "arrow.counterclockwise")
+        if mode == .custom {
+            Button { setSize(nil) } label: {
+                Label("Reset size to Auto", systemImage: "arrow.counterclockwise")
+            }
         }
+    }
+
+    /// The active profile's cameras in grid order (the search aside).
+    var visibleCameras: [Camera] {
+        AppSettings.shared.orderedCameras(AppSettings.shared.visibleCameras(service.cameras))
     }
 
     /// Unhide a camera and append it to the end of the current profile's grid.
     func addCamera(_ id: String) {
-        let visibleOrder = AppSettings.shared
-            .orderedCameras(AppSettings.shared.visibleCameras(service.cameras))
-            .map(\.id)
-        AppSettings.shared.addHiddenCamera(id, visibleOrder: visibleOrder)
+        AppSettings.shared.addHiddenCamera(id, visibleOrder: visibleCameras.map(\.id))
         service.objectWillChange.send()
     }
 
@@ -128,10 +144,7 @@ extension CameraCell {
 
     func setSize(_ size: AppSettings.CameraSize?) {
         AppSettings.shared.setCameraSize(size, for: camera.id)
-        service.objectWillChange.send()   // trigger grid re-layout
-        // An auto camera's grid quality scales with tile size (Large → medium),
-        // so a resize may warrant a stream switch.
-        reconcilePrimaryQuality()
+        service.objectWillChange.send()   // trigger grid re-layout (and with it the stream quality)
     }
 
     /// Apply a per-camera quality override (or `nil` to follow the global

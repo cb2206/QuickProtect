@@ -6,11 +6,17 @@ extension Notification.Name {
     static let closeCameraPanel = Notification.Name("closeCameraPanel")
 }
 
+/// The camera panel. A borderless window can't become key by default, which
+/// would leave the fullscreen grid without its keyboard shortcuts.
+final class CameraPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private var statusItem: NSStatusItem?
-    private var panel: NSPanel?
+    var panel: NSPanel?
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var promoWindow: NSWindow?
@@ -31,6 +37,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// True while leaving fullscreen animates the panel back to its frame:
     /// the intermediate frames are not the user's placement and aren't saved.
     private var isRestoringPanelFrame = false
+    /// The size the user gave the panel. The panel itself may be smaller while
+    /// it takes the shape of the grid (`shapePanel`); keeping the two apart
+    /// stops it from shrinking a little more with every change.
+    private var requestedPanelSize = NSSize.zero
+    /// What the green button goes back to; nil unless it enlarged the panel.
+    private var frameBeforeZoom: (frame: NSRect, requested: NSSize)?
+    /// Above zero while the app resizes the panel itself: those frames are not
+    /// the user's choice and aren't saved.
+    private var panelAdjustments = 0
+    private var gridShapeSubscription: AnyCancellable?
+    /// Keeps the wall monitor's display awake.
+    var wallMonitorActivity: NSObjectProtocol?
     /// State shared with the SwiftUI views (fullscreen flag, pinned windows).
     let appState = AppState()
     var isInTrueFullscreen: Bool { appState.isInTrueFullscreen }
@@ -75,7 +93,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Observers are delivered on the main queue (`queue: .main`), which the
         // compiler cannot see — hence assumeIsolated in each body.
         NotificationCenter.default.addObserver(forName: .closeCameraPanel, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.closePanel() }
+            MainActor.assumeIsolated {
+                // Opening Protect in the browser is no reason to end the wall monitor.
+                guard let self, !self.appState.isWallMonitor else { return }
+                self.closePanel()
+            }
         }
         NotificationCenter.default.addObserver(forName: .enterTrueFullscreen, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.enterPanelFullscreen() }
@@ -86,6 +108,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NotificationCenter.default.addObserver(forName: .layoutProfileChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyProfilePanelSize() }
         }
+        // Whatever changes the grid's shape (cameras, layout, picture sizes,
+        // the setting itself) reaches one of these two.
+        gridShapeSubscription = service.objectWillChange
+            .merge(with: AppSettings.shared.objectWillChange)
+            .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.shapePanel()
+                self?.updateActivityWatch()
+            }
+        setupWallMonitor()
         #if DEBUG
         // Testing affordance: pretend the controller's certificate changed by
         // pinning a key it can't present, so the next connection is rejected
@@ -157,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Release camera streams (RTSP TEARDOWN + server-side DELETE) so the
         // controller doesn't keep sessions alive against a dead process. The
         // keep-alive grace doesn't apply on quit — flush it immediately.
-        closePanel()
+        closePanel(endingWallMonitor: false)
         teardownStreamsNow()
         // Pinned windows hold their own streams — tear them down too. Their
         // persistence is kept so they reopen on next launch.
@@ -274,9 +306,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func showContextMenu() {
         // A kept-open panel is meant to stay up; the menu opens above it.
-        if !AppSettings.shared.keepPanelOpen { closePanel() }
+        if !panelStaysOpen { closePanel() }
 
         let menu = NSMenu()
+
+        menu.addItem(makeWallMonitorMenuItem())
+        menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(title: String(localized: "Settings…"), action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settingsItem.target = self
@@ -298,7 +333,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - Camera panel (resizable, anchored to status bar)
 
-    private func showPanel() {
+    /// The panel ignores clicks elsewhere and app switches.
+    private var panelStaysOpen: Bool { AppSettings.shared.keepPanelOpen || appState.isWallMonitor }
+
+    func showPanel() {
         guard statusItem?.button != nil else { return }
         RTSPClient.log("[Panel] open (keep-alive pending=\(streamTeardownWork != nil))")
 
@@ -313,12 +351,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         if panel == nil {
             let size = savedPanelSize()
-            let content = PopoverContentView(service: service, clientManager: clientManager) { [weak self] in
+            let content = PopoverContentView(service: service, clientManager: clientManager, appState: appState) { [weak self] in
                 self?.openSettings()
             }
             let hostingController = NSHostingController(rootView: content.environment(\.appState, appState))
 
-            let p = NSPanel(
+            let p = CameraPanel(
                 contentRect: NSRect(origin: .zero, size: size),
                 styleMask: [.titled, .closable, .resizable, .nonactivatingPanel, .fullSizeContentView],
                 backing: .buffered,
@@ -333,13 +371,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             p.backgroundColor = NSColor(white: 0.07, alpha: 0.98)
             p.contentViewController = hostingController
             p.delegate = self
-            p.minSize = NSSize(width: 400, height: 300)
+            p.minSize = Self.minimumPanelSize
             panel = p
         }
 
         // Restore saved size (may differ from creation size if panel was reused)
-        let size = savedPanelSize()
-        panel?.setContentSize(size)
+        requestedPanelSize = savedPanelSize()
+        adjustingPanel { panel?.setContentSize(shapedPanelSize()) }
 
         placePanel()
 
@@ -352,9 +390,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             for sheet in p.sheets { p.endSheet(sheet) }
         }
         panel?.makeKeyAndOrderFront(nil)
+        // AppKit starts out in the search field, where F would be typed.
+        panel?.makeFirstResponder(nil)
 
-        updateDismissalMonitors(keepOpen: AppSettings.shared.keepPanelOpen)
+        updateDismissalMonitors(keepOpen: panelStaysOpen)
         updateSettingsWindowLevel()
+        updateActivityWatch()
 
         Task { await service.fetchCameras() }
     }
@@ -406,14 +447,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// ordering it front puts it above the panel; otherwise it is an ordinary
     /// window. Re-evaluated whenever the panel shows, closes or changes mode.
     private func updateSettingsWindowLevel(keepOpen: Bool = AppSettings.shared.keepPanelOpen) {
-        let panelUp = panel?.isVisible == true && keepOpen
+        let panelUp = panel?.isVisible == true && keepOpen && !appState.isWallMonitor
         settingsWindow?.level = panelUp ? PanelPlacement.level(keepOpen: true) : .normal
     }
 
     /// Switches an open panel between popover and kept-open behavior.
     private func applyKeepPanelOpen(_ keepOpen: Bool) {
         updateSettingsWindowLevel(keepOpen: keepOpen)
-        guard let panel, panel.isVisible else { return }
+        guard let panel, panel.isVisible, !appState.isWallMonitor else { return }
         // Back to popover mode while Settings is up: the popover would sit
         // above Settings (where the toggle was just flipped), and clicks in
         // our own windows never dismiss it. Close it, as openSettings does.
@@ -456,34 +497,107 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Anchor the panel under the status-bar button, clamped to the screen.
     private func positionPanelBelowStatusItem() {
-        guard let panel, let button = statusItem?.button else { return }
+        guard let panel, let origin = originBelowStatusItem(size: panel.frame.size) else { return }
+        panel.setFrameOrigin(origin)
+    }
+
+    private func originBelowStatusItem(size: NSSize) -> NSPoint? {
+        guard let button = statusItem?.button else { return nil }
         let buttonRect = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? .zero
-        let size = panel.frame.size
         var x = buttonRect.midX - size.width / 2
         let y = buttonRect.minY - size.height - 4
         if let screen = NSScreen.main {
             let sf = screen.visibleFrame
             x = max(sf.minX + 4, min(x, sf.maxX - size.width - 4))
         }
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        return NSPoint(x: x, y: y)
     }
 
     /// On a profile switch, restore that profile's saved window size for the
     /// current display. A profile with no saved size adopts the current size.
     private func applyProfilePanelSize() {
-        guard let panel, panel.isVisible, !isInTrueFullscreen else { return }
+        guard let panel, panel.isVisible else { return }
         if let size = AppSettings.shared.panelSize() {
-            guard size != panel.frame.size else { return }
-            // setContentSize keeps the top-left corner, which is where a
-            // kept-open panel stays; a popover re-anchors under the status item.
-            panel.setContentSize(size)
-            if !AppSettings.shared.keepPanelOpen { positionPanelBelowStatusItem() }
+            requestedPanelSize = size
         } else {
-            AppSettings.shared.setPanelSize(panel.frame.size)
+            AppSettings.shared.setPanelSize(requestedPanelSize)
+        }
+        frameBeforeZoom = nil
+        // Leaving fullscreen shapes the panel to the new size.
+        guard !isInTrueFullscreen else { return }
+        resizePanel(to: service.isFocusMode ? requestedPanelSize : shapedPanelSize(), animated: false)
+    }
+
+    // MARK: - Panel shape (follows the grid)
+
+    static let minimumPanelSize = NSSize(width: 400, height: 300)
+
+    /// `requestedPanelSize` without the empty bars the grid would leave in it.
+    private func shapedPanelSize() -> NSSize {
+        let requested = requestedPanelSize
+        let settings = AppSettings.shared
+        guard settings.shapePanelToGrid, service.gridState == .cameras else { return requested }
+        let cameras = settings.orderedCameras(settings.visibleCameras(service.cameras))
+        guard settings.gridMode(visible: cameras) != .custom else { return requested }
+        let chrome = appState.gridChromeHeight ?? defaultChromeHeight
+        return PanelPlacement.settledSize(requested) { size in
+            let layout = settings.gridLayout(for: cameras, viewport: CGSize(width: size.width, height: size.height - chrome))
+            return PanelPlacement.shapedSize(requested: size, chromeHeight: chrome,
+                                             layout: layout, minimum: Self.minimumPanelSize)
         }
     }
 
-    private func closePanel() {
+    /// Title bar plus header, until the grid has reported the real height.
+    private var defaultChromeHeight: CGFloat {
+        let titleBar = panel.map { $0.frame.height - $0.contentLayoutRect.height } ?? 28
+        return titleBar + PopoverContentView.headerHeight
+    }
+
+    /// Lets the panel take the grid's shape, unless something else decides its
+    /// size right now: a drag, fullscreen, or a single camera filling it.
+    private func shapePanel() {
+        guard let panel, panel.isVisible, !isInTrueFullscreen, !isRestoringPanelFrame,
+              !panel.inLiveResize, !service.isFocusMode else { return }
+        resizePanel(to: shapedPanelSize(), animated: true)
+    }
+
+    private func resizePanel(to size: NSSize, animated: Bool, origin: NSPoint? = nil) {
+        guard let panel, abs(panel.frame.width - size.width) > 1 || abs(panel.frame.height - size.height) > 1 else { return }
+        let visible = (panel.screen ?? NSScreen.main)?.visibleFrame ?? panel.frame
+        var frame = PanelPlacement.resizedFrame(panel.frame, to: size, visibleFrame: visible)
+        // A popover stays centred under its icon; a kept-open panel keeps its corner.
+        if !AppSettings.shared.keepPanelOpen, let origin = originBelowStatusItem(size: size) { frame.origin = origin }
+        if let origin { frame.origin = origin }
+        guard animated else {
+            adjustingPanel { panel.setFrame(frame, display: true) }
+            return
+        }
+        panelAdjustments += 1
+        Self.animatePanelFrame(panel, to: frame) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.panelAdjustments -= 1
+                if AppSettings.shared.keepPanelOpen, !self.isInTrueFullscreen, self.panel === panel {
+                    AppSettings.shared.panelOrigin = panel.frame.origin
+                }
+            }
+        }
+    }
+
+    private func adjustingPanel(_ change: () -> Void) {
+        panelAdjustments += 1
+        change()
+        panelAdjustments -= 1
+    }
+
+    /// Highlights need the event feeds only while a grid is on screen.
+    private func updateActivityWatch() {
+        service.watchActivity(service.isPopoverOpen && AppSettings.shared.highlightActivity)
+    }
+
+    /// `endingWallMonitor` false keeps that mode on for later (quitting the
+    /// app, its display unplugged).
+    func closePanel(endingWallMonitor: Bool = true) {
         if panel != nil { RTSPClient.log("[Panel] close") }
         // End any editing session first, so system views attached to the field
         // editor (AutoFill completion list, input-method candidates) detach
@@ -497,6 +611,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             for sheet in p.sheets { p.endSheet(sheet) }
         }
         service.isPopoverOpen = false
+        updateActivityWatch()
         // Tear streams down explicitly (after the keep-alive grace): the hosting
         // controller is destroyed below in the same runloop turn, so a SwiftUI
         // .onChange observing isPopoverOpen would never get an update pass to
@@ -512,8 +627,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // is built fresh, so the fullscreen state must not outlive this one.
         appState.isInTrueFullscreen = false
         savedPanelFrame = nil
+        frameBeforeZoom = nil
         savedPanelLevel = nil
         isRestoringPanelFrame = false
+        appState.fullscreenStartedFromGrid = false
+        wallMonitorDidClose(ending: endingWallMonitor)
         updateSettingsWindowLevel()
     }
 
@@ -571,7 +689,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) {
         guard let win = notification.object as? NSPanel, win === panel,
-              !isInTrueFullscreen, !isRestoringPanelFrame else { return }
+              !isInTrueFullscreen, !isRestoringPanelFrame, panelAdjustments == 0 else { return }
+        requestedPanelSize = win.frame.size
+        frameBeforeZoom = nil
         AppSettings.shared.setPanelSize(win.frame.size)
         // Resizing from the bottom edge moves the origin without a didMove.
         if win.isVisible, AppSettings.shared.keepPanelOpen {
@@ -579,9 +699,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard let win = notification.object as? NSPanel, win === panel else { return }
+        // The window still counts as resizing inside this callback.
+        DispatchQueue.main.async { [weak self] in self?.shapePanel() }
+    }
+
+    /// The green button: as large as the screen allows, in the grid's shape,
+    /// and back. Done here because AppKit's own zoom would return to the shaped
+    /// frame and make that the size the user asked for.
+    func windowShouldZoom(_ window: NSWindow, toFrame newFrame: NSRect) -> Bool {
+        guard let panel, window === panel else { return true }
+        guard !isInTrueFullscreen, let screen = panel.screen else { return false }
+        let restored = frameBeforeZoom
+        if let restored {
+            requestedPanelSize = restored.requested
+            frameBeforeZoom = nil
+        } else {
+            frameBeforeZoom = (panel.frame, requestedPanelSize)
+            // A popover hangs a little below the menu bar.
+            requestedPanelSize = NSSize(width: screen.visibleFrame.width - 8, height: screen.visibleFrame.height - 8)
+        }
+        AppSettings.shared.setPanelSize(requestedPanelSize)
+        if AppSettings.shared.keepPanelOpen, let restored {
+            resizePanel(to: restored.frame.size, animated: true, origin: restored.frame.origin)
+        } else {
+            resizePanel(to: service.isFocusMode ? requestedPanelSize : shapedPanelSize(), animated: true)
+        }
+        return false
+    }
+
     func windowDidMove(_ notification: Notification) {
         guard let win = notification.object as? NSPanel, win === panel, win.isVisible,
-              !isInTrueFullscreen, !isRestoringPanelFrame, AppSettings.shared.keepPanelOpen else { return }
+              !isInTrueFullscreen, !isRestoringPanelFrame, panelAdjustments == 0,
+              AppSettings.shared.keepPanelOpen else { return }
         AppSettings.shared.panelOrigin = win.frame.origin
     }
 
@@ -595,10 +746,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func enterPanelFullscreen() {
         guard let panel = panel, let screen = panel.screen ?? NSScreen.main else { return }
+        enterPanelFullscreen(panel, on: screen, animated: true)
+    }
+
+    func enterPanelFullscreen(_ panel: NSPanel, on screen: NSScreen, animated: Bool) {
         guard !isInTrueFullscreen else { return }
 
         savedPanelFrame = panel.frame
         savedPanelLevel = panel.level
+        appState.fullscreenStartedFromGrid = !service.isFocusMode
         appState.isInTrueFullscreen = true
 
         // Remove title bar and go borderless fullscreen
@@ -606,7 +762,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.level = .screenSaver
         panel.backgroundColor = .black
         panel.hasShadow = false
-        Self.animatePanelFrame(panel, to: screen.frame)
+        if animated {
+            Self.animatePanelFrame(panel, to: screen.frame)
+        } else {
+            panel.setFrame(screen.frame, display: true)
+        }
     }
 
     /// Resize the panel with a soft ease-out that approximates the SwiftUI
@@ -623,16 +783,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func exitPanelFullscreen() {
         guard let panel = panel, isInTrueFullscreen else { return }
+        // A wall monitor has no window to go back to.
+        if appState.isWallMonitor {
+            closePanel()
+            return
+        }
+        // Before anything changes the frame: swapping the style mask below
+        // already resizes the panel, and that isn't the user's size.
+        isRestoringPanelFrame = savedPanelFrame != nil
         appState.isInTrueFullscreen = false
+        appState.fullscreenStartedFromGrid = false
 
         // Restore original panel style
         panel.styleMask = [.titled, .closable, .resizable, .nonactivatingPanel, .fullSizeContentView]
         panel.level = savedPanelLevel ?? PanelPlacement.level(keepOpen: AppSettings.shared.keepPanelOpen)
         panel.hasShadow = true
         if let frame = savedPanelFrame {
-            isRestoringPanelFrame = true
             Self.animatePanelFrame(panel, to: frame) { [weak self] in
-                MainActor.assumeIsolated { self?.isRestoringPanelFrame = false }
+                MainActor.assumeIsolated {
+                    self?.isRestoringPanelFrame = false
+                    self?.shapePanel()
+                }
             }
         }
         savedPanelFrame = nil
@@ -745,8 +916,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func openSettings() {
         // A kept-open panel stays up; Settings opens above it (see below).
-        let keepOpen = AppSettings.shared.keepPanelOpen
-        if !keepOpen {
+        if appState.isWallMonitor, screenBesideWallMonitor != nil {
+            // Settings opens on the other display (below); the wall stays.
+        } else if !AppSettings.shared.keepPanelOpen || appState.isWallMonitor {
             closePanel()
         } else if isInTrueFullscreen {
             // Settings can't come above a fullscreen panel (.screenSaver).
@@ -778,6 +950,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.setActivationPolicy(.regular)
         updateSettingsWindowLevel()
         settingsWindow?.center()
+        if appState.isWallMonitor, let window = settingsWindow, let area = screenBesideWallMonitor?.visibleFrame {
+            window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2, y: area.midY - window.frame.height / 2))
+        }
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

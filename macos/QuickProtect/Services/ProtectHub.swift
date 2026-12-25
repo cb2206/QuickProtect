@@ -42,6 +42,9 @@ final class ProtectHub: ObservableObject {
     @Published private(set) var siteIssues: [SiteIssue] = []
     /// PTZ-only problems from any site, surfaced as a toast on the focused camera.
     @Published var ptzErrorMessage: String?
+    /// Cameras that currently report motion, a detection or a ring, from every
+    /// site's event feed. Empty unless `watchActivity(true)`.
+    @Published private(set) var activity: [String: ActivityKind] = [:]
     /// Set by AppDelegate when the popover opens/closes so cells can pause players.
     @Published var isPopoverOpen = false
     /// True while a camera is focused (single-camera view). Drives the popover
@@ -60,6 +63,8 @@ final class ProtectHub: ObservableObject {
     private let makeService: (ControllerSite) -> ProtectService
     private(set) var sites: [ControllerSite] = []
     private var services: [String: ProtectService] = [:]
+    private var feeds: [String: ActivityFeed] = [:]
+    private var watchesActivity = false
     private var subscriptions: [String: Set<AnyCancellable>] = [:]
     private var sitesSubscription: AnyCancellable?
     /// Last known site of every camera any service listed — including those
@@ -107,19 +112,23 @@ final class ProtectHub: ObservableObject {
             service.cancelFetch()
             service.cleanupStreams()
             service.cleanupPinnedStreams()
+            feeds.removeValue(forKey: id)?.stop()
             services[id] = nil
             subscriptions[id] = nil
         }
         for site in newSites where services[site.id] == nil {
             let service = makeService(site)
             services[site.id] = service
-            subscribe(service, site: site)
+            let feed = ActivityFeed { [weak service] in service?.makeEventSocket() }
+            feeds[site.id] = feed
+            subscribe(service, site: site, feed: feed)
+            if watchesActivity { feed.start() }
         }
         sites = newSites
         recompute()
     }
 
-    private func subscribe(_ service: ProtectService, site: ControllerSite) {
+    private func subscribe(_ service: ProtectService, site: ControllerSite, feed: ActivityFeed) {
         var bag = Set<AnyCancellable>()
         // objectWillChange fires before the change lands; the run-loop hop
         // reads the settled values.
@@ -139,11 +148,34 @@ final class ProtectHub: ObservableObject {
                 service?.ptzErrorMessage = nil
             }
             .store(in: &bag)
+        feed.$active
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.mergeActivity() }
+            .store(in: &bag)
         let siteID = site.id
         site.connectionChanges
             .sink { [weak self] in self?.connectionWillChange.send(siteID) }
             .store(in: &bag)
         subscriptions[site.id] = bag
+    }
+
+    // MARK: - Activity
+
+    /// Follows every site's event feed, or stops. On only while a grid is on
+    /// screen: nobody sees a highlight otherwise.
+    func watchActivity(_ on: Bool) {
+        guard on != watchesActivity else { return }
+        watchesActivity = on
+        feeds.values.forEach { on ? $0.start() : $0.stop() }
+        if !on { mergeActivity() }
+    }
+
+    private func mergeActivity() {
+        let merged = feeds.values.reduce(into: [String: ActivityKind]()) { result, feed in
+            result.merge(feed.active) { min($0, $1) }
+        }
+        if merged != activity { activity = merged }
     }
 
     // MARK: - Merged state
@@ -188,6 +220,9 @@ final class ProtectHub: ObservableObject {
         // settled (the next completion recomputes again).
         if !anyLoading {
             for (siteID, ids) in toSeed { settings.seedSiteCamerasIfNeeded(siteID: siteID, cameraIDs: ids) }
+            // A site that is down leaves its cameras out, and a layout judged
+            // without them could settle on the wrong mode.
+            if issues.isEmpty { settings.seedGridModesIfNeeded(cameraIDs: merged.map(\.id)) }
         }
 
         siteForCamera = map
@@ -252,6 +287,11 @@ final class ProtectHub: ObservableObject {
     }
 
     func refetchForNewConnection(siteID: String) async {
+        // The open feed still talks to the old console.
+        if watchesActivity, let feed = feeds[siteID] {
+            feed.stop()
+            feed.start()
+        }
         await services[siteID]?.refetchForNewConnection()
         recompute()
     }

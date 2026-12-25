@@ -7,6 +7,14 @@ import SwiftUI
 @MainActor
 final class AppState: ObservableObject {
     @Published var isInTrueFullscreen = false
+    /// Fullscreen was entered from the grid, so leaving a camera goes back to
+    /// the fullscreen grid instead of the window.
+    var fullscreenStartedFromGrid = false
+    /// The panel fills a display as a wall monitor until it is ended.
+    @Published var isWallMonitor = false
+    /// Height of everything above the grid (title bar, header, site notices),
+    /// reported by the grid; AppDelegate shapes the panel with it.
+    var gridChromeHeight: CGFloat?
     /// Set by AppDelegate once the manager exists; nil in previews and tests.
     var pinnedWindows: PinnedWindowManager?
 }

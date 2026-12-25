@@ -4,6 +4,7 @@ import SwiftUI
 struct PopoverContentView: View {
     @ObservedObject var service: ProtectHub
     let clientManager: RTSPClientManager
+    @ObservedObject var appState: AppState
     @ObservedObject private var settings = AppSettings.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var searchQuery: String = ""
@@ -11,19 +12,37 @@ struct PopoverContentView: View {
     /// is open; nil until the second sample.
     @State private var bitrate: String?
     @State private var bitrateMeter = BitrateMeter()
+    /// The fullscreen grid shows its header only while the pointer moves.
+    @State private var fullscreenHeaderVisible = false
+    @State private var headerHideWork: DispatchWorkItem?
     let openSettings: () -> Void
 
     private var palette: AuroraTokens.Palette { AuroraTokens.palette(for: colorScheme) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // When a camera is focused, its own top bar replaces this grid header.
-            if !service.isFocusMode {
-                header
-                AuroraHairline(color: palette.chromeBorder)
+        ZStack(alignment: .top) {
+            VStack(spacing: 0) {
+                // When a camera is focused, its own top bar replaces this grid header.
+                if !service.isFocusMode && !appState.isInTrueFullscreen { headerBar }
+                CameraGridView(service: service, clientManager: clientManager,
+                               searchQuery: searchQuery, onOpenSettings: openSettings)
             }
-            CameraGridView(service: service, clientManager: clientManager,
-                           searchQuery: searchQuery, onOpenSettings: openSettings)
+            if !service.isFocusMode && appState.isInTrueFullscreen && fullscreenHeaderVisible {
+                headerBar
+                    .background(palette.popoverBg)
+                    .transition(.opacity)
+            }
+        }
+        .onContinuousHover { phase in
+            switch phase {
+            case .active(let point): revealFullscreenHeader(pointerAt: point)
+            case .ended: hideFullscreenHeader()
+            }
+        }
+        .onChange(of: appState.isInTrueFullscreen) { fullscreen in
+            headerHideWork?.cancel()
+            fullscreenHeaderVisible = false
+            if fullscreen { searchQuery = "" }
         }
         .background(palette.popoverBg)
         .accentColor(Color(hex: settings.accentColorHex))
@@ -33,23 +52,65 @@ struct PopoverContentView: View {
         .preferredColorScheme(settings.appearance.preferredColorScheme)
     }
 
+    // MARK: - Fullscreen header
+
+    /// The pointer left for another display: it isn't ours to hide any more.
+    /// Hovering also ends over one of the header's open menus, which stay.
+    private func hideFullscreenHeader() {
+        let panel = NSApp.windows.first { $0 is CameraPanel && $0.isVisible }
+        if let panel, panel.frame.contains(NSEvent.mouseLocation) { return }
+        headerHideWork?.cancel()
+        guard fullscreenHeaderVisible else { return }
+        withAnimation(.easeOut(duration: 0.3)) { fullscreenHeaderVisible = false }
+    }
+
+    /// Shows the header for a moment, or for as long as the pointer is on it.
+    private func revealFullscreenHeader(pointerAt point: CGPoint) {
+        guard appState.isInTrueFullscreen, !service.isFocusMode else { return }
+        if !fullscreenHeaderVisible {
+            withAnimation(.easeOut(duration: 0.15)) { fullscreenHeaderVisible = true }
+        }
+        headerHideWork?.cancel()
+        guard point.y > Self.headerHeight + 8 else { return }
+        let work = DispatchWorkItem {
+            withAnimation(.easeOut(duration: 0.3)) { fullscreenHeaderVisible = false }
+            NSCursor.setHiddenUntilMouseMoves(true)
+        }
+        headerHideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+    }
+
     // MARK: - Header bar
+
+    /// The header and its hairline.
+    static let headerHeight: CGFloat = 42.5
+
+    private var headerBar: some View {
+        VStack(spacing: 0) {
+            header
+            AuroraHairline(color: palette.chromeBorder)
+        }
+    }
 
     /// How much of the header fits; each step sheds one more thing.
     private enum HeaderDensity: CaseIterable {
-        case full, narrowSearch, noBrandText, countOnly, compact
+        case full, narrowSearch, noBrandText, countOnly, compact, minimal
 
-        var searchWidth: CGFloat { self == .full ? 100 : 64 }
+        var searchWidth: CGFloat { self == .full ? 100 : (self == .minimal ? 52 : 64) }
+        /// The last step also moves together, to fit the smallest panel.
+        var spacing: CGFloat { self == .minimal ? 5 : 10 }
         var showsBrandText: Bool { self == .full || self == .narrowSearch }
-        var showsStreamsWord: Bool { self != .countOnly && self != .compact }
-        var showsProfileName: Bool { self != .compact }
+        var showsStreamsWord: Bool { self == .full || self == .narrowSearch || self == .noBrandText }
+        var showsProfileName: Bool { self != .compact && self != .minimal }
+        /// The menu-bar icon's right-click menu offers it too.
+        var showsQuit: Bool { self != .minimal }
     }
 
     /// Never wraps (a narrow panel, long translations): the first layout
     /// that fits wins, shedding in order the search field's width, the brand
     /// text (the mark stays), the word "streams" (the count stays, full text
-    /// in its tooltip) and the profile name (the menu icon stays). The icon
-    /// buttons always keep their place.
+    /// in its tooltip), the profile name (the menu icon stays) and Quit. The
+    /// other icon buttons always keep their place.
     private var header: some View {
         ViewThatFits(in: .horizontal) {
             ForEach(HeaderDensity.allCases, id: \.self) { headerRow($0) }
@@ -66,7 +127,7 @@ struct PopoverContentView: View {
     }
 
     private func headerRow(_ density: HeaderDensity) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: density.spacing) {
             HStack(spacing: 8) {
                 AuroraBrandMark(size: 15, color: Color(hex: settings.accentColorHex))
                 if density.showsBrandText {
@@ -95,6 +156,16 @@ struct PopoverContentView: View {
 
             searchField(width: density.searchWidth)
 
+            layoutMenu
+
+            HeaderIconButton(systemName: appState.isInTrueFullscreen ? "arrow.down.right.and.arrow.up.left"
+                                                                     : "arrow.up.left.and.arrow.down.right",
+                             help: appState.isInTrueFullscreen ? String(localized: "Exit fullscreen (F)")
+                                                               : String(localized: "Show all cameras fullscreen (F)")) {
+                NotificationCenter.default.post(name: appState.isInTrueFullscreen ? .exitTrueFullscreen : .enterTrueFullscreen,
+                                                object: nil)
+            }
+
             HeaderIconButton(systemName: "arrow.clockwise", help: String(localized: "Refresh cameras")) {
                 Task { await service.fetchCameras(forced: true) }
             }
@@ -102,8 +173,10 @@ struct PopoverContentView: View {
 
             HeaderIconButton(systemName: "gearshape", help: String(localized: "Settings"), action: openSettings)
 
-            HeaderIconButton(systemName: "power", help: String(localized: "Quit QuickProtect")) {
-                NSApp.terminate(nil)
+            if density.showsQuit {
+                HeaderIconButton(systemName: "power", help: String(localized: "Quit QuickProtect")) {
+                    NSApp.terminate(nil)
+                }
             }
         }
     }
@@ -157,6 +230,58 @@ struct PopoverContentView: View {
         .help(String(localized: "\(visibleCount) streams"))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("\(visibleCount) streams"))
+    }
+
+    // MARK: - Grid layout
+
+    private var gridMode: GridMode {
+        settings.gridMode(visible: settings.visibleCameras(service.cameras))
+    }
+
+    /// How the cameras are arranged, and where: this panel or a wall monitor.
+    private var layoutMenu: some View {
+        Menu {
+            Picker("Layout", selection: Binding(
+                get: { gridMode },
+                set: { mode in
+                    settings.setGridMode(mode)
+                    service.objectWillChange.send()
+                }
+            )) {
+                ForEach(GridMode.allCases, id: \.self) { mode in
+                    Label(mode.displayName, systemImage: mode.symbolName).tag(mode)
+                }
+            }
+            .pickerStyle(.inline)
+
+            Divider()
+
+            Menu("Wall Monitor") {
+                ForEach(NSScreen.screens.compactMap { screen in screen.displayUUID.map { ($0, screen.displayName) } }, id: \.0) { display in
+                    Button {
+                        NotificationCenter.default.post(name: .toggleWallMonitor, object: display.0)
+                    } label: {
+                        if appState.isWallMonitor, settings.wallMonitorDisplay == display.0 {
+                            Label(display.1, systemImage: "checkmark")
+                        } else {
+                            Text(display.1)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: gridMode.symbolName)
+                .font(.system(size: 12))
+                .foregroundColor(palette.subtext)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("Layout"))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(String(localized: "Layout"))
     }
 
     // MARK: - Layout profile switcher
@@ -285,6 +410,24 @@ struct PopoverContentView: View {
             RoundedRectangle(cornerRadius: 6)
                 .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
         )
+    }
+}
+
+extension GridMode {
+    var displayName: String {
+        switch self {
+        case .fit:      return String(localized: "Fit All Cameras")
+        case .featured: return String(localized: "One Large Camera")
+        case .custom:   return String(localized: "Custom Sizes")
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .fit:      return "square.grid.2x2"
+        case .featured: return "rectangle.inset.topleft.filled"
+        case .custom:   return "rectangle.3.group"
+        }
     }
 }
 

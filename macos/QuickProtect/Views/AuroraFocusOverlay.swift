@@ -337,6 +337,8 @@ struct AuroraFullscreenHUD: View {
     var canZoom: Bool = false
     var hasAudio: Bool = false
     var isMuted: Bool = true
+    /// Esc leads to the fullscreen grid the camera was opened from.
+    var returnsToGrid = false
 
     private static let clockFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -417,7 +419,7 @@ struct AuroraFullscreenHUD: View {
             KbdKey("S"); Text("snapshot").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.7))
             Rectangle().fill(Color.white.opacity(0.15)).frame(width: 0.5, height: 14)
             KbdKey("F"); Text("exit fullscreen").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.7))
-            KbdKey("esc"); Text("back to popover").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.7))
+            KbdKey("esc"); Text(returnsToGrid ? "back to grid" : "back to popover").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.7))
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Color(red: 18/255, green: 18/255, blue: 20/255).opacity(0.85))

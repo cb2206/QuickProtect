@@ -71,6 +71,24 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(keepPanelOpen, forKey: Keys.keepPanelOpen) }
     }
 
+    /// Whether the panel takes the shape of the grid (Fit and One large
+    /// camera), so no empty bars remain around the cameras. Default on.
+    @Published var shapePanelToGrid: Bool {
+        didSet { defaults.set(shapePanelToGrid, forKey: Keys.shapePanelToGrid) }
+    }
+
+    /// Whether tiles are outlined while their camera reports motion, a
+    /// detection or a doorbell ring. Default on.
+    @Published var highlightActivity: Bool {
+        didSet { defaults.set(highlightActivity, forKey: Keys.highlightActivity) }
+    }
+
+    /// The display showing the grid as a wall monitor (a display UUID, stable
+    /// across restarts), or nil when that mode is off. Resumed at launch.
+    @Published var wallMonitorDisplay: String? {
+        didSet { defaults.set(wallMonitorDisplay, forKey: Keys.wallMonitorDisplay) }
+    }
+
     /// Bottom-left corner (screen coordinates) where a kept-open panel was last
     /// left; nil until it has been shown once in that mode.
     var panelOrigin: NSPoint? {
@@ -217,6 +235,9 @@ final class AppSettings: ObservableObject {
         static let streamKeepAliveSeconds = "unifi.streamKeepAliveSeconds"
         static let pauseDecodeWhileClosed = "unifi.pauseDecodeWhileClosed"
         static let keepPanelOpen = "unifi.keepPanelOpen"
+        static let shapePanelToGrid = "unifi.shapePanelToGrid"
+        static let highlightActivity = "unifi.highlightActivity"
+        static let wallMonitorDisplay = "unifi.wallMonitorDisplay"
         static let panelOrigin = "unifi.panelOrigin"
         static let lastPromotedUpdateVersion = "unifi.lastPromotedUpdateVersion"
     }
@@ -264,6 +285,9 @@ final class AppSettings: ObservableObject {
             ? defaults.bool(forKey: Keys.pauseDecodeWhileClosed)
             : true
         keepPanelOpen = defaults.bool(forKey: Keys.keepPanelOpen)
+        shapePanelToGrid = defaults.object(forKey: Keys.shapePanelToGrid) as? Bool ?? true
+        highlightActivity = defaults.object(forKey: Keys.highlightActivity) as? Bool ?? true
+        wallMonitorDisplay = defaults.string(forKey: Keys.wallMonitorDisplay)
         activeProfileID = defaults.string(forKey: Keys.activeProfileID) ?? Self.defaultProfileID
         migrateLayoutProfilesIfNeeded()
         sites = loadSites()

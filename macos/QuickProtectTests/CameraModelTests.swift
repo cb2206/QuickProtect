@@ -275,17 +275,19 @@ final class CameraModelTests: XCTestCase {
     }
 
     func testStreamQualityAutoGridScalesWithTileSize() {
-        // Large grid tiles get medium (low is too grainy enlarged); others low.
-        XCTAssertEqual(StreamQuality.auto.resolve(focused: false, gridIsLarge: true), .medium)
-        XCTAssertEqual(StreamQuality.auto.resolve(focused: false, gridIsLarge: false), .low)
+        // The grid passes the tier its tile size calls for (see GridQualityTests).
+        XCTAssertEqual(StreamQuality.auto.resolve(focused: false, grid: .medium), .medium)
+        XCTAssertEqual(StreamQuality.auto.resolve(focused: false, grid: .low), .low)
+        XCTAssertEqual(StreamQuality.auto.resolve(focused: false, grid: .high), .high)
         // Focus always wins over size.
-        XCTAssertEqual(StreamQuality.auto.resolve(focused: true, gridIsLarge: true), .high)
+        XCTAssertEqual(StreamQuality.auto.resolve(focused: true, grid: .medium), .high)
     }
 
     func testStreamQualityExplicitResolvesUnchanged() {
         for q in [StreamQuality.high, .medium, .low] {
             XCTAssertEqual(q.resolve(focused: false), q)
             XCTAssertEqual(q.resolve(focused: true), q)
+            XCTAssertEqual(q.resolve(focused: false, grid: .medium), q)
         }
     }
 

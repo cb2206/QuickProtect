@@ -34,6 +34,17 @@ final class ProtectServiceTests: XCTestCase {
         await MainActor.run { service = nil }
     }
 
+    // MARK: - Event feed
+
+    func testEventSocketTargetsTheConsoleWithItsKey() throws {
+        credentials.apiKey = " test-api-key\n"
+        let request = try XCTUnwrap(service.makeEventSocket()?.originalRequest)
+        XCTAssertEqual(request.url?.absoluteString, "wss://192.168.1.10/proxy/protect/integration/v1/subscribe/events")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-API-Key"), "test-api-key")
+        credentials.apiKey = ""
+        XCTAssertNil(service.makeEventSocket())
+    }
+
     // MARK: - Certificate change
 
     /// A service reading pins from a scratch store, plus that store.

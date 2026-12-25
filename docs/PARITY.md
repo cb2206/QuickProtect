@@ -209,7 +209,16 @@ port (`dotnet/`).
 
 ## Pending (macOS ahead)
 
-Nothing at the moment — the port is in sync with the macOS feature set.
+- **Grid layouts** — Fit All Cameras (every camera visible, as large as the
+  panel allows), One Large Camera, and Custom Sizes (what the port has today:
+  S/M/L with scrolling). `GridLayout.swift` is pure geometry and portable.
+- **Panel shape** — the panel shrinks to the grid, so no black bars remain.
+- **Fullscreen grid** — F/Space with no camera focused; Esc goes back a step.
+- **Auto quality by tile size** — low/medium/high from the tile's pixels
+  (`GridQuality.swift`), instead of low for every grid tile.
+- **Wall monitor** — the fullscreen grid kept on a display of its own.
+- **Activity highlights** — motion, detections and doorbell rings from the
+  Integration API's `subscribe/events` socket (`CameraActivity.swift`).
 
 ## Intentional differences from macOS
 

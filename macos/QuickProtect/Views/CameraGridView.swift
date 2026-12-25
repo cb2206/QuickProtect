@@ -11,6 +11,8 @@ extension Notification.Name {
 
 struct CameraGridView: View {
     @ObservedObject var service: ProtectHub
+    /// Layout, sizes and learned picture shapes live here, not in the hub.
+    @ObservedObject private var settings = AppSettings.shared
     /// Owned by AppDelegate so stream teardown doesn't depend on this view's
     /// lifetime — see AppDelegate.closePanel().
     let clientManager: RTSPClientManager
@@ -19,6 +21,13 @@ struct CameraGridView: View {
     @State var dragCameraId: String?
     @State var focusedCameraId: String?
     @State var lastRetryAt: Date?
+    /// The focused camera, and after focus ends still the last one: it has to
+    /// stay above its neighbours while it shrinks back into the grid.
+    @State private var raisedCameraId: String?
+    @State private var qualityBoard = GridQualityBoard()
+    @State private var keyMonitor: Any?
+    @Environment(\.appState) private var appState
+    @Environment(\.displayScale) private var displayScale
 
     /// On appear, restore the last focused camera so reopening the panel
     /// picks up where the user left off.
@@ -29,9 +38,6 @@ struct CameraGridView: View {
         }
     }
 
-    /// 4 logical columns; cameras span 1, 2, or 4 based on their size setting.
-    let columnCount = 4
-    let spacing: CGFloat = 2
     @Environment(\.colorScheme) var colorScheme
     var palette: AuroraTokens.Palette { AuroraTokens.palette(for: colorScheme) }
 
@@ -66,7 +72,9 @@ struct CameraGridView: View {
         // collapsed around a cell that no longer exists — and fullscreen with it.
         .onChange(of: orderedCameras.map(\.id)) { ids in
             guard let focused = focusedCameraId, !ids.contains(focused) else { return }
-            NotificationCenter.default.post(name: .exitTrueFullscreen, object: nil)
+            if !appState.fullscreenStartedFromGrid {
+                NotificationCenter.default.post(name: .exitTrueFullscreen, object: nil)
+            }
             focusedCameraId = nil
             service.lastFocusedCameraId = nil
         }
@@ -141,7 +149,7 @@ struct CameraGridView: View {
         return DateFormatter.localizedString(from: date, dateStyle: .none, timeStyle: .short)
     }
 
-    // MARK: - Row-packed grid layout
+    // MARK: - Grid
 
     var orderedCameras: [Camera] {
         let visible = AppSettings.shared.visibleCameras(service.cameras)
@@ -156,113 +164,152 @@ struct CameraGridView: View {
 
     var cameraGrid: some View {
         GeometryReader { geo in
-            let totalWidth = geo.size.width - spacing * 2
-            let colWidth = (totalWidth - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount)
+            let cameras = orderedCameras
             let hasFocus = focusedCameraId != nil
+            let topInset = cameraHousingInset(geo)
+            let layout = currentLayout(cameras, viewport: CGSize(width: geo.size.width, height: geo.size.height - topInset))
+            let contentHeight = hasFocus ? geo.size.height : layout.contentSize.height + topInset
 
-            // Single ScrollView — cells are resized in place rather than destroyed/
-            // recreated, so the AVSampleBufferDisplayLayer never needs reparenting.
+            // Every tile sits at an absolute frame under its camera's id and is
+            // resized in place — by focus, a new layout, or the panel — so its
+            // AVSampleBufferDisplayLayer never needs reparenting.
             ScrollView {
-                VStack(spacing: hasFocus ? 0 : spacing) {
-                    let rows = packRows(cameras: orderedCameras, colWidth: colWidth)
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        let rowHasFocused = row.contains { focusedCameraId == $0.camera.id }
-                        HStack(spacing: hasFocus ? 0 : spacing) {
-                            ForEach(row, id: \.camera.id) { item in
-                                let isFocused = focusedCameraId == item.camera.id
-                                let isHidden = hasFocus && !isFocused
-                                let loadOrder = orderedCameras.firstIndex { $0.id == item.camera.id } ?? 0
-                                CameraCell(camera: item.camera, service: service, span: item.span,
-                                           focusedCameraId: $focusedCameraId,
-                                           clientManager: clientManager, loadOrder: loadOrder)
-                                    // Fade non-focused cells out faster than the frame
-                                    // collapse so the eye locks onto the growing tile
-                                    // instead of watching the whole grid implode. The
-                                    // frame (below) stays on the ambient focus spring.
-                                    .opacity(isHidden ? 0 : 1)
-                                    .animation(.easeOut(duration: 0.18), value: isHidden)
-                                    .frame(
-                                        width:  isFocused ? geo.size.width  : (isHidden ? 0 : cellWidth(span: item.span, colWidth: colWidth)),
-                                        height: isFocused ? geo.size.height : (isHidden ? 0 : cellWidth(span: item.span, colWidth: colWidth) / gridAspect(for: item.camera))
-                                    )
-                                    .allowsHitTesting(!isHidden)
-                                    .onDrag {
-                                        dragCameraId = item.camera.id
-                                        return NSItemProvider(object: item.camera.id as NSString)
-                                    }
-                                    .onDrop(of: [.text], delegate: CameraDropDelegate(
-                                        targetId: item.camera.id,
-                                        cameras: orderedCameras,
-                                        dragCameraId: $dragCameraId,
-                                        service: service
-                                    ))
-                            }
-                        }
-                        .frame(height: hasFocus && !rowHasFocused ? 0 : nil)
-                        .clipped()
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(cameras.enumerated()), id: \.element.id) { index, camera in
+                        tile(camera, index: index, cameras: cameras,
+                             frame: (layout.frames[camera.id] ?? .zero).offsetBy(dx: 0, dy: topInset),
+                             viewport: geo.size)
                     }
                 }
-                .padding(hasFocus ? 0 : spacing)
+                .frame(width: geo.size.width, height: contentHeight, alignment: .topLeading)
+                .clipped()
+                .animation(.easeInOut(duration: 0.25), value: arrangement(of: cameras))
             }
-            .scrollDisabled(hasFocus)
+            .scrollDisabled(hasFocus || !layout.scrolls)
+            .onAppear { reportChrome(geo) }
+            .onChange(of: geo.frame(in: .global).minY) { _ in reportChrome(geo) }
         }
-        .onAppear { restoreFocus(); service.isFocusMode = focusedCameraId != nil }
+        .onAppear {
+            restoreFocus()
+            service.isFocusMode = focusedCameraId != nil
+            installKeyMonitor()
+        }
         // A state card (loading, error, certificate) replacing the grid has no
         // focus top bar, so the panel header must come back while it shows.
-        .onDisappear { service.isFocusMode = false }
+        .onDisappear {
+            service.isFocusMode = false
+            removeKeyMonitor()
+        }
         .onChange(of: focusedCameraId) { newId in
+            if let newId { raisedCameraId = newId }
             service.lastFocusedCameraId = newId
             service.isFocusMode = newId != nil
         }
     }
 
-    func cellWidth(span: Int, colWidth: CGFloat) -> CGFloat {
-        CGFloat(span) * colWidth + CGFloat(span - 1) * spacing
-    }
-
-    /// Aspect ratio used to size a grid cell's height. Uses the per-camera cached
-    /// stream dimensions (populated on first connect, persisted across launches),
-    /// falling back to 16:9. Kept here — rather than relying on the cell's own
-    /// `.aspectRatio` — so the cell can keep a stable explicit frame.
-    func gridAspect(for camera: Camera) -> CGFloat {
-        AppSettings.shared.cachedAspectRatio(for: camera.id) ?? (16.0 / 9.0)
-    }
-
-    struct RowItem {
-        let camera: Camera
-        let span: Int
-    }
-
-    /// Pack cameras into rows, filling each row left-to-right.
-    func packRows(cameras: [Camera], colWidth: CGFloat) -> [[RowItem]] {
-        var rows: [[RowItem]] = []
-        var currentRow: [RowItem] = []
-        var usedCols = 0
-
-        for camera in cameras {
-            let span = effectiveSpan(for: camera)
-            if usedCols + span > columnCount {
-                // Current row is full — start a new one
-                if !currentRow.isEmpty { rows.append(currentRow) }
-                currentRow = []
-                usedCols = 0
+    private func tile(_ camera: Camera, index: Int, cameras: [Camera], frame: CGRect, viewport: CGSize) -> some View {
+        let isFocused = focusedCameraId == camera.id
+        let isHidden = focusedCameraId != nil && !isFocused
+        return CameraCell(camera: camera, service: service, isProminent: frame.width >= 700,
+                          focusedCameraId: $focusedCameraId, clientManager: clientManager, loadOrder: index,
+                          qualityBoard: qualityBoard, gridQuality: qualityBoard.quality(for: camera.id),
+                          activity: service.activity[camera.id])
+            // Neighbours fade out faster than the focused tile grows, so the
+            // eye locks onto it instead of watching it slide over them.
+            .opacity(isHidden ? 0 : 1)
+            .animation(.easeOut(duration: 0.18), value: isHidden)
+            .frame(width: isFocused ? viewport.width : frame.width,
+                   height: isFocused ? viewport.height : frame.height)
+            .allowsHitTesting(!isHidden)
+            .accessibilityHidden(isHidden)
+            .onDrag {
+                dragCameraId = camera.id
+                return NSItemProvider(object: camera.id as NSString)
             }
-            currentRow.append(RowItem(camera: camera, span: span))
-            usedCols += span
-        }
-        if !currentRow.isEmpty { rows.append(currentRow) }
-        return rows
+            .onDrop(of: [.text], delegate: CameraDropDelegate(
+                targetId: camera.id,
+                cameras: cameras,
+                dragCameraId: $dragCameraId,
+                service: service
+            ))
+            .offset(x: isFocused ? 0 : frame.minX, y: isFocused ? 0 : frame.minY)
+            .zIndex(raisedCameraId == camera.id ? 1 : 0)
     }
 
-    /// Determine the column span for a camera: user override > auto-detection.
-    func effectiveSpan(for camera: Camera) -> Int {
-        if let userSize = AppSettings.shared.cameraSize(for: camera.id) {
-            return userSize.rawValue
+    /// What a layout change animates on. Resizing the panel is not part of it:
+    /// tiles must follow the window edge without lagging behind.
+    private struct Arrangement: Equatable {
+        let mode: GridMode
+        let featured: String?
+        let ids: [String]
+    }
+
+    private func arrangement(of cameras: [Camera]) -> Arrangement {
+        Arrangement(mode: settings.gridMode(visible: cameras), featured: settings.featuredCameraID(),
+                    ids: cameras.map(\.id))
+    }
+
+    /// The layout for this render; also tells the board which tier each tile's
+    /// size calls for, before the tiles read it. That is frozen while a camera
+    /// is focused: nobody sees the others, and they return to the size they had.
+    private func currentLayout(_ cameras: [Camera], viewport: CGSize) -> GridLayout {
+        let layout = AppSettings.shared.gridLayout(for: cameras, viewport: viewport)
+        if focusedCameraId == nil, !layout.frames.isEmpty {
+            qualityBoard.update(frames: layout.frames, scale: displayScale)
         }
-        // No override: every camera starts at medium (2 columns). Sizing from
-        // the stream's native dimensions was considered and not implemented —
-        // the span is a layout preference, not a property of the video.
-        return AppSettings.CameraSize.medium.rawValue
+        return layout
+    }
+
+    /// In fullscreen, keeps the tiles clear of the camera housing at the top of
+    /// a MacBook's display. 0 where the view is already inset, or in a window.
+    private func cameraHousingInset(_ geo: GeometryProxy) -> CGFloat {
+        guard appState.isInTrueFullscreen,
+              let screen = NSApp.windows.first(where: { $0 is CameraPanel && $0.isVisible })?.screen else { return 0 }
+        return max(0, screen.safeAreaInsets.top - geo.frame(in: .global).minY)
+    }
+
+    /// AppDelegate shapes the panel around the grid and needs to know how much
+    /// of the panel isn't grid.
+    private func reportChrome(_ geo: GeometryProxy) {
+        guard focusedCameraId == nil, !appState.isInTrueFullscreen, !appState.isWallMonitor else { return }
+        appState.gridChromeHeight = geo.frame(in: .global).minY
+    }
+
+    // MARK: - Keys (grid only; a focused camera handles its own)
+
+    private func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            handleGridKey(event) ? nil : event
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let monitor = keyMonitor { NSEvent.removeMonitor(monitor) }
+        keyMonitor = nil
+    }
+
+    private func handleGridKey(_ event: NSEvent) -> Bool {
+        guard focusedCameraId == nil, let window = event.window as? CameraPanel,
+              // Typing in the search field.
+              !(window.firstResponder is NSText),
+              event.modifierFlags.isDisjoint(with: [.command, .control, .option]) else { return false }
+        switch event.keyCode {
+        // With keyboard navigation on, Space presses the focused button.
+        case 49 where NSApp.isFullKeyboardAccessEnabled:
+            return false
+        case 3, 49:  // F, Space
+            if !event.isARepeat {
+                NotificationCenter.default.post(name: appState.isInTrueFullscreen ? .exitTrueFullscreen : .enterTrueFullscreen,
+                                                object: nil)
+            }
+            return true
+        case 53 where appState.isInTrueFullscreen:  // Escape
+            NotificationCenter.default.post(name: .exitTrueFullscreen, object: nil)
+            return true
+        default:
+            return false
+        }
     }
 }
 
@@ -281,6 +328,17 @@ struct CameraDropDelegate: DropDelegate {
 
     func dropEntered(info: DropInfo) {
         guard let dragId = dragCameraId, dragId != targetId else { return }
+        let settings = AppSettings.shared
+        // Dragging onto (or away) the large tile trades places with it.
+        if settings.gridMode(visible: cameras) == .featured {
+            let saved = settings.featuredCameraID()
+            let large = cameras.contains { $0.id == saved } ? saved : cameras.first?.id
+            if targetId == large || dragId == large {
+                settings.setFeaturedCamera(targetId == large ? dragId : targetId)
+                service.objectWillChange.send()
+                return
+            }
+        }
         var ids = cameras.map(\.id)
         guard let fromIndex = ids.firstIndex(of: dragId),
               let toIndex = ids.firstIndex(of: targetId) else { return }

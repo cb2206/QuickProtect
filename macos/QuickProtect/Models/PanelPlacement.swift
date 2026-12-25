@@ -24,4 +24,37 @@ enum PanelPlacement {
             y: min(max(saved.y, frame.minY), max(frame.minY, frame.maxY - size.height))
         )
     }
+
+    /// Repeats `shape` until it stops changing the size. In the smaller panel
+    /// another arrangement can be the best one, which would leave bars again.
+    static func settledSize(_ requested: CGSize, shape: (CGSize) -> CGSize) -> CGSize {
+        var size = requested
+        for _ in 0..<4 {
+            let next = shape(size)
+            let settled = abs(next.width - size.width) < 2 && abs(next.height - size.height) < 2
+            size = next
+            if settled { break }
+        }
+        return size
+    }
+
+    /// The panel size that shows `layout` without empty bars. `layout` was
+    /// computed for `requested`, the size the user gave the panel; the result
+    /// never exceeds that and never drops below `minimum`. A grid that scrolls
+    /// or is empty has no shape of its own.
+    static func shapedSize(requested: NSSize, chromeHeight: CGFloat, layout: GridLayout, minimum: NSSize) -> NSSize {
+        guard !layout.frames.isEmpty, !layout.scrolls else { return requested }
+        return NSSize(
+            width: min(requested.width, max(minimum.width, layout.huggingSize.width.rounded(.up))),
+            height: min(requested.height, max(minimum.height, (layout.huggingSize.height + chromeHeight).rounded(.up)))
+        )
+    }
+
+    /// The frame for a panel changing to `size` in place: the top-left corner
+    /// stays, unless that would push it off `visibleFrame`.
+    static func resizedFrame(_ frame: NSRect, to size: NSSize, visibleFrame: NSRect) -> NSRect {
+        let x = max(visibleFrame.minX, min(frame.minX, visibleFrame.maxX - size.width))
+        let y = min(max(frame.maxY - size.height, visibleFrame.minY), max(visibleFrame.minY, visibleFrame.maxY - size.height))
+        return NSRect(origin: NSPoint(x: x, y: y), size: size)
+    }
 }

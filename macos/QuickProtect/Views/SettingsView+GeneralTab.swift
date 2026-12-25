@@ -25,7 +25,7 @@ extension SettingsView {
             AuroraSettingsSection(String(localized: "Streaming")) {
                 AuroraSettingsRow(
                     String(localized: "Default stream quality"),
-                    hint: String(localized: "Auto streams low quality in the grid and high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile."),
+                    hint: String(localized: "Auto matches each stream to the size of its tile and uses high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile."),
                     isLast: true,
                     labelExpands: true
                 ) {
@@ -42,10 +42,28 @@ extension SettingsView {
                     // The catalog key is the full English sentence.
                     // swiftlint:disable:next line_length
                     hint: String(localized: "Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open."),
-                    isLast: true,
                     labelExpands: true
                 ) {
                     Toggle("", isOn: $settings.keepPanelOpen)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+                AuroraSettingsRow(
+                    String(localized: "Match the panel to the cameras"),
+                    hint: String(localized: "The panel takes the shape of the grid, so no empty bars remain around your cameras."),
+                    labelExpands: true
+                ) {
+                    Toggle("", isOn: $settings.shapePanelToGrid)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+                AuroraSettingsRow(
+                    String(localized: "Highlight activity"),
+                    hint: String(localized: "Outlines a camera in the grid while it reports motion, a detection or a doorbell ring."),
+                    isLast: true,
+                    labelExpands: true
+                ) {
+                    Toggle("", isOn: $settings.highlightActivity)
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }

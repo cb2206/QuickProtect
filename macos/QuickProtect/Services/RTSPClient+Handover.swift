@@ -48,6 +48,11 @@ extension RTSPClient {
         }
     }
 
+    /// Abandon a switch still warming up; its completion gets `false`.
+    func cancelSwitch() {
+        queue.async { [self] in cancelHandoverOnQueue() }
+    }
+
     /// Adopt the warm-up child's session wholesale: retire the current
     /// connection, take over the child's connection and parser state, and
     /// re-point the connection's callbacks here. Runs on `queue`, called from

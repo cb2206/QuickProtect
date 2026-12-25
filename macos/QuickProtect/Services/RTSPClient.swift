@@ -38,6 +38,9 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
     /// package lens joins mid-GOP and can't paint until the next IDR).
     @Published var placeholderImage: CGImage?
     @Published var error: String?
+    /// Which substream this client plays or is switching to; maintained by the
+    /// grid tile that owns the connection.
+    @MainActor var tiers = StreamTiers()
     @Published var videoDimensions: CGSize = .zero
     /// True once an AAC audio track has been negotiated for this stream.
     @Published var hasAudio = false
