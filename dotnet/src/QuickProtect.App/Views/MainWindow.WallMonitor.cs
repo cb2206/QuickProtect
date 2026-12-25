@@ -36,6 +36,8 @@ public partial class MainWindow
             if (IsFilling(display))
             {
                 _wallTimer.Stop();
+                // Moving it there left the keyboard behind.
+                if (IsOverlay && !OpensQuietly) Hyprland.FocusWindow(Title ?? "");
                 return;
             }
             if (++attempts > 20)
@@ -63,7 +65,10 @@ public partial class MainWindow
         {
             if (!IsVisible || Vm is not { IsWallMonitor: true } || _wallTimer is { IsEnabled: true }) return;
             if (WindowState == WindowState.FullScreen) return;
-            if (App.Instance.WallMonitor.Displays().Any(d => d.Id == _wallDisplay?.Id)) Hide();
+            if (App.Instance.WallMonitor.Displays().FirstOrDefault(d => d.Id == _wallDisplay?.Id) is not { } display) return;
+            // Gone and back before anyone noticed: fill it again.
+            if (App.Instance.WallMonitor.DisplaysJustChanged) FillDisplay(display);
+            else Hide();
         }, TimeSpan.FromSeconds(1));
     }
 

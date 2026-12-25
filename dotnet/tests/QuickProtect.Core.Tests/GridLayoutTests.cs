@@ -178,6 +178,27 @@ public class GridLayoutTests
         }
     }
 
+    /// <summary>Any mix of camera shapes in any panel, a flat panorama as the large camera included.</summary>
+    [Fact]
+    public void The_featured_camera_is_always_the_largest_and_the_others_stay_recognisable()
+    {
+        double[] shapes = [16.0 / 9, 4.0 / 3, 3.0 / 4, 1, 32.0 / 9];
+        var random = new Random(1);
+        for (var run = 0; run < 5000; run++)
+        {
+            var items = Enumerable.Range(0, random.Next(2, 13))
+                .Select(i => new GridLayout.Item($"c{i}", shapes[random.Next(shapes.Length)], 2)).ToList();
+            var size = new GridSize(random.Next(390, 2600), random.Next(240, 1500));
+            var frames = new GridLayout(items, GridMode.Featured, size, "c1").Frames;
+            var what = $"run {run}: {string.Join(" ", items.Select(i => $"{i.Aspect:0.##}"))} in {size}";
+            foreach (var (id, frame) in frames.Where(f => f.Key != "c1"))
+            {
+                Assert.True(frame.Area < frames["c1"].Area, $"{id} is larger; {what}");
+                Assert.True(frame.Height >= 40, $"{id} is {frame.Height:0} high; {what}");
+            }
+        }
+    }
+
     /// <summary>Laid out on every step of a live resize, so it has to stay cheap.</summary>
     [Fact]
     public void Layout_is_fast_enough_for_live_resize()

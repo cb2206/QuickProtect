@@ -204,9 +204,11 @@ public sealed class GridLayout
     /// Every tile the same height, uncropped, as large as possible with all of
     /// them in <paramref name="area"/>. With too many cameras for that, tiles
     /// stay at least <paramref name="minimumHeight"/> tall and the block grows
-    /// past the area (it scrolls).
+    /// past the area (it scrolls). They never get taller than
+    /// <paramref name="maximumHeight"/>.
     /// </summary>
-    private static Block FitBlock(IReadOnlyList<Item> items, GridSize area, double minimumHeight)
+    private static Block FitBlock(IReadOnlyList<Item> items, GridSize area, double minimumHeight,
+                                  double maximumHeight = double.PositiveInfinity)
     {
         var height = LargestHeight(items, area.Width, area.Height, (rows, tile) => StackHeight(rows, tile) <= area.Height);
         if (height < minimumHeight)
@@ -219,6 +221,7 @@ public sealed class GridLayout
                 height = Math.Max(floor, LargestHeight(items, area.Width, double.MaxValue, (rows, _) => rows <= rowCount));
             }
         }
+        height = Math.Min(height, maximumHeight);
         return Place(BalancedRows(items, height, area.Width), height);
     }
 
@@ -272,7 +275,10 @@ public sealed class GridLayout
         // Too many cameras or too small a panel: the large tile on top, the
         // others scroll below it.
         var mainHeight = Math.Min(area.Height * 0.6, area.Width / main.Aspect);
-        var strip = FitBlock(others, new GridSize(area.Width, Math.Max(1, area.Height - mainHeight - Spacing)), MinimumTileHeight);
+        // A flat panorama is small up there: the others stay below its size.
+        var limit = Math.Min(mainHeight * 0.75, Math.Sqrt(0.75 * mainHeight * mainHeight * main.Aspect / others.Max(i => i.Aspect)));
+        var strip = FitBlock(others, new GridSize(area.Width, Math.Max(1, area.Height - mainHeight - Spacing)),
+            Math.Min(MinimumTileHeight, limit), limit);
         return Join(main, new GridSize(mainHeight * main.Aspect, mainHeight), strip, beside: false);
     }
 
@@ -297,6 +303,8 @@ public sealed class GridLayout
         var block = Join(main, mainSize, strip, beside);
         var mainArea = mainSize.Width * mainSize.Height;
         var stripArea = strip.Frames.Values.Sum(f => f.Area);
+        // Wider ones can be lower and still outgrow it.
+        if (strip.Frames.Values.Max(f => f.Area) > mainArea * 0.9) return null;
         // Weighted towards the large tile: the point of this mode. A product,
         // not a sum: the large tile's last few percent must not cost the small
         // ones most of their size. `fill` counts against black bars.

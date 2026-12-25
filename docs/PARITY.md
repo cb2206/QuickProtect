@@ -232,7 +232,9 @@ port (`dotnet/`).
 
 Nothing on Linux, though the camera overview has only been run on Hyprland;
 its GNOME and KDE paths (a window-manager resize, placing the wall monitor by
-position) are untried. It is shared code and compiles for Windows, but has not
+position) are untried. There, as on Windows, nothing tells the app when a
+window-manager resize ends, so the panel may take the grid's shape during a
+pause of more than 0.7 s in the drag. It is shared code and compiles for Windows, but has not
 been run there either. Windows still needs:
 
 - **Wall monitor: keep the display awake** — `DisplaySleepInhibitor` only does
@@ -330,8 +332,9 @@ been run there either. Windows still needs:
       monitor closed by the window manager is therefore remembered for 20 s
       before the mode ends, so it resumes at the next login while SUPER+W still
       ends it.
-    - The wall monitor gets the keyboard once the pointer has been on it; it
-      doesn't take it from another display when it comes back.
+    - A wall monitor the user picks gets the keyboard. One that resumes at
+      launch or comes back with its display doesn't take it from the window in
+      use; it gets it once the pointer has been on it.
   - global hotkey: Hyprland registers portal shortcuts but never assigns keys,
     so the app writes the bind itself (`Platform/HyprlandShortcutConfig.cs`):
     it owns `~/.config/hypr/quickprotect.lua` (`quickprotect.conf` for a

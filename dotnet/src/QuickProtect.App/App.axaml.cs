@@ -234,7 +234,9 @@ public partial class App : Application
         OpenPanel();
     }
 
-    private MainWindow OpenPanel()
+    /// <param name="quietly">Nobody asked for it just now (a wall monitor coming
+    /// back): the user is typing somewhere else, and Esc or F would end it.</param>
+    private MainWindow OpenPanel(bool quietly = false)
     {
         if (_mainWindow == null)
         {
@@ -251,8 +253,10 @@ public partial class App : Application
                 _mainWindow!.Hide();
             };
         }
+        _mainWindow.OpensQuietly = quietly;
+        _mainWindow.ShowActivated = !quietly;
         _mainWindow.Show();
-        _mainWindow.Activate();
+        if (!quietly) _mainWindow.Activate();
         _ = Hub.FetchCamerasAsync();
         return _mainWindow;
     }

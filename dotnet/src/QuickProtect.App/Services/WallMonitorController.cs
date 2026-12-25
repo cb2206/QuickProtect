@@ -43,7 +43,7 @@ public sealed class WallMonitorController : IDisposable
 
     private readonly AppSettings _settings;
     private readonly Func<MainWindow?> _panel;
-    private readonly Func<MainWindow> _openPanel;
+    private readonly Func<bool, MainWindow> _openPanel;
     private readonly DisplaySleepInhibitor _awake = new();
     /// <summary>Never shown; Avalonia only lists displays through a window.</summary>
     private readonly Window _probe = new();
@@ -54,12 +54,20 @@ public sealed class WallMonitorController : IDisposable
     private bool _keepSetting;
     private bool _closedByWindowManager;
     private bool _quitting;
+    private long _displaysChangedAt;
+
+    /// <summary>
+    /// A display came or went a moment ago. That takes a window out of
+    /// fullscreen just like the window manager's own shortcut does.
+    /// </summary>
+    public bool DisplaysJustChanged => Environment.TickCount64 - _displaysChangedAt < 3000;
 
     /// <summary>The setting, the displays or the state changed (menus).</summary>
     public event EventHandler? Changed;
 
-    /// <param name="openPanel">Shows the panel (creating it if need be) and returns it.</param>
-    public WallMonitorController(AppSettings settings, Func<MainWindow?> panel, Func<MainWindow> openPanel)
+    /// <param name="openPanel">Shows the panel (creating it if need be) and returns
+    /// it; true leaves the keyboard focus where it is.</param>
+    public WallMonitorController(AppSettings settings, Func<MainWindow?> panel, Func<bool, MainWindow> openPanel)
     {
         _settings = settings;
         _panel = panel;
@@ -108,7 +116,7 @@ public sealed class WallMonitorController : IDisposable
         }
         Suspend();
         _settings.WallMonitorDisplay = display;
-        Reconcile();
+        Reconcile(asked: true);
     }
 
     public void TurnOff()
@@ -174,6 +182,7 @@ public sealed class WallMonitorController : IDisposable
     /// <summary>Displays come and go in bursts; look once they have settled.</summary>
     private void ScheduleReconcile()
     {
+        _displaysChangedAt = Environment.TickCount64;
         if (_reconcile == null)
         {
             _reconcile = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -188,7 +197,8 @@ public sealed class WallMonitorController : IDisposable
     }
 
     /// <summary>Brings the wall monitor in line with the setting and the connected displays.</summary>
-    private void Reconcile()
+    /// <param name="asked">The user just chose the display.</param>
+    private void Reconcile(bool asked = false)
     {
         if (_quitting || _forget != null || !_settings.HasCompletedOnboarding) return;
         var (step, display) = Next(_settings.WallMonitorDisplay, Displays(), _active, _panel()?.WallMonitorBounds);
@@ -205,7 +215,7 @@ public sealed class WallMonitorController : IDisposable
                 Log.Line($"[WallMonitor] showing the cameras on {display!.Id}");
                 _panel()?.Hide(); // an open panel starts over on that display
                 _active = true;
-                var panel = _openPanel();
+                var panel = _openPanel(!asked);
                 if (panel.DataContext is MainViewModel vm)
                 {
                     vm.ExitFocus();

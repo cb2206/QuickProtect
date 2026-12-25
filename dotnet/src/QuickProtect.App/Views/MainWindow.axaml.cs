@@ -138,6 +138,9 @@ public partial class MainWindow : Window
 
     private IDisposable? _hyprlandEvents;
 
+    /// <summary>The next time it shows, the panel leaves the keyboard where it is.</summary>
+    public bool OpensQuietly { get; set; }
+
     private void AutoHide()
     {
         // Fullscreen stays, the wall monitor above all: on Hyprland it keeps its
@@ -264,7 +267,6 @@ public partial class MainWindow : Window
     private void FocusOnceMapped()
     {
         var attempts = 0;
-        ExpectPosition(Position);
         Avalonia.Threading.DispatcherTimer.Run(() =>
             IsVisible && !Hyprland.FocusWindow(Title ?? "") && ++attempts < 20,
             TimeSpan.FromMilliseconds(25));
@@ -371,6 +373,7 @@ public partial class MainWindow : Window
 
     private void Header_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (WindowState != WindowState.Normal) return;
         // The chrome header doubles as the drag handle for the borderless panel,
         // but only when the press isn't on an interactive control.
         if (e.Source is Control c && c.FindAncestorOfType<Button>() == null
@@ -396,7 +399,8 @@ public partial class MainWindow : Window
                 if (IsOverlay)
                 {
                     PositionAsOverlay();
-                    FocusOnceMapped();
+                    ExpectPosition(Position);
+                    if (!OpensQuietly) FocusOnceMapped();
                 }
                 else if (!KeepsOpen || !RestoreSavedPosition()) PositionNearTray();
                 vm.PanelShown();
@@ -509,27 +513,27 @@ public partial class MainWindow : Window
 
         if (vm.GridMode == GridMode.Custom)
         {
-        // Size (Small / Medium / Large + reset)
-        var currentSize = vm.SizeFor(tile);
-        var sizeMenu = new MenuItem { Header = Localization.Loc.Get("Size") };
-        foreach (var (label, size) in new[]
-                 {
+            // Size (Small / Medium / Large + reset)
+            var currentSize = vm.SizeFor(tile);
+            var sizeMenu = new MenuItem { Header = Localization.Loc.Get("Size") };
+            foreach (var (label, size) in new[]
+                     {
                      ("Small", QuickProtect.Core.Services.AppSettings.CameraSize.Small),
                      ("Medium", QuickProtect.Core.Services.AppSettings.CameraSize.Medium),
                      ("Large", QuickProtect.Core.Services.AppSettings.CameraSize.Large)
                  })
-        {
-            var isCurrent = currentSize == size || (currentSize == null && size == QuickProtect.Core.Services.AppSettings.CameraSize.Medium);
-            var item = new MenuItem { Header = (isCurrent ? "✓ " : "   ") + Localization.Loc.Get(label) };
-            var s = size;
-            item.Click += (_, _) => vm.SetTileSize(tile, s);
-            sizeMenu.Items.Add(item);
-        }
-        var resetSize = new MenuItem { Header = Localization.Loc.Get("Reset size to Auto") };
-        resetSize.Click += (_, _) => vm.SetTileSize(tile, null);
-        sizeMenu.Items.Add(new Separator());
-        sizeMenu.Items.Add(resetSize);
-        items.Add(sizeMenu);
+            {
+                var isCurrent = currentSize == size || (currentSize == null && size == QuickProtect.Core.Services.AppSettings.CameraSize.Medium);
+                var item = new MenuItem { Header = (isCurrent ? "✓ " : "   ") + Localization.Loc.Get(label) };
+                var s = size;
+                item.Click += (_, _) => vm.SetTileSize(tile, s);
+                sizeMenu.Items.Add(item);
+            }
+            var resetSize = new MenuItem { Header = Localization.Loc.Get("Reset size to Auto") };
+            resetSize.Click += (_, _) => vm.SetTileSize(tile, null);
+            sizeMenu.Items.Add(new Separator());
+            sizeMenu.Items.Add(resetSize);
+            items.Add(sizeMenu);
         }
         else if (vm.Tiles.Count > 1)
         {

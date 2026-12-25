@@ -1,7 +1,7 @@
 using System.Net.WebSockets;
 using System.Text;
-using QuickProtect.Core.Services;
 using QuickProtect.Core.Models;
+using QuickProtect.Core.Services;
 using Xunit;
 
 namespace QuickProtect.Core.Tests;

@@ -437,6 +437,9 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     /// </summary>
     internal static Func<VideoStreamCoordinator> Streams { get; set; } = static () => App.Instance.Streams;
 
+    /// <summary>The tile holds a stream, playing or not.</summary>
+    public bool IsStarted => _handle != null;
+
     /// <summary>Resolve the effective quality for the current view state and start playback.</summary>
     public Task StartAsync()
     {

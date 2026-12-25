@@ -268,6 +268,33 @@ public class CameraGridTests(ITestOutputHelper output)
         Assert.Equal("cam2 low", allocator.Of("cam2").Last(c => !c.Contains('-')));
     });
 
+    /// <summary>The panel grew for good while a camera was enlarged: every tile switches, in turns.</summary>
+    [Fact]
+    public void Leaving_a_camera_does_not_switch_all_tiles_at_once() => WithStreams(4, (h, vm, allocator) =>
+    {
+        vm.Focus(Tile(vm, "cam1").Camera);
+        vm.SetGridViewport(1920, 1080, 1);
+        PumpFor(TimeSpan.FromMilliseconds(400));
+        vm.ExitFocus();
+        bool Medium(string id) => allocator.Of(id).Contains($"{id} medium");
+        PumpUntil(() => Medium("cam2") && Medium("cam3") && Medium("cam4"));
+        var times = allocator.Calls.Where(c => c.Call.EndsWith(" medium") && !c.Call.StartsWith("cam1")).Select(c => c.At).ToList();
+        Assert.All(times.Zip(times.Skip(1)), p => Assert.True(p.Second - p.First >= 40, $"only {p.Second - p.First} ms apart"));
+    });
+
+    /// <summary>A panel closed on an enlarged camera reopens there; the grid behind it was never started.</summary>
+    [Fact]
+    public void Leaving_a_camera_the_panel_reopened_with_starts_the_grid() => WithStreams(3, (h, vm, allocator) =>
+    {
+        vm.Focus(Tile(vm, "cam1").Camera);
+        vm.PanelHidden();
+        vm.StopAll(); // the keep-alive ran out
+        vm.PanelShown();
+        Assert.All(vm.Tiles, t => Assert.False(t.IsStarted));
+        vm.ExitFocus(); // Esc, or the wall monitor taking over
+        PumpUntil(() => vm.Tiles.All(t => t.IsStarted));
+    });
+
     /// <summary>The console takes 10 requests a second.</summary>
     [Fact]
     public void A_full_grid_does_not_start_all_at_once() => WithStreams(8, (_, _, allocator) =>

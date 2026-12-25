@@ -263,7 +263,7 @@ public sealed class VideoStreamCoordinator : IDisposable
                 : await _service.CreateRtspStreamUrlAsync(entry.Camera, ask);
             if (result is not { } r)
             {
-                ScheduleRetry(entry, quality, gen);
+                ScheduleRetry(entry, quality);
                 return;
             }
 
@@ -326,7 +326,7 @@ public sealed class VideoStreamCoordinator : IDisposable
         catch (Exception ex)
         {
             Log.Line($"[Video] quality switch failed for {entry.Camera.Name}: {ex.Message}");
-            ScheduleRetry(entry, quality, gen);
+            ScheduleRetry(entry, quality);
         }
         finally
         {
@@ -400,20 +400,29 @@ public sealed class VideoStreamCoordinator : IDisposable
     /// exponential backoff while the desire stands. A tile without a stream is
     /// told, so its spinner doesn't stay up forever (the last frame, if any,
     /// stays on screen); one that only failed to change quality plays on.
+    /// What is wanted may have changed while the request was under way: the
+    /// retry is for what is wanted now, as nothing else would ask for it.
     /// </summary>
-    private void ScheduleRetry(Entry entry, string quality, int gen)
+    private void ScheduleRetry(Entry entry, string failed)
     {
         TimeSpan delay;
         bool playsOn;
+        string want;
+        int gen;
         lock (_lock)
         {
+            if (Wanted(entry) is not { } wanted) return; // nobody is watching any more
+            // Back to what is playing: nothing left to ask for.
+            if (wanted != failed && entry.ActiveQuality != null && entry.RequestedQuality == wanted) return;
+            want = wanted;
+            gen = ++entry.Generation; // replaces whatever was scheduled meanwhile
             playsOn = entry.ActiveQuality != null;
             delay = entry.RetryDelay;
             entry.RetryDelay = TimeSpan.FromTicks(Math.Min(entry.RetryDelay.Ticks * 2, RetryMax.Ticks));
         }
         if (!playsOn) entry.Client.ReportFailure();
         Log.Line($"[Video] allocation failed for {entry.Camera.Name}; retrying in {delay.TotalSeconds:0.#}s");
-        _ = SwitchLater(entry, quality, gen, delay);
+        _ = SwitchLater(entry, want, gen, delay);
     }
 
     private void ReleaseAllocation(Entry entry)

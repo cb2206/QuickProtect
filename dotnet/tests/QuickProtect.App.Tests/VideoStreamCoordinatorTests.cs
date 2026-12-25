@@ -456,4 +456,45 @@ public class VideoStreamCoordinatorTests
         Assert.True(await svc.WaitFor(c => c.Count(x => x == "create a medium") == 2, 3000));
         Assert.True(await svc.WaitFor(c => c.Contains("release a low")));
     }
+
+    /// <summary>The very first request fails, and the tile was clicked before the answer came.</summary>
+    [Fact]
+    public async Task A_failed_first_request_is_retried_for_what_is_wanted_by_then()
+    {
+        var svc = new FakeAllocator { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        svc.Grants["low"] = null; // 429
+        using var coord = Coord(svc);
+        using var grid = coord.Acquire(Cam("a"), "low");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a low")));
+        using var focus = coord.Acquire(Cam("a"), "high");
+        svc.Gate.SetResult();
+
+        Assert.True(await svc.WaitFor(c => c.Contains("create a high"), 3000));
+        await Task.Delay(1500);
+        Assert.Equal(new[] { "create a low", "create a high" }, svc.Snapshot());
+    }
+
+    [Theory]
+    [InlineData("high", true)]
+    [InlineData("low", false)] // back to what is playing: nothing to ask for
+    public async Task A_failed_switch_follows_a_wish_that_changed_meanwhile(string wish, bool asks)
+    {
+        var svc = new FakeAllocator();
+        using var coord = Coord(svc);
+        using var tile = coord.Acquire(Cam("a"), "low");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a low")));
+        await Task.Delay(50);
+
+        svc.Grants["medium"] = null;
+        svc.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tile.SetDesiredQuality("medium");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a medium")));
+        tile.SetDesiredQuality(wish);
+        svc.Gate.SetResult();
+
+        await Task.Delay(1700);
+        Assert.Equal(asks ? 1 : 0, svc.Snapshot().Count(c => c == "create a high"));
+        Assert.Single(svc.Snapshot(), c => c == "create a medium");
+        Assert.Single(svc.Snapshot(), c => c == "create a low");
+    }
 }

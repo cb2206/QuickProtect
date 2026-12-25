@@ -219,6 +219,8 @@
                     <!-- Activity: an outline with a small symbol. Static on purpose, as
                          anything animated over live video repaints the whole tile. -->
                     <Panel IsVisible="{Binding HasActivity}" IsHitTestVisible="False"
+                           AutomationProperties.AccessibilityView="Content"
+                           AutomationProperties.ControlTypeOverride="Image"
                            AutomationProperties.Name="{Binding ActivityLabel}">
                       <Border Classes="activity" Classes.ring="{Binding IsRinging}" Classes.motion="{Binding IsMotionOnly}"
                               CornerRadius="4" />

@@ -688,6 +688,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         foreach (var tile in Tiles) tile.GridHidden = false;
         // The panel may have changed meanwhile; tiles that need another quality take turns.
         OnGridChanged();
+        // Opened with a camera enlarged, the panel hasn't started the grid yet.
+        if (!_panelHidden) StartInTurns(Tiles.Where(t => !t.IsStarted).ToList());
     }
 
     /// <summary>
@@ -730,7 +732,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var tile = tiles[i];
             if (i == 0) { _ = tile.StartAsync(); continue; }
-            _ = Task.Delay(Math.Min(i, 12) * 90).ContinueWith(_ => Dispatcher.UIThread.Post(() =>
+            _ = Task.Delay(i * 90).ContinueWith(_ => Dispatcher.UIThread.Post(() =>
             {
                 // Hidden, or removed from the grid, in the meantime.
                 if (!_panelHidden && Tiles.Contains(tile)) _ = tile.StartAsync();
