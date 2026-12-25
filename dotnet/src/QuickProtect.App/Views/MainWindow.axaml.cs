@@ -60,6 +60,7 @@ public partial class MainWindow : Window
             vm.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName != nameof(MainViewModel.IsFocusMode)) return;
+                AnimateFocus(vm);
                 if (vm.IsFocusMode)
                 {
                     Avalonia.Threading.Dispatcher.UIThread.Post(() => FocusRoot.Focus());
@@ -209,14 +210,19 @@ public partial class MainWindow : Window
     private void PositionNearTray()
     {
         if (WindowState == WindowState.FullScreen) return;
+        if (NearTrayPosition(new GridSize(Width, Height)) is { } position) Position = position;
+    }
+
+    private PixelPoint? NearTrayPosition(GridSize size)
+    {
         var screen = Screens.Primary ?? Screens.All.FirstOrDefault();
-        if (screen == null) return;
+        if (screen == null) return null;
         var wa = screen.WorkingArea;
-        var w = (int)Math.Round(Width * screen.Scaling);
-        var h = (int)Math.Round(Height * screen.Scaling);
+        var w = (int)Math.Round(size.Width * screen.Scaling);
+        var h = (int)Math.Round(size.Height * screen.Scaling);
         // Bottom-right, above the taskbar (Windows/Linux convention; the working
         // area already excludes the taskbar on whichever edge it docks).
-        Position = new PixelPoint(wa.X + wa.Width - w - 12, wa.Y + wa.Height - h - 12);
+        return new PixelPoint(wa.X + wa.Width - w - 12, wa.Y + wa.Height - h - 12);
     }
 
     /// <summary>
@@ -227,24 +233,27 @@ public partial class MainWindow : Window
     private void PositionAsOverlay()
     {
         if (WindowState == WindowState.FullScreen) return;
+        if (OverlayPosition(new GridSize(Width, Height)) is not { } place) return;
+        Position = place.Position;
+        if (place.Centered) _centeredAt = place.Position;
+    }
+
+    private (PixelPoint Position, bool Centered)? OverlayPosition(GridSize panel)
+    {
         // Reopen where the user left it, as long as that spot is still on a screen.
-        var size = new PixelSize((int)Math.Round(Width * RenderScaling), (int)Math.Round(Height * RenderScaling));
+        var size = new PixelSize((int)Math.Round(panel.Width * RenderScaling), (int)Math.Round(panel.Height * RenderScaling));
         if (QuickProtect.Core.Services.AppSettings.Shared.PanelPosition() is { } saved
             && RestorablePosition(new PixelPoint(saved.X, saved.Y), size, Screens.All.Select(s => s.Bounds))
                 is { } restored)
-        {
-            Position = restored;
-            return;
-        }
+            return (restored, false);
         var monitor = Hyprland.FocusedMonitor();
         var screen = Screens.All.FirstOrDefault(s => monitor != null && s.DisplayName == monitor.Name)
                      ?? Screens.Primary ?? Screens.All.FirstOrDefault();
-        if (screen == null) return;
+        if (screen == null) return null;
         var area = OverlayArea(screen, monitor);
-        var w = (int)Math.Round(Width * screen.Scaling);
-        var h = (int)Math.Round(Height * screen.Scaling);
-        Position = new PixelPoint(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2);
-        _centeredAt = Position;
+        var w = (int)Math.Round(panel.Width * screen.Scaling);
+        var h = (int)Math.Round(panel.Height * screen.Scaling);
+        return (new PixelPoint(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2), true);
     }
 
     /// <summary>The part of <paramref name="screen"/> the bar leaves free, in the screen's pixels.</summary>
@@ -291,7 +300,7 @@ public partial class MainWindow : Window
 
     private void CorrectPosition()
     {
-        if (_placedAt is not { } placed || Position == placed || WindowState != WindowState.Normal) return;
+        if (_placedAt is not { } placed || Position == placed || PanelIsMoving || WindowState != WindowState.Normal) return;
         _placedAt = null;
         if (Vm is { IsWallMonitor: true }) return;
         Avalonia.Threading.Dispatcher.UIThread.Post(() => Position = placed);
@@ -411,6 +420,8 @@ public partial class MainWindow : Window
             {
                 vm.PanelHidden();
                 SaveGeometry();
+                StopPanelMotion();
+                EndFocusMotion();
                 // The panel opens as a window again.
                 if (WindowState == WindowState.FullScreen) WindowState = WindowState.Normal;
                 App.Instance.PanelClosed(vm);
@@ -425,6 +436,9 @@ public partial class MainWindow : Window
     private Border? _dragVisual;
     private Point _dragStart;
     private bool _dragging;
+    /// <summary>The tile whose place the pointer was over last; only reaching another one moves the camera.</summary>
+    private CameraTileViewModel? _dragOver;
+    private Point _dragGrip;
 
     private static Border? TileBorderAt(object? source)
     {
@@ -445,22 +459,65 @@ public partial class MainWindow : Window
 
     private void Tile_DragMoved(object? sender, PointerEventArgs e)
     {
-        if (_dragTile == null || _dragging) return;
-        var d = e.GetPosition(this) - _dragStart;
-        if (Math.Abs(d.X) < 12 && Math.Abs(d.Y) < 12) return;
-        _dragging = true;
-        if (_dragVisual != null) _dragVisual.Opacity = 0.45;
+        if (_dragTile is not { } tile) return;
+        if (!_dragging)
+        {
+            var d = e.GetPosition(this) - _dragStart;
+            if (Math.Abs(d.X) < 12 && Math.Abs(d.Y) < 12) return;
+            _dragging = true;
+            _dragOver = tile;
+            if (_dragVisual != null) _dragVisual.Opacity = 0.45;
+            if (TileOnScreen(tile) is { } at)
+            {
+                _dragGrip = _dragStart - at.Position;
+                DragPreview.Width = at.Width;
+                DragPreview.Height = at.Height;
+            }
+            DragSurface.Source = tile.Client;
+            DragSurface.ShowLatestFrame();
+            DragPreview.IsVisible = true;
+        }
+        var pointer = e.GetPosition(TravelLayer);
+        Canvas.SetLeft(DragPreview, pointer.X - _dragGrip.X);
+        Canvas.SetTop(DragPreview, pointer.Y - _dragGrip.Y);
+        DragOver(tile, e.GetPosition(Cameras));
+    }
+
+    /// <summary>The grid rearranges while the camera is dragged, like macOS, not only once it is dropped.</summary>
+    private void DragOver(CameraTileViewModel tile, Point at)
+    {
+        if (Vm is not { } vm) return;
+        var over = TileAt(vm, at);
+        if (over == _dragOver) return;
+        _dragOver = over;
+        if (over == null || over == tile) return;
+        vm.MoveTile(tile, over);
+        // Whatever the new arrangement brings under the pointer wasn't dragged to.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (_dragging) _dragOver = TileAt(vm, at); },
+            Avalonia.Threading.DispatcherPriority.Background);
+    }
+
+    /// <summary>By the places the layout gave the tiles, not by where they are while they glide.</summary>
+    private static CameraTileViewModel? TileAt(MainViewModel vm, Point at)
+        => vm.Tiles.FirstOrDefault(t => t.MatchesSearch && CameraCanvas.Target(t).Contains(at));
+
+    private void EndDrag()
+    {
+        if (_dragVisual != null) _dragVisual.Opacity = 1.0;
+        _dragTile = null;
+        _dragVisual = null;
+        _dragOver = null;
+        _dragging = false;
+        DragPreview.IsVisible = false;
+        DragSurface.Source = null;
     }
 
     private void Tile_DragReleased(object? sender, PointerReleasedEventArgs e)
     {
         var tile = _dragTile;
-        var visual = _dragVisual;
         var wasDragging = _dragging;
-        _dragTile = null;
-        _dragVisual = null;
-        _dragging = false;
-        if (visual != null) visual.Opacity = 1.0;
+        if (tile != null && wasDragging) DragOver(tile, e.GetPosition(Cameras));
+        EndDrag();
         if (tile == null || Vm is not { } vm) return;
 
         if (!wasDragging)
@@ -471,12 +528,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Drop on whichever tile the pointer is over.
-        var hit = this.GetVisualsAt(e.GetPosition(this))
-            .Select(v => (v as Control)?.DataContext)
-            .OfType<CameraTileViewModel>()
-            .FirstOrDefault(t => !ReferenceEquals(t, tile));
-        if (hit != null) vm.MoveTile(tile, hit);
         e.Handled = true;
     }
 

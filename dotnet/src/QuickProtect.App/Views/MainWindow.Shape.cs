@@ -63,7 +63,7 @@ public partial class MainWindow
     /// </summary>
     private void Shape()
     {
-        if (!IsVisible || WindowState != WindowState.Normal || Grips.IsResizing || Vm is { IsWallMonitor: true }) return;
+        if (!IsVisible || WindowState != WindowState.Normal || Grips.IsResizing || PanelIsMoving || Vm is { IsWallMonitor: true }) return;
         var refused = TakeUserSize();
         _returningToNormal = false;
         if (Vm is not { } vm) return;
@@ -73,8 +73,9 @@ public partial class MainWindow
         if (refused && Same(target, _applied)) return;
         var current = new GridSize(ClientSize.Width, ClientSize.Height);
         if (Same(target, current)) return;
-        SetSize(target);
-        MoveForSize(target);
+        var position = PositionFor(target);
+        MovePanel(new Rect(Position.X, Position.Y, current.Width, current.Height),
+                  new Rect(position.X, position.Y, target.Width, target.Height));
     }
 
     private GridSize ShapedSize() => Vm?.ShapedPanelSize(_requested, _chromeHeight, MinimumPanelSize) ?? _requested;
@@ -105,28 +106,29 @@ public partial class MainWindow
         Height = size.Height;
     }
 
-    /// <summary>A popover stays in its corner; a panel that stays open keeps its own, as long as it fits the screen.</summary>
-    private void MoveForSize(GridSize size)
+    /// <summary>
+    /// Where the panel belongs once it has this size: a popover stays in its
+    /// corner; a panel that stays open keeps its own, as long as it fits the screen.
+    /// </summary>
+    private PixelPoint PositionFor(GridSize size)
     {
-        if (IsOverlay && _centeredAt == Position)
+        // On the way to another shape already: from there on.
+        var now = PanelIsMoving ? new PixelPoint((int)_panelTo.X, (int)_panelTo.Y) : Position;
+        if (IsOverlay && _centeredAt == now)
         {
-            PositionAsOverlay();
-            if (_placedAt != null) _placedAt = Position;
-            return;
+            if (OverlayPosition(size) is not { } overlay) return now;
+            _centeredAt = overlay.Centered ? overlay.Position : null;
+            if (_placedAt != null) _placedAt = overlay.Position;
+            return overlay.Position;
         }
-        if (!KeepsOpen)
-        {
-            PositionNearTray();
-            return;
-        }
-        if (Screens.ScreenFromWindow(this) is not { } screen) return;
+        if (!KeepsOpen) return NearTrayPosition(size) ?? now;
+        if (Screens.ScreenFromWindow(this) is not { } screen) return now;
         var area = IsOverlay ? OverlayArea(screen) : screen.WorkingArea;
         var k = screen.Scaling;
         var frame = PanelShape.ResizedFrame(
-            new GridRect(Position.X, Position.Y, 0, 0), new GridSize(size.Width * k, size.Height * k),
+            new GridRect(now.X, now.Y, 0, 0), new GridSize(size.Width * k, size.Height * k),
             new GridRect(area.X, area.Y, area.Width, area.Height));
-        var position = new PixelPoint((int)Math.Round(frame.X), (int)Math.Round(frame.Y));
-        if (position != Position) Position = position;
+        return new PixelPoint((int)Math.Round(frame.X), (int)Math.Round(frame.Y));
     }
 
     /// <summary>The panel is about to appear: in shape from the start.</summary>
@@ -138,8 +140,9 @@ public partial class MainWindow
 
     private void SaveGeometry()
     {
-        // Between displays the wall monitor has sizes and positions nobody chose.
-        var normal = WindowState == WindowState.Normal && !_returningToNormal && Vm is not { IsWallMonitor: true };
+        // Between displays the wall monitor has sizes and positions nobody chose;
+        // so does a panel on its way to another shape.
+        var normal = WindowState == WindowState.Normal && !PanelIsMoving && !_returningToNormal && Vm is not { IsWallMonitor: true };
         if (normal) TakeUserSize();
         AppSettings.Shared.SetPanelSize(_requested.Width, _requested.Height);
         if (KeepsOpen && normal) AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);

@@ -16,7 +16,7 @@
   <Grid>
 
     <!-- ============ GRID MODE ============ -->
-    <Grid Name="GridRoot" RowDefinitions="Auto,Auto,*" IsVisible="{Binding IsGridMode}" Focusable="True"
+    <Grid Name="GridRoot" RowDefinitions="Auto,Auto,*" IsVisible="{Binding GridOnScreen}" Focusable="True"
           Background="{DynamicResource QpGridBg}">
 
       <!-- Header (Aurora chrome: translucent bar with a hairline bottom border).
@@ -24,7 +24,7 @@
            fullscreen grid it lies over the cameras and hides with the pointer
            (see MainWindow.Fullscreen.cs). -->
       <Border Name="HeaderBar" Grid.Row="0" ZIndex="1" VerticalAlignment="Top"
-              Background="{DynamicResource QpPopoverBg}" IsVisible="{Binding HeaderVisible}">
+              Background="{DynamicResource QpPopoverBg}" views:Fade.Shown="{Binding HeaderVisible}" views:Fade.In="0.15" views:Fade.Out="0.3">
       <Border Background="{DynamicResource QpChrome}"
               BorderBrush="{DynamicResource QpChromeBorder}" BorderThickness="0,0,0,1"
               PointerPressed="Header_PointerPressed">
@@ -145,21 +145,15 @@
                       VerticalScrollBarVisibility="{Binding GridScrollBar}">
           <!-- Every tile sits at an absolute place (see GridLayout) and is moved
                and resized in place, so its video surface is never rebuilt. -->
-          <ItemsControl ItemsSource="{Binding Tiles}" Height="{Binding GridContentHeight}">
+          <ItemsControl ItemsSource="{Binding TileViews}" Height="{Binding GridContentHeight}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <Canvas />
+                <views:CameraCanvas />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
-            <ItemsControl.Styles>
-              <Style Selector="ItemsControl > ContentPresenter" x:DataType="vm:CameraTileViewModel">
-                <Setter Property="Canvas.Left" Value="{Binding TileX}" />
-                <Setter Property="Canvas.Top" Value="{Binding TileY}" />
-              </Style>
-            </ItemsControl.Styles>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:CameraTileViewModel">
-                <Border Width="{Binding TileWidth}" Height="{Binding TileHeight}" CornerRadius="4"
+                <Border CornerRadius="4"
                         Background="{DynamicResource QpVideoBg}" ClipToBounds="True" IsVisible="{Binding MatchesSearch}"
                         ContextRequested="Tile_ContextRequested">
                   <Grid>
@@ -171,9 +165,12 @@
                       <ProgressBar IsIndeterminate="True" Width="28" Height="3" Margin="10"
                                    HorizontalAlignment="Right" VerticalAlignment="Top" />
                     </Panel>
-                    <ProgressBar IsIndeterminate="True" Width="60" Height="4"
-                                 HorizontalAlignment="Center" VerticalAlignment="Center"
-                                 IsVisible="{Binding ShowsCenterSpinner}" />
+                    <!-- Fades away over the first picture. -->
+                    <Border Background="{DynamicResource QpVideoBg}" IsHitTestVisible="False"
+                            views:Fade.Shown="{Binding ShowsCenterSpinner}" views:Fade.In="0">
+                      <ProgressBar IsIndeterminate="True" Width="60" Height="4"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
                     <TextBlock Text="{loc:Loc 'Offline'}" Foreground="{DynamicResource QpTextTertiary}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                IsVisible="{Binding !IsOnline}" />
@@ -238,12 +235,25 @@
       </ThemeVariantScope>
     </Grid>
 
+    <!-- A camera on its way between its tile and the focus view, and one being
+         dragged to another place (see MainWindow.Motion.cs). -->
+    <Canvas Name="TravelLayer" IsHitTestVisible="False" ClipToBounds="True">
+      <Border Name="Traveller" IsVisible="False" Background="{DynamicResource QpVideoBg}" ClipToBounds="True">
+        <video:VideoSurface Name="TravellerSurface" />
+      </Border>
+      <Border Name="DragPreview" IsVisible="False" Opacity="0.8" CornerRadius="4" ClipToBounds="True"
+              Background="{DynamicResource QpVideoBg}">
+        <video:VideoSurface Name="DragSurface" Fill="True" />
+      </Border>
+    </Canvas>
+
     <!-- ============ FOCUS MODE ============ -->
     <!-- Composited video with true overlays (macOS AuroraFocusOverlay parity):
          chrome on top, PTZ pad + hints + PiP floating over the frame. -->
     <ThemeVariantScope RequestedThemeVariant="Dark" IsVisible="{Binding IsFocusMode}">
-      <Grid Name="FocusRoot" Background="{DynamicResource QpVideoBg}" SizeChanged="FocusRoot_SizeChanged"
+      <Grid Name="FocusRoot" Background="Transparent" SizeChanged="FocusRoot_SizeChanged"
             Focusable="True">
+        <Border Name="FocusBackdrop" Background="{DynamicResource QpVideoBg}" />
 
         <video:VideoSurface Name="FocusSurface" Source="{Binding FocusTile.Client}"
                             Fill="{Binding FocusTile.FillMode}"
@@ -255,9 +265,10 @@
                             PointerReleased="FocusSurface_PointerReleased"
                             PointerWheelChanged="FocusSurface_PointerWheelChanged" />
 
+        <Panel Name="FocusChrome">
         <!-- Top chrome bar (auto-hides in fullscreen) -->
         <Border VerticalAlignment="Top" Background="{DynamicResource QpChrome}" Padding="10,7"
-                IsVisible="{Binding ChromeVisible}">
+                views:Fade.Shown="{Binding ChromeVisible}">
           <!-- Back / title / actions. Too narrow for the labels (long translations,
                small panel): the labels drop to icons with tooltips, then the
                camera name trims. See FocusHeaderPanel. -->
@@ -329,7 +340,7 @@
         <!-- PTZ controls overlaid bottom-right (macOS AuroraPtzDpad/ZoomControl) -->
         <StackPanel Orientation="Horizontal" Spacing="10"
                     HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,28,16"
-                    IsVisible="{Binding ControlsVisible}">
+                    views:Fade.Shown="{Binding ControlsVisible}">
           <StackPanel Orientation="Horizontal" Spacing="10"
                       DataContext="{Binding FocusTile}" x:DataType="vm:CameraTileViewModel">
             <Grid IsVisible="{Binding IsPtz}" Width="96" Height="96"
@@ -370,7 +381,7 @@
         <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="16"
                 Background="#D9141416" CornerRadius="8" Padding="12,7"
                 BorderBrush="#1AFFFFFF" BorderThickness="1"
-                IsVisible="{Binding ControlsVisible}">
+                views:Fade.Shown="{Binding ControlsVisible}">
           <StackPanel Orientation="Horizontal" Spacing="14"
                       DataContext="{Binding FocusTile}" x:DataType="vm:CameraTileViewModel">
             <StackPanel Classes="hint">
@@ -436,6 +447,7 @@
                 IsVisible="{Binding StatusToast, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
           <TextBlock Text="{Binding StatusToast}" Foreground="{DynamicResource QpTextPrimary}" FontSize="12" />
         </Border>
+        </Panel>
       </Grid>
     </ThemeVariantScope>
 

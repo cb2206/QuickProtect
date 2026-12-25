@@ -331,6 +331,59 @@ public class CameraGridTests(ITestOutputHelper output)
         Assert.Equal(new[] { "cam1 low" }, allocator.Of("cam1"));
     });
 
+    // MARK: - Motion
+
+    /// <summary>Tiles glide to another arrangement, but follow the panel's edge without delay.</summary>
+    [Fact]
+    public void Only_another_arrangement_glides() => UiThread.Run(() =>
+    {
+        using var h = new ViewModelHarness(Cameras(4));
+        using var vm = new MainViewModel(h.Hub, h.Settings);
+        PumpFor(TimeSpan.FromMilliseconds(50));
+        var placed = new List<bool>();
+        vm.TilesPlaced += placed.Add;
+
+        vm.SetGridViewport(900, 600, 1);
+        Assert.Equal([false], placed);
+
+        placed.Clear();
+        vm.SetGridMode(GridMode.Featured);
+        PumpUntil(() => placed.Contains(true));
+
+        placed.Clear();
+        vm.ShowAsLargeCamera(Tile(vm, "cam3"));
+        PumpUntil(() => placed.Contains(true));
+
+        placed.Clear();
+        vm.SearchQuery = Tile(vm, "cam2").Name;
+        Assert.Equal([true], placed);
+
+        placed.Clear();
+        vm.SetGridViewport(700, 600, 1);
+        Assert.Equal([false], placed);
+    });
+
+    /// <summary>Moving an entry of the list the view shows would rebuild its video surface, in the middle of a drag.</summary>
+    [Fact]
+    public void Reordering_keeps_the_views() => UiThread.Run(() =>
+    {
+        using var h = new ViewModelHarness(Cameras(4));
+        using var vm = new MainViewModel(h.Hub, h.Settings);
+        var changes = 0;
+        vm.TileViews.CollectionChanged += (_, _) => changes++;
+        vm.MoveTile(Tile(vm, "cam1"), Tile(vm, "cam3"));
+        PumpFor(TimeSpan.FromMilliseconds(100));
+        Assert.Equal(["cam2", "cam3", "cam1", "cam4"], vm.Tiles.Select(t => t.Camera.Id));
+        Assert.Equal(0, changes);
+
+        h.Settings.SetHidden(true, "cam2");
+        PumpUntil(() => vm.Tiles.Count == 3);
+        Assert.Equal(vm.Tiles.Select(t => t.Camera.Id).Order(), vm.TileViews.Select(t => t.Camera.Id).Order());
+        h.Settings.SetHidden(false, "cam2");
+        PumpUntil(() => vm.Tiles.Count == 4);
+        Assert.Equal(vm.Tiles.Select(t => t.Camera.Id).Order(), vm.TileViews.Select(t => t.Camera.Id).Order());
+    });
+
     // MARK: - Activity
 
     [Theory]

@@ -20,6 +20,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<CameraTileViewModel> Tiles { get; } = new();
 
+    /// <summary>
+    /// The same tiles in no particular order: the view places them by their
+    /// frames, and moving an entry would rebuild its video surface.
+    /// </summary>
+    public ObservableCollection<CameraTileViewModel> TileViews { get; } = new();
+
     [ObservableProperty] private bool _isLoading;
 
     /// <summary>The service's error, translated (the service reports catalog keys or raw exception text).</summary>
@@ -109,10 +115,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsFocusMode))]
     [NotifyPropertyChangedFor(nameof(IsGridMode))]
+    [NotifyPropertyChangedFor(nameof(GridOnScreen))]
     private CameraTileViewModel? _focusTile;
 
     public bool IsFocusMode => FocusTile != null;
     public bool IsGridMode => FocusTile == null;
+
+    /// <summary>The grid stays on screen behind a camera that is still growing out of it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GridOnScreen))]
+    private bool _gridLingers;
+    public bool GridOnScreen => IsGridMode || GridLingers;
 
     /// <summary>Whether the focus view shows the on-screen PTZ pad and shortcut hints.</summary>
     public bool ShowFocusControls => _settings.ShowFocusOverlayControls;
@@ -277,6 +290,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             tile.Place(tile.MatchesSearch ? layout.Frames.GetValueOrDefault(tile.Camera.Id) : default);
         GridContentHeight = layout.ContentSize.Height;
         GridScrolls = layout.Scrolls;
+        // Resizing the panel isn't another arrangement: nothing glides then.
+        var arrangement = (GridMode, _settings.FeaturedCameraId(), string.Join("|", shown.Select(t => t.Camera.Id)));
+        var rearranged = _arrangement.Cameras.Length > 0 && arrangement != _arrangement;
+        _arrangement = arrangement;
+        TilesPlaced?.Invoke(rearranged);
 
         // Frozen while a camera is focused: nobody sees the others, and they
         // return to the size they had.
@@ -285,6 +303,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         for (var i = 0; i < shown.Count; i++)
             shown[i].SetGridQuality(_qualityBoard.QualityFor(shown[i].Camera.Id), i);
     }
+
+    private (GridMode Mode, string? Featured, string Cameras) _arrangement = (GridMode.Fit, null, "");
+
+    /// <summary>The tiles have (new) places; true when they are arranged differently and should glide there.</summary>
+    public event Action<bool>? TilesPlaced;
 
     private void OnGridChanged()
     {
@@ -500,6 +523,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (!visible.Any(c => c.Id == tile.Camera.Id))
             {
                 Tiles.Remove(tile);
+                TileViews.Remove(tile);
                 tile.Dispose();
             }
 
@@ -519,6 +543,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 var tile = new CameraTileViewModel(cam, _service, _settings) { GridHidden = IsFocusMode };
                 tile.Activity = ActivityOf(tile);
                 Tiles.Insert(Math.Min(i, Tiles.Count), tile);
+                TileViews.Add(tile);
                 added.Add(tile);
             }
         }
@@ -757,6 +782,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SecondaryTile = null;
         FocusTile = null;
         Tiles.Clear();
+        TileViews.Clear();
         pip?.Dispose();
         ft?.Dispose();
         foreach (var tile in tiles) tile.Dispose();

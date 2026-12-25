@@ -122,6 +122,9 @@ public sealed class VideoSurface : Control
 
     private void OnPlaceholderChanged() => Dispatcher.UIThread.Post(InvalidateVisual);
 
+    /// <summary>Has the client's current picture for the very next render, not one frame later.</summary>
+    public void ShowLatestFrame() => UpdateBitmap();
+
     // Decode thread → coalesced UI update (at most one queued at a time).
     private void OnFrameReady()
     {

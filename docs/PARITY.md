@@ -223,6 +223,12 @@ port (`dotnet/`).
     `VideoStreamCoordinator` does the work: a quality the camera lacks is asked
     for once, a superseded request releases the allocation it got, and a failed
     switch is retried.
+  - *Motion* — the macOS curves and durations (`Motion`). Tiles glide to another
+    arrangement but follow a resize at once (`CameraCanvas`); a camera grows out
+    of its tile and shrinks back into it (`MainWindow.Motion.cs`, a third video
+    surface between the grid and the focus view, which are one view on macOS);
+    the panel eases into the grid's shape; header, HUD and the first picture
+    fade (`Fade`). Dragging a camera rearranges the grid live.
   - *Wall monitor* — `WallMonitorController` and `MainWindow.WallMonitor.cs`.
   - *Activity highlights* — `CameraActivity`/`ActivityFeed` (Core), one
     `subscribe/events` socket per site through the same HTTP client, and with it
