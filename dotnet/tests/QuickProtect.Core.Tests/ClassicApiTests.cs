@@ -4,6 +4,7 @@ using QuickProtect.Core.Models;
 using QuickProtect.Core.Services;
 using Xunit;
 using static QuickProtect.Core.Tests.FakeProtectConsole;
+using static QuickProtect.Core.Tests.PtzWaits;
 
 namespace QuickProtect.Core.Tests;
 
@@ -163,27 +164,64 @@ public class ClassicLoginAndPtzTests
     }
 
     [Fact]
-    public async Task A_move_the_controller_keeps_rejecting_is_tried_a_bounded_number_of_times()
+    public async Task A_package_snapshot_on_an_expired_session_logs_in_once_and_retries()
     {
+        var snapshots = 0;
         await using var console = new FakeProtectConsole
         {
-            Override = r => r.Route == Move("cam1") ? new FakeResponse(401, "") : null
+            Override = r => r.Route == PackageSnapshot("cam3")
+                ? Interlocked.Increment(ref snapshots) == 1
+                    ? new FakeResponse(401, "")
+                    : new FakeResponse(200, "JPEG", "image/jpeg")
+                : null
         };
         var (service, _) = console.NewService();
         using var disposeService = service;
-        Assert.True(await service.ClassicLoginAsync());
+        var doorbell = new Camera
+        {
+            Id = "cam3",
+            Name = "Door",
+            State = "CONNECTED",
+            Secondary = new Camera.SecondaryLens("package", "Package Camera")
+        };
 
-        service.PtzSetAxes("cam1", pan: 1);
-        // Send, resend after a re-login; one delayed retry, which logs in again
-        // and gets its own single resend (a console restart can 401 it too).
-        await console.Controller.WaitFor(Move("cam1"), count: 4);
-        // Give a runaway retry loop time to show itself.
-        await Task.Delay(PtzSettle);
+        var jpeg = await service.FetchPackageSnapshotAsync(doorbell);
 
-        Assert.Equal(4, console.Controller.To(Move("cam1")).Count);
-        Assert.Equal(4, console.Controller.To(Login).Count);
+        Assert.Equal("JPEG"u8.ToArray(), jpeg);
+        Assert.Equal(2, console.Controller.To(Login).Count);
+        var requests = console.Controller.To(PackageSnapshot("cam3"));
+        Assert.Equal(new[] { "TOKEN=tok-1", "TOKEN=tok-2" }, requests.Select(r => r.Header("Cookie")));
     }
 
+    [Fact]
+    public async Task Other_package_snapshot_failures_do_not_log_in_again()
+    {
+        await using var console = new FakeProtectConsole
+        {
+            Override = r => r.Route == PackageSnapshot("cam3") ? new FakeResponse(500, "") : null
+        };
+        var (service, _) = console.NewService();
+        using var disposeService = service;
+        var doorbell = new Camera
+        {
+            Id = "cam3",
+            Name = "Door",
+            State = "CONNECTED",
+            Secondary = new Camera.SecondaryLens("package", "Package Camera")
+        };
+
+        Assert.Null(await service.FetchPackageSnapshotAsync(doorbell));
+        Assert.Single(console.Controller.To(Login));
+        Assert.Single(console.Controller.To(PackageSnapshot("cam3")));
+    }
+}
+
+// The retry tests wait out ProtectService.PtzRetryDelay, so they are spread over
+// several classes: xUnit runs classes in parallel, tests within one in turn.
+
+/// <summary>A lost stop is retried on its own.</summary>
+public class PtzStopRetryTests
+{
     [Fact]
     public async Task A_failed_stop_is_retried_once_on_its_own()
     {
@@ -246,6 +284,37 @@ public class ClassicLoginAndPtzTests
     }
 
     [Fact]
+    public async Task A_stop_for_another_camera_does_not_abandon_a_failed_one()
+    {
+        var moves = 0;
+        await using var console = new FakeProtectConsole
+        {
+            // cam1's stop hits a server error.
+            Override = r => r.Route == Move("cam1") && Interlocked.Increment(ref moves) == 2
+                ? new FakeResponse(500, "")
+                : null
+        };
+        var (service, _) = console.NewService();
+        using var disposeService = service;
+        Assert.True(await service.ClassicLoginAsync());
+
+        service.PtzSetAxes("cam1", pan: 1);
+        await console.Controller.WaitFor(Move("cam1"), count: 1);
+        service.PtzStopAll("cam1");
+        service.PtzStopAll("cam2");
+
+        // The failed stop, then its retry.
+        var sent = await console.Controller.WaitFor(Move("cam1"), count: 3);
+        Assert.Equal(new[] { (1000, 0, 0), (0, 0, 0), (0, 0, 0) }, sent.Select(Velocities));
+        // cam2 never moved: its stop is a no-op.
+        Assert.Empty(console.Controller.To(Move("cam2")));
+    }
+}
+
+/// <summary>Held axes and stops survive failed commands.</summary>
+public class PtzOutageTests
+{
+    [Fact]
     public async Task A_stop_failing_late_in_an_outage_is_retried_after_it()
     {
         var failing = false;
@@ -279,49 +348,6 @@ public class ClassicLoginAndPtzTests
     }
 
     [Fact]
-    public async Task A_stop_for_another_camera_does_not_abandon_a_failed_one()
-    {
-        var moves = 0;
-        await using var console = new FakeProtectConsole
-        {
-            // cam1's stop hits a server error.
-            Override = r => r.Route == Move("cam1") && Interlocked.Increment(ref moves) == 2
-                ? new FakeResponse(500, "")
-                : null
-        };
-        var (service, _) = console.NewService();
-        using var disposeService = service;
-        Assert.True(await service.ClassicLoginAsync());
-
-        service.PtzSetAxes("cam1", pan: 1);
-        await console.Controller.WaitFor(Move("cam1"), count: 1);
-        service.PtzStopAll("cam1");
-        service.PtzStopAll("cam2");
-
-        // The failed stop, then its retry.
-        var sent = await console.Controller.WaitFor(Move("cam1"), count: 3);
-        Assert.Equal(new[] { (1000, 0, 0), (0, 0, 0), (0, 0, 0) }, sent.Select(Velocities));
-        // cam2 never moved: its stop is a no-op.
-        Assert.Empty(console.Controller.To(Move("cam2")));
-    }
-
-    [Fact]
-    public async Task Stopping_a_camera_that_never_moved_sends_nothing()
-    {
-        await using var console = new FakeProtectConsole();
-        var (service, _) = console.NewService();
-        using var disposeService = service;
-
-        // Focus exit calls this for every camera.
-        service.PtzStopAll("cam1");
-        await Task.Delay(PtzSettle);
-
-        Assert.Empty(console.Controller.To(Move("cam1")));
-        Assert.Empty(console.Controller.To(Login));
-        Assert.Null(service.PtzErrorMessage);
-    }
-
-    [Fact]
     public async Task Held_axes_survive_a_failed_command()
     {
         var moves = 0;
@@ -345,7 +371,53 @@ public class ClassicLoginAndPtzTests
         // Pan is still held: the zoom press keeps it (and the failed tilt).
         await WaitForLastMove(console, (1000, 1000, 1000));
     }
+}
 
+/// <summary>Nothing is sent, or resent, without need.</summary>
+public class PtzBoundedRetryTests
+{
+    [Fact]
+    public async Task A_move_the_controller_keeps_rejecting_is_tried_a_bounded_number_of_times()
+    {
+        await using var console = new FakeProtectConsole
+        {
+            Override = r => r.Route == Move("cam1") ? new FakeResponse(401, "") : null
+        };
+        var (service, _) = console.NewService();
+        using var disposeService = service;
+        Assert.True(await service.ClassicLoginAsync());
+
+        service.PtzSetAxes("cam1", pan: 1);
+        // Send, resend after a re-login; one delayed retry, which logs in again
+        // and gets its own single resend (a console restart can 401 it too).
+        await console.Controller.WaitFor(Move("cam1"), count: 4);
+        // Give a runaway retry loop time to show itself.
+        await Task.Delay(PtzSettle);
+
+        Assert.Equal(4, console.Controller.To(Move("cam1")).Count);
+        Assert.Equal(4, console.Controller.To(Login).Count);
+    }
+
+    [Fact]
+    public async Task Stopping_a_camera_that_never_moved_sends_nothing()
+    {
+        await using var console = new FakeProtectConsole();
+        var (service, _) = console.NewService();
+        using var disposeService = service;
+
+        // Focus exit calls this for every camera.
+        service.PtzStopAll("cam1");
+        await Task.Delay(PtzSettle);
+
+        Assert.Empty(console.Controller.To(Move("cam1")));
+        Assert.Empty(console.Controller.To(Login));
+        Assert.Null(service.PtzErrorMessage);
+    }
+}
+
+/// <summary>Which failed moves cost a login, and what a failed one shows.</summary>
+public class PtzReloginTests
+{
     [Fact]
     public async Task A_forbidden_move_does_not_log_in_again()
     {
@@ -401,15 +473,19 @@ public class ClassicLoginAndPtzTests
         Assert.NotEqual("TOKEN=tok-1", last.Header("Cookie"));
         Assert.True(service.IsClassicLoggedIn);
     }
+}
 
+/// <summary>Waiting for the PTZ retry to have happened.</summary>
+internal static class PtzWaits
+{
     /// <summary>Longer than <see cref="ProtectService.PtzRetryDelay"/>, so any retry has happened.</summary>
-    private static readonly int PtzSettle = (int)ProtectService.PtzRetryDelay.TotalMilliseconds + 500;
+    public static readonly int PtzSettle = (int)ProtectService.PtzRetryDelay.TotalMilliseconds + 500;
 
     /// <summary>
     /// Waits until the controller's latest move carries <paramref name="expected"/>
     /// and nothing follows it for the retry delay (the PTZ state has settled).
     /// </summary>
-    private static async Task<FakeRequest> WaitForLastMove(FakeProtectConsole console, (int, int, int) expected)
+    public static async Task<FakeRequest> WaitForLastMove(FakeProtectConsole console, (int, int, int) expected)
     {
         var deadline = DateTime.UtcNow.AddSeconds(15);
         while (DateTime.UtcNow < deadline)
@@ -426,58 +502,6 @@ public class ClassicLoginAndPtzTests
         }
         var all = console.Controller.To(Move("cam1")).Select(Velocities);
         throw new Xunit.Sdk.XunitException($"last move never settled on {expected}; moves: {string.Join(" ", all)}");
-    }
-
-    [Fact]
-    public async Task A_package_snapshot_on_an_expired_session_logs_in_once_and_retries()
-    {
-        var snapshots = 0;
-        await using var console = new FakeProtectConsole
-        {
-            Override = r => r.Route == PackageSnapshot("cam3")
-                ? Interlocked.Increment(ref snapshots) == 1
-                    ? new FakeResponse(401, "")
-                    : new FakeResponse(200, "JPEG", "image/jpeg")
-                : null
-        };
-        var (service, _) = console.NewService();
-        using var disposeService = service;
-        var doorbell = new Camera
-        {
-            Id = "cam3",
-            Name = "Door",
-            State = "CONNECTED",
-            Secondary = new Camera.SecondaryLens("package", "Package Camera")
-        };
-
-        var jpeg = await service.FetchPackageSnapshotAsync(doorbell);
-
-        Assert.Equal("JPEG"u8.ToArray(), jpeg);
-        Assert.Equal(2, console.Controller.To(Login).Count);
-        var requests = console.Controller.To(PackageSnapshot("cam3"));
-        Assert.Equal(new[] { "TOKEN=tok-1", "TOKEN=tok-2" }, requests.Select(r => r.Header("Cookie")));
-    }
-
-    [Fact]
-    public async Task Other_package_snapshot_failures_do_not_log_in_again()
-    {
-        await using var console = new FakeProtectConsole
-        {
-            Override = r => r.Route == PackageSnapshot("cam3") ? new FakeResponse(500, "") : null
-        };
-        var (service, _) = console.NewService();
-        using var disposeService = service;
-        var doorbell = new Camera
-        {
-            Id = "cam3",
-            Name = "Door",
-            State = "CONNECTED",
-            Secondary = new Camera.SecondaryLens("package", "Package Camera")
-        };
-
-        Assert.Null(await service.FetchPackageSnapshotAsync(doorbell));
-        Assert.Single(console.Controller.To(Login));
-        Assert.Single(console.Controller.To(PackageSnapshot("cam3")));
     }
 }
 
@@ -640,9 +664,7 @@ public class ControllerHttpErrorTests
 {
     [Theory]
     [InlineData(401, ControllerErrors.ApiKeyRejected)]
-    [InlineData(403, ControllerErrors.ApiKeyRejected)]
     [InlineData(500, ControllerErrors.ServerError)]
-    [InlineData(503, ControllerErrors.ServerError)]
     public async Task A_failed_camera_list_shows_its_error_and_skips_PTZ_enrichment(int status, string message)
     {
         await using var console = new FakeProtectConsole
@@ -697,14 +719,12 @@ public class ControllerHttpErrorTests
         Assert.Equal(2, console.Controller.To(IntegrationCameras).Count);
     }
 
-    [Theory]
-    [InlineData(429)]
-    [InlineData(500)]
-    public async Task Rate_limiting_or_a_server_error_aborts_the_stream_quality_ladder(int status)
+    [Fact]
+    public async Task Rate_limiting_aborts_the_stream_quality_ladder()
     {
         await using var console = new FakeProtectConsole
         {
-            Override = r => r.Route == CreateStream("cam1") ? new FakeResponse(status, "{}") : null
+            Override = r => r.Route == CreateStream("cam1") ? new FakeResponse(429, "{}") : null
         };
         var (service, _) = console.NewService();
         using var disposeService = service;

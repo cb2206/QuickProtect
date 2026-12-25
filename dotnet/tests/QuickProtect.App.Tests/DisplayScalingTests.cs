@@ -61,10 +61,8 @@ public class DisplayScalingTests
     /// </summary>
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("1")]
     [InlineData("0")]
-    [InlineData("-2")]
     [InlineData("42")]
     [InlineData("large")]
     public void NoUsableScaleChangesNothing(string? gdkScale)

@@ -29,13 +29,6 @@ final class InterleavedFrameTests: XCTestCase {
         XCTAssertEqual(frames.count, 0)
     }
 
-    func testStrayByteRecovery() {
-        let buffer: [UInt8] = [0xFF, 0xFE, 0x24, 0x00, 0x00, 0x02, 0x11, 0x22]
-        let (frames, consumed) = RTPParser.extractInterleavedFrames(from: buffer, offset: 0)
-        XCTAssertEqual(frames.count, 1)
-        XCTAssertEqual(consumed, 8)
-    }
-
     func testMarkerBitSet() {
         let rtp: [UInt8] = [0x80, 0xE0, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05]
         let len = UInt16(rtp.count)

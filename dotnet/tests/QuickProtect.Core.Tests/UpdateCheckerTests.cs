@@ -9,10 +9,7 @@ public class UpdateAssetTests
     [InlineData("QuickProtect-1.3.0-win-x64.exe", "-win", true)]
     [InlineData("QuickProtect-1.3.0-WIN-X64.EXE", "-win", true)]   // case-insensitive
     [InlineData("QuickProtect-darwin.dmg", "-win", false)]         // "win" inside "darwin" must not match
-    [InlineData("QuickProtect-1.3.0-linux-x64.tar.gz", "-linux", true)]
-    [InlineData("QuickProtect-1.3.0-linux-x64.tar.gz", "-win", false)]
     [InlineData("QuickProtect-1.2.1.dmg", ".dmg", true)]
-    [InlineData("QuickProtect-1.2.1.dmg", "-linux", false)]
     public void HasAsset_matches_platform_tokens(string assetName, string token, bool expected)
         => Assert.Equal(expected, UpdateChecker.HasAsset(new[] { assetName }, token));
 

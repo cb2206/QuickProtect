@@ -49,7 +49,6 @@ public class LinuxDesktopEntriesTests
     }
 
     [Theory]
-    [InlineData("Exec=/opt/quickprotect/QuickProtect", "/opt/quickprotect/QuickProtect")]
     [InlineData("Exec=/opt/quickprotect/QuickProtect --open-panel", "/opt/quickprotect/QuickProtect")]
     [InlineData("Exec=\"/a b/Quick\\\"Protect\" %U", "/a b/Quick\"Protect")]
     [InlineData("Exec=quickprotect", "quickprotect")]

@@ -11,6 +11,12 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" />
   </ItemGroup>
 
+  <!-- Most of this suite's time is spent waiting (retry delays, throttle windows),
+       so more test classes than cores can run at once. -->
+  <ItemGroup>
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\QuickProtect.Core\QuickProtect.Core.csproj" />
   </ItemGroup>

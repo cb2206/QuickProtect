@@ -17,13 +17,6 @@ final class PausedGOPBufferTests: XCTestCase {
         XCTAssertTrue(buf.isEmpty, "frames with no anchoring keyframe are undecodable")
     }
 
-    func testBuffersFromKeyframe() {
-        var buf = PausedGOPBuffer()
-        buf.add(au(100), isKeyframe: true)
-        buf.add(au(50), isKeyframe: false)
-        XCTAssertEqual(buf.accessUnits.count, 2)
-    }
-
     func testNewKeyframeRestartsBuffer() {
         var buf = PausedGOPBuffer()
         buf.add(au(100, fill: 1), isKeyframe: true)

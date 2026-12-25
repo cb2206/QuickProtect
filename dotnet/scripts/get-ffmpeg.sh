@@ -86,7 +86,8 @@ for rid in "${rids[@]}"; do
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' EXIT
     echo "Downloading $url"
-    curl -fsSL -o "$tmp/$asset" "$url"
+    # GitHub's release CDN now and then answers 403 or 5xx for a moment.
+    curl -fsSL --retry 5 --retry-all-errors -o "$tmp/$asset" "$url"
     actual="$(sha256_file "$tmp/$asset")"
     if [ "$actual" != "$expected" ]; then
         echo "Checksum mismatch for $asset" >&2

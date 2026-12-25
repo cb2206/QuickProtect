@@ -333,8 +333,9 @@ final class ProtectServiceTests: XCTestCase {
         let gate = DispatchSemaphore(value: 0)
         StubController.respond { _ in (200, Data(#"{"high":"rtsps://192.168.1.10:7441/h"}"#.utf8)) }
         _ = await service.createRtspStreamURL(for: Self.camera("cam1"), quality: "high")
-        StubController.respond { _ in
-            _ = gate.wait(timeout: .now() + 5)
+        StubController.respond { request in
+            // Only the creation is held; the release at the end answers at once.
+            if request.httpMethod == "POST" { _ = gate.wait(timeout: .now() + 5) }
             return (200, Data(#"{"high":"rtsps://192.168.1.10:7441/h"}"#.utf8))
         }
 
@@ -376,6 +377,7 @@ final class ProtectServiceTests: XCTestCase {
         XCTAssertTrue(Self.deletes.isEmpty)
 
         gate.signal()
+        gate.signal() // for the retry after the 429
         let pinned = await pin.value
         service.waitForStreamReleases(timeout: 5)
         XCTAssertNil(pinned)

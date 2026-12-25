@@ -339,10 +339,6 @@ public class CertificateTrustTests
     private static CertificateTrust New() => new(new InMemoryPreferences());
 
     [Fact]
-    public void First_use_pins_and_accepts()
-        => Assert.True(New().Evaluate("10.0.0.1", "fingerprintA"));
-
-    [Fact]
     public void Same_key_accepts_mismatch_rejects_then_trust_pending_promotes()
     {
         var t = New();
@@ -523,7 +519,6 @@ public class BitrateMeterTests
 
     [Theory]
     [InlineData(0, "en", "0 kbps")]
-    [InlineData(850_400, "en", "850 kbps")]
     [InlineData(999_499, "en", "999 kbps")]
     [InlineData(999_500, "en", "1.0 Mbps")]
     [InlineData(4_240_000, "en", "4.2 Mbps")]

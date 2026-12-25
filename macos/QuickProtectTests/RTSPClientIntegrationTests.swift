@@ -51,8 +51,10 @@ final class RTSPClientIntegrationTests: XCTestCase {
         CertificateTrust.Store().setPinned(String(repeating: "0", count: 64), host: "127.0.0.1")
         let (client, url) = try launchServerAndClient(encoder: "libx264", extraArgs: [])
         client.connect(to: url)
-        XCTAssertFalse(pump(until: { client.hasFrame }, timeout: 6))
-        XCTAssertNotNil(CertificateTrust.Store().pending(host: "127.0.0.1"))
+        XCTAssertTrue(pump(until: { CertificateTrust.Store().pending(host: "127.0.0.1") != nil }, timeout: 6),
+                      "the server's key was never refused")
+        // Longer than an accepted connection needs to its first frame (1 s GOP).
+        XCTAssertFalse(pump(until: { client.hasFrame }, timeout: 2))
         client.disconnect()
     }
 

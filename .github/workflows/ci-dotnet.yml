@@ -35,6 +35,8 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
 
       # Locked mode: the committed packages.lock.json files are the only
       # versions allowed — a drifted or tampered feed fails here.
@@ -42,21 +44,48 @@ jobs:
         working-directory: dotnet
         run: dotnet restore QuickProtect.sln --locked-mode
 
-      - name: Format check
-        working-directory: dotnet
-        run: dotnet format QuickProtect.sln --no-restore --verify-no-changes
-
-      # PortalGlobalHotkeyTests start a private dbus-daemon and skip without one;
-      # make sure the Linux leg has it, so they run instead of quietly no-oping.
-      - name: Ensure dbus-daemon
+      # PortalGlobalHotkeyTests start a private dbus-daemon and skip without one.
+      # The engine tests need an ffmpeg *binary* to serve a test stream, and
+      # decode it with the pinned natives the app ships (copied into the test
+      # output); REQUIRE_ENGINE fails them if either is missing. Linux only.
+      - name: Test tools and FFmpeg natives
         if: runner.os == 'Linux'
-        run: command -v dbus-daemon || { sudo apt-get update -qq && sudo apt-get install -y -qq dbus-daemon; }
+        run: |
+          dotnet/scripts/get-ffmpeg.sh linux-x64 &
+          natives=$!
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg dbus-daemon >/dev/null
+          wait "$natives"
+          command -v ffmpeg dbus-daemon
+          echo "QUICKPROTECT_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
 
       # Builds the whole solution (warnings are errors, analyzers on) and
-      # runs the Core tests. The FFmpeg natives are only needed at runtime.
+      # runs both test projects.
       - name: Build and test
         working-directory: dotnet
         run: dotnet test QuickProtect.sln --no-restore
+
+  # One platform is enough: the result does not depend on the OS, and on its own
+  # it does not hold up the tests.
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+
+      - name: Restore (locked)
+        working-directory: dotnet
+        run: dotnet restore QuickProtect.sln --locked-mode
+
+      - name: Format check
+        working-directory: dotnet
+        run: dotnet format QuickProtect.sln --no-restore --verify-no-changes
 
   # The release packaging path, exercised on every change instead of only
   # when a tag is pushed: fetches the pinned FFmpeg natives (checksum-verified),
@@ -74,20 +103,11 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
 
       - name: Build tarball
         run: dotnet/scripts/package-linux.sh --rid ${{ matrix.rid }}
-
-      # The engine smoke tests need an ffmpeg *binary* to serve a test stream;
-      # the libraries under test are the pinned natives get-ffmpeg.sh just
-      # fetched (copied into the test output next to the app). Decodes H.264
-      # and H.265 and checks the audio-only failure path. x64 only: the runner
-      # cannot execute the arm64 natives the arm64 leg just downloaded.
-      - name: Engine smoke tests against the bundled natives
-        if: matrix.rid == 'linux-x64'
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-          cd dotnet && dotnet test tests/QuickProtect.App.Tests -- RunConfiguration.TestSessionTimeout=300000
 
       - name: Inspect tarball
         run: |

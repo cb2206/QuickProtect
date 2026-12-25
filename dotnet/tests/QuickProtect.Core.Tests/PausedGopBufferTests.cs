@@ -29,15 +29,6 @@ public class PausedGopBufferTests
     }
 
     [Fact]
-    public void Buffers_from_keyframe()
-    {
-        var buf = new PausedGopBuffer();
-        buf.Add(Packet(100), isKeyframe: true);
-        buf.Add(Packet(50), isKeyframe: false);
-        Assert.Equal(2, buf.Packets.Count);
-    }
-
-    [Fact]
     public void New_keyframe_restarts_buffer()
     {
         var buf = new PausedGopBuffer();

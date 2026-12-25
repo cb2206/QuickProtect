@@ -16,7 +16,7 @@ namespace QuickProtect.App.Tests;
 /// the controller's RTSP streams, so demux + decode + colour conversion with
 /// the bundled/loaded FFmpeg libraries are exercised end to end. Skipped when
 /// no ffmpeg binary or no loadable FFmpeg libraries are available, so it runs
-/// where the natives are (developer machines, the packaging job) and stays
+/// where the natives are (developer machines, the Linux CI leg) and stays
 /// silent elsewhere.
 /// </summary>
 public class VideoStreamClientTests
@@ -33,6 +33,21 @@ public class VideoStreamClientTests
         catch { return false; }
     }
 
+    /// <summary>
+    /// Whether the live-decode tests can run here. Where they must run (the
+    /// Linux CI leg sets QUICKPROTECT_REQUIRE_ENGINE), a missing binary or
+    /// library fails them instead of letting them pass without testing anything.
+    /// </summary>
+    private static bool EngineAvailable()
+    {
+        var binary = FfmpegBinaryAvailable();
+        if (binary) FfmpegEngine.Initialize();
+        var available = binary && FfmpegEngine.IsAvailable;
+        if (Environment.GetEnvironmentVariable("QUICKPROTECT_REQUIRE_ENGINE") == "1")
+            Assert.True(available, $"ffmpeg binary: {binary}, engine libraries: {FfmpegEngine.IsAvailable}");
+        return available;
+    }
+
     private static int FreePort()
     {
         var l = new TcpListener(IPAddress.Loopback, 0);
@@ -47,9 +62,7 @@ public class VideoStreamClientTests
     [InlineData("libx265", 320, 240)]
     public async Task Decodes_frames_from_a_live_stream(string encoder, int width, int height)
     {
-        if (!FfmpegBinaryAvailable()) return;
-        FfmpegEngine.Initialize();
-        if (!FfmpegEngine.IsAvailable) return;
+        if (!EngineAvailable()) return;
 
         var port = FreePort();
         var url = $"http://127.0.0.1:{port}/live";
@@ -141,9 +154,7 @@ public class VideoStreamClientTests
     [Fact]
     public async Task Full_range_stream_converts_without_rebuilding_the_scaler_per_frame()
     {
-        if (!FfmpegBinaryAvailable()) return;
-        FfmpegEngine.Initialize();
-        if (!FfmpegEngine.IsAvailable) return;
+        if (!EngineAvailable()) return;
 
         // H.264 flagged full range decodes as the deprecated yuvj420p (what UniFi
         // cameras send). swscale treats that as yuv420p internally, so passing
@@ -204,9 +215,7 @@ public class VideoStreamClientTests
     [Fact]
     public async Task Audio_only_stream_reports_failure_and_keeps_retrying()
     {
-        if (!FfmpegBinaryAvailable()) return;
-        FfmpegEngine.Initialize();
-        if (!FfmpegEngine.IsAvailable) return;
+        if (!EngineAvailable()) return;
 
         var port = FreePort();
         var url = $"http://127.0.0.1:{port}/audio";

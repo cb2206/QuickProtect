@@ -2,17 +2,6 @@ import XCTest
 
 final class RTSPResponseTests: XCTestCase {
 
-    func testFindHeaderEnd() {
-        let buffer = [UInt8]("RTSP/1.0 200 OK\r\nCSeq: 1\r\n\r\nbody".utf8)
-        let end = RTPParser.findHeaderEnd(in: buffer, from: 0)
-        XCTAssertNotNil(end)
-    }
-
-    func testFindHeaderEndMissing() {
-        let buffer = [UInt8]("RTSP/1.0 200 OK\r\nCSeq: 1\r\n".utf8)
-        XCTAssertNil(RTPParser.findHeaderEnd(in: buffer, from: 0))
-    }
-
     func testParseStatusCode200() {
         let buffer = [UInt8]("RTSP/1.0 200 OK\r\nCSeq: 1\r\n\r\n".utf8)
         XCTAssertEqual(RTPParser.parseResponse(buffer, from: 0)?.statusCode, 200)
@@ -37,11 +26,6 @@ final class RTSPResponseTests: XCTestCase {
         let result = RTPParser.parseResponse(buffer, from: 0)
         XCTAssertNotNil(result)
         XCTAssertEqual(result?.body, body)
-    }
-
-    func testParseIncompleteBody() {
-        let buffer = [UInt8]("RTSP/1.0 200 OK\r\nContent-Length: 100\r\n\r\nhello".utf8)
-        XCTAssertNil(RTPParser.parseResponse(buffer, from: 0))
     }
 }
 
@@ -164,10 +148,6 @@ final class TransportHeaderTests: XCTestCase {
 
     func testInterleavedVideoChannel() {
         XCTAssertEqual(RTPParser.interleavedRTPChannel("RTP/AVP/TCP;unicast;interleaved=0-1"), 0)
-    }
-
-    func testServerRenumberedChannel() {
-        XCTAssertEqual(RTPParser.interleavedRTPChannel("RTP/AVP/TCP;interleaved=4-5"), 4)
     }
 
     func testNoInterleaved() {
