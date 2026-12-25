@@ -81,21 +81,24 @@ internal static class Hyprland
 
     /// <summary>A monitor as <c>hyprctl monitors</c> reports it, in its own (physical) pixels.</summary>
     internal sealed record Monitor(string Name, int Width, int Height, double Scale,
-        int ReservedLeft, int ReservedTop, int ReservedRight, int ReservedBottom);
+        int ReservedLeft, int ReservedTop, int ReservedRight, int ReservedBottom, bool Focused = false, int Workspace = 0, int Id = -1);
 
     /// <summary>The monitor with keyboard focus — where the user is looking.</summary>
-    public static Monitor? FocusedMonitor()
+    public static Monitor? FocusedMonitor() => Monitors().FirstOrDefault(m => m.Focused);
+
+    /// <summary>Every connected monitor; empty when Hyprland is unreachable.</summary>
+    public static IReadOnlyList<Monitor> Monitors()
     {
         var json = Request("j/monitors");
-        if (json == null) return null;
+        if (json == null) return [];
         try
         {
-            return ParseFocusedMonitor(json);
+            return ParseMonitors(json);
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
         {
             Log.Line($"[Hyprland] unreadable monitor list: {e.Message}");
-            return null;
+            return [];
         }
     }
 
@@ -134,22 +137,27 @@ internal static class Hyprland
             doc.RootElement.GetProperty("y").GetDouble());
     }
 
-    internal static Monitor? ParseFocusedMonitor(string json)
+    internal static Monitor? ParseFocusedMonitor(string json) => ParseMonitors(json).FirstOrDefault(m => m.Focused);
+
+    internal static IReadOnlyList<Monitor> ParseMonitors(string json)
     {
         using var doc = JsonDocument.Parse(json);
+        var monitors = new List<Monitor>();
         foreach (var m in doc.RootElement.EnumerateArray())
         {
-            if (!m.TryGetProperty("focused", out var focused) || !focused.GetBoolean()) continue;
             // reserved: [left, top, right, bottom] in logical pixels (the bar's strip).
             var reserved = m.TryGetProperty("reserved", out var r)
                 ? r.EnumerateArray().Select(v => v.GetInt32()).ToArray()
                 : [];
             int At(int i) => i < reserved.Length ? reserved[i] : 0;
-            return new Monitor(m.GetProperty("name").GetString() ?? "",
+            monitors.Add(new Monitor(m.GetProperty("name").GetString() ?? "",
                 m.GetProperty("width").GetInt32(), m.GetProperty("height").GetInt32(),
-                m.GetProperty("scale").GetDouble(), At(0), At(1), At(2), At(3));
+                m.GetProperty("scale").GetDouble(), At(0), At(1), At(2), At(3),
+                m.TryGetProperty("focused", out var focused) && focused.GetBoolean(),
+                m.TryGetProperty("activeWorkspace", out var ws) && ws.TryGetProperty("id", out var wsId) ? wsId.GetInt32() : 0,
+                m.TryGetProperty("id", out var id) ? id.GetInt32() : -1));
         }
-        return null;
+        return monitors;
     }
 
     /// <summary>
@@ -180,7 +188,25 @@ internal static class Hyprland
         return true;
     }
 
-    private static Client? OwnWindow(string title)
+    /// <summary>
+    /// Moves this process's window titled <paramref name="title"/> to a monitor,
+    /// without taking the keyboard focus along. An X11 client can't do that
+    /// itself when the monitors' scales differ: Hyprland converts the position
+    /// it asks for with the scale and origin of the monitor it is still on.
+    /// Returns false while the window isn't mapped yet or the monitor is unknown.
+    /// </summary>
+    public static bool MoveToMonitor(string title, string monitorName)
+    {
+        if (OwnWindow(title) is not { } client) return false;
+        if (Monitors().FirstOrDefault(m => m.Name == monitorName) is not { } monitor) return false;
+        // Safe to quote: the name is one Hyprland just gave for a monitor.
+        Dispatch($"hl.dsp.window.move({{ monitor = \"{monitor.Name}\", follow = false, window = \"address:{client.Address}\" }})",
+            $"movetoworkspacesilent {monitor.Workspace},address:{client.Address}");
+        return true;
+    }
+
+    /// <summary>This process's window of that title as Hyprland sees it; null while it isn't mapped.</summary>
+    public static Client? OwnWindow(string title)
     {
         var json = Request("j/clients");
         if (json == null) return null;
@@ -207,7 +233,7 @@ internal static class Hyprland
             Log.Line($"[Hyprland] dispatcher failed: {classic}");
     }
 
-    internal sealed record Client(string Address, bool Pinned);
+    internal sealed record Client(string Address, bool Pinned, bool Fullscreen = false, int MonitorId = -1);
 
     internal static Client? FindClient(string json, int pid, string title)
     {
@@ -216,7 +242,10 @@ internal static class Hyprland
         {
             if (c.GetProperty("pid").GetInt32() != pid || c.GetProperty("title").GetString() != title) continue;
             return new Client(c.GetProperty("address").GetString() ?? "",
-                c.TryGetProperty("pinned", out var p) && p.GetBoolean());
+                c.TryGetProperty("pinned", out var p) && p.GetBoolean(),
+                // 0 none, 1 maximized, 2 fullscreen (3 both).
+                c.TryGetProperty("fullscreen", out var f) && f.ValueKind == JsonValueKind.Number && (f.GetInt32() & 2) != 0,
+                c.TryGetProperty("monitor", out var m) && m.ValueKind == JsonValueKind.Number ? m.GetInt32() : -1);
         }
         return null;
     }

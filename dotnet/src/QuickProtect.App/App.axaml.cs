@@ -34,6 +34,8 @@ public partial class App : Application
     private DispatcherTimer? _streamTeardownTimer;
     private SettingsWindow? _settingsWindow;
     private IGlobalHotkey? _hotkey;
+    /// <summary>The fullscreen grid on a display of its own.</summary>
+    public WallMonitorController WallMonitor { get; private set; } = null!;
     /// <summary>Termination-signal handlers (Linux); see <see cref="LinuxTerminationSignal"/>.</summary>
     private IDisposable? _termination;
 
@@ -81,6 +83,8 @@ public partial class App : Application
             // when all windows close (mirrors LSUIElement on macOS).
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             desktop.Exit += (_, _) => OnExit();
+            // Before the windows close, which would otherwise end the wall monitor.
+            desktop.ShutdownRequested += (_, _) => WallMonitor.Quitting();
             // A termination signal (logout, systemctl --user stop, the dev
             // scripts' pkill) has to leave through that same Exit, not through
             // the runtime's exit() — see LinuxTerminationSignal. Held for the
@@ -89,6 +93,7 @@ public partial class App : Application
                 _termination = LinuxTerminationSignal.Install(() => Dispatcher.UIThread.Post(RequestShutdown));
         }
 
+        WallMonitor = new WallMonitorController(Settings, () => _mainWindow, OpenPanel);
         SetupTray();
 
         // Before the hotkey registers with the portal, which only accepts the
@@ -141,6 +146,12 @@ public partial class App : Application
         menu.Add(settings);
 
         menu.Add(new NativeMenuItemSeparator());
+        var wall = new NativeMenuItem(Localization.Loc.Get("Wall Monitor")) { Menu = new NativeMenu() };
+        FillWallMonitorMenu(wall.Menu);
+        WallMonitor.Changed += (_, _) => FillWallMonitorMenu(wall.Menu);
+        menu.Add(wall);
+
+        menu.Add(new NativeMenuItemSeparator());
 
         var quit = new NativeMenuItem(Localization.Loc.Get("Quit QuickProtect"));
         quit.Click += (_, _) => Shutdown();
@@ -156,6 +167,29 @@ public partial class App : Application
         // Left-click opens the camera panel (right-click shows the menu natively).
         _tray.Clicked += (_, _) => ToggleMainWindow();
         AttachTrayIcon(this, _tray);
+    }
+
+    /// <summary>"Wall Monitor ▸ display…", kept up to date with the connected displays.</summary>
+    private void FillWallMonitorMenu(NativeMenu menu)
+    {
+        menu.Items.Clear();
+        foreach (var display in WallMonitor.Displays())
+        {
+            var item = new NativeMenuItem(display.Name)
+            {
+                ToggleType = MenuItemToggleType.CheckBox,
+                IsChecked = Settings.WallMonitorDisplay == display.Id
+            };
+            var id = display.Id;
+            item.Click += (_, _) => WallMonitor.Toggle(id);
+            menu.Add(item);
+        }
+        // Also the way out while its display is unplugged and not listed.
+        if (Settings.WallMonitorDisplay == null) return;
+        menu.Add(new NativeMenuItemSeparator());
+        var off = new NativeMenuItem(Localization.Loc.Get("Turn Off"));
+        off.Click += (_, _) => WallMonitor.TurnOff();
+        menu.Add(off);
     }
 
     /// <summary>
@@ -197,6 +231,11 @@ public partial class App : Application
         // use as a toggle. Treat a click right after an auto-hide as "close".
         if (_mainWindow != null && (DateTime.UtcNow - _mainWindow.LastAutoHide).TotalMilliseconds < 400)
             return;
+        OpenPanel();
+    }
+
+    private MainWindow OpenPanel()
+    {
         if (_mainWindow == null)
         {
             _mainWindow = new MainWindow { DataContext = new MainViewModel(Hub, Settings) };
@@ -204,13 +243,18 @@ public partial class App : Application
             {
                 // Hide instead of destroy so streams can be torn down on hide.
                 e.Cancel = true;
-                if (!e.IsProgrammatic) Log.Line("[Panel] close requested by the window manager; hiding");
+                if (!e.IsProgrammatic)
+                {
+                    Log.Line("[Panel] close requested by the window manager; hiding");
+                    WallMonitor.ClosedByWindowManager();
+                }
                 _mainWindow!.Hide();
             };
         }
         _mainWindow.Show();
         _mainWindow.Activate();
         _ = Hub.FetchCamerasAsync();
+        return _mainWindow;
     }
 
     private void ShowOnboarding()
@@ -228,12 +272,22 @@ public partial class App : Application
 
     public void ShowSettings()
     {
+        // Settings needs a display of its own beside the wall monitor; with
+        // only one, the wall monitor ends. Any other fullscreen would cover it.
+        var beside = WallMonitor.IsActive ? WallMonitor.DisplayBeside : null;
+        if (WallMonitor.IsActive && beside == null) _mainWindow?.Hide();
+        else if (!WallMonitor.IsActive && _mainWindow is { IsVisible: true, WindowState: WindowState.FullScreen })
+            _mainWindow.WindowState = WindowState.Normal;
         if (_settingsWindow == null)
         {
             _settingsWindow = new SettingsWindow { DataContext = new SettingsViewModel(Hub, Settings, Trust, Updater) };
             _settingsWindow.Closing += (_, e) => { e.Cancel = true; _settingsWindow!.Hide(); };
         }
         _settingsWindow.Show();
+        if (beside != null)
+            _settingsWindow.Position = new PixelPoint(
+                beside.Bounds.X + Math.Max(0, (beside.Bounds.Width - (int)(_settingsWindow.Width * _settingsWindow.RenderScaling)) / 2),
+                beside.Bounds.Y + Math.Max(0, (beside.Bounds.Height - (int)(_settingsWindow.Height * _settingsWindow.RenderScaling)) / 2));
         _settingsWindow.Activate();
     }
 
@@ -314,6 +368,7 @@ public partial class App : Application
     /// </summary>
     public void PanelClosed(MainViewModel vm)
     {
+        WallMonitor.PanelHidden();
         CancelStreamTeardown();
         var grace = Settings.StreamKeepAliveSeconds;
         if (grace <= 0)
@@ -406,6 +461,7 @@ public partial class App : Application
 
     private void Shutdown()
     {
+        WallMonitor.Quitting();
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.Shutdown();
     }
@@ -417,6 +473,7 @@ public partial class App : Application
         CancelStreamTeardown();
         Hub.CancelFetch();
         _hotkey?.Dispose();
+        WallMonitor.Dispose();
         Updater.Dispose();
         PinnedWindows.CloseAll();
         Streams.Dispose();

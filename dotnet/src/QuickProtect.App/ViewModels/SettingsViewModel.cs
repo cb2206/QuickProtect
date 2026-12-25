@@ -136,6 +136,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// overlay mode already keeps the panel up until it is closed.</summary>
     [ObservableProperty] private bool _keepPanelOpen;
     public bool KeepPanelOpenRowVisible { get; } = !Platform.Hyprland.IsRunning;
+
+    /// <summary>The panel takes the shape of the camera grid.</summary>
+    [ObservableProperty] private bool _shapePanelToGrid;
+    partial void OnShapePanelToGridChanged(bool value) => _settings.ShapePanelToGrid = value;
+
+    /// <summary>Outline a camera in the grid while it reports something.</summary>
+    [ObservableProperty] private bool _highlightActivity;
+    partial void OnHighlightActivityChanged(bool value) => _settings.HighlightActivity = value;
+
     [ObservableProperty] private int _accentIndex;
     [ObservableProperty] private int _appearanceIndex; // 0 auto, 1 light, 2 dark
 
@@ -270,6 +279,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         _languageIndex = Math.Max(0, Array.IndexOf(LanguageCodes, settings.LanguageOverride));
         _showFocusOverlayControls = settings.ShowFocusOverlayControls;
         _keepPanelOpen = settings.KeepPanelOpen;
+        _shapePanelToGrid = settings.ShapePanelToGrid;
+        _highlightActivity = settings.HighlightActivity;
         _accentIndex = Math.Max(0, Array.IndexOf(AccentHexes, settings.AccentColorHex));
         _appearanceIndex = (int)settings.Appearance;
         _snapshotDestinationIndex = (int)settings.SnapshotDest;

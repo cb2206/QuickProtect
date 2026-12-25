@@ -52,8 +52,54 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     /// <summary>True when the stream carries an audio track (shows the mute UI).</summary>
     [ObservableProperty] private bool _hasAudio;
     [ObservableProperty] private bool _fillMode;
+    // Where the grid layout puts the tile, in the scrolled content (see Place).
+    [ObservableProperty] private double _tileX;
+    [ObservableProperty] private double _tileY;
     [ObservableProperty] private double _tileWidth;
     [ObservableProperty] private double _tileHeight;
+    /// <summary>A tile where the badges at their normal size would cover the picture.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NameFontSize))]
+    private bool _isTiny;
+    /// <summary>The tile is large enough for a slightly larger name.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NameFontSize))]
+    private bool _isProminent;
+    public double NameFontSize => IsProminent ? 12 : IsTiny ? 9 : 11;
+
+    /// <summary>Why the camera is highlighted right now, if it is.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActivity))]
+    [NotifyPropertyChangedFor(nameof(IsRinging))]
+    [NotifyPropertyChangedFor(nameof(IsMotionOnly))]
+    [NotifyPropertyChangedFor(nameof(ActivityLabel))]
+    [NotifyPropertyChangedFor(nameof(ActivityIcon))]
+    private ActivityKind? _activity;
+    public bool HasActivity => Activity != null;
+    public bool IsRinging => Activity == ActivityKind.Ring;
+    public bool IsMotionOnly => Activity == ActivityKind.Motion;
+
+    public string? ActivityLabel => Activity switch
+    {
+        ActivityKind.Ring => Localization.Loc.Get("Doorbell ring"),
+        ActivityKind.Person => Localization.Loc.Get("Person detected"),
+        ActivityKind.Vehicle => Localization.Loc.Get("Vehicle detected"),
+        ActivityKind.Animal => Localization.Loc.Get("Animal detected"),
+        ActivityKind.Package => Localization.Loc.Get("Package detected"),
+        ActivityKind.Motion => Localization.Loc.Get("Motion detected"),
+        _ => null
+    };
+
+    public Avalonia.Media.Geometry? ActivityIcon => Views.Icons.Find(Activity switch
+    {
+        ActivityKind.Ring => "Icon.Bell",
+        ActivityKind.Person => "Icon.Person",
+        ActivityKind.Vehicle => "Icon.Vehicle",
+        ActivityKind.Animal => "Icon.Animal",
+        ActivityKind.Package => "Icon.Package",
+        ActivityKind.Motion => "Icon.Motion",
+        _ => null
+    });
     /// <summary>True when the video engine couldn't initialize (tile shows a notice).</summary>
     [ObservableProperty] private bool _videoUnavailable;
     /// <summary>Localized reason the stream is not playing (from the engine), or null.</summary>
@@ -144,36 +190,79 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
         _videoUnavailable = !FfmpegEngine.IsAvailable;
     }
 
-    // MARK: - Grid sizing (macOS row-packed grid: 4 logical columns)
+    // MARK: - Place in the grid (MainViewModel lays the tiles out)
 
-    /// <summary>Gap between tiles and around the grid (macOS spacing).</summary>
-    public const double GridSpacing = 2.0;
-    private const int ColumnCount = 4;
-
-    private double _lastGridWidth;
-
-    /// <summary>Column span from the active profile: Small=1, Medium=2 (default), Large=4.</summary>
-    public int GridSpan => (int?)_settings.SizeFor(Camera.Id) ?? 2;
+    /// <summary>Puts the tile where the layout wants it.</summary>
+    public void Place(GridRect frame)
+    {
+        TileX = frame.X;
+        TileY = frame.Y;
+        TileWidth = frame.Width;
+        TileHeight = frame.Height;
+        IsTiny = frame.Height is > 0 and < 110;
+        IsProminent = frame.Width >= 700;
+        GridPipWidth = Math.Max(56, frame.Width * 0.30);
+        GridPipHeight = GridPipWidth * 0.75;
+    }
 
     /// <summary>
-    /// Size the tile for a grid of <paramref name="gridWidth"/>: width is the
-    /// camera's column span, height follows the cached stream aspect ratio
-    /// (16:9 until the first frame arrives) — the macOS cellWidth/gridAspect math.
+    /// The grid isn't on screen (a camera is enlarged): a picture shape learned
+    /// now must not move the tiles behind it.
     /// </summary>
-    public void ApplyTileSize(double gridWidth)
+    public bool GridHidden { get; set; }
+
+    /// <summary>The quality <see cref="StreamQuality.Auto"/> means at the tile's current size.</summary>
+    public StreamQuality GridQuality { get; private set; } = StreamQuality.Low;
+
+    // Grid switches wait until the size has settled, and take turns: each one is
+    // a session on the console, which limits requests to 10 a second.
+    internal static TimeSpan SwitchDelay { get; set; } = TimeSpan.FromMilliseconds(800);
+    internal static TimeSpan SwitchInterval { get; set; } = TimeSpan.FromMilliseconds(250);
+    private CancellationTokenSource? _switchCts;
+
+    /// <summary>Follows the tile's size to another quality, after the tiles before it had their turn.</summary>
+    public void SetGridQuality(StreamQuality quality, int order)
     {
-        if (gridWidth <= 0) return;
-        _lastGridWidth = gridWidth;
-        // Outer padding + 3 inter-column gaps; each tile carries a 1px margin,
-        // and 0.5px slack absorbs float rounding in the wrap layout.
-        var colWidth = (gridWidth - GridSpacing * 2 - GridSpacing * (ColumnCount - 1) - 0.5) / ColumnCount;
-        if (colWidth <= 0) return;
-        var span = GridSpan;
-        var width = span * colWidth + (span - 1) * GridSpacing;
-        TileWidth = width;
-        TileHeight = width / (_settings.CachedAspectRatio(Camera.Id) ?? 16.0 / 9.0);
-        GridPipWidth = Math.Max(56, width * 0.30);
-        GridPipHeight = GridPipWidth * 0.75;
+        if (quality == GridQuality) return;
+        GridQuality = quality;
+        ScheduleQualitySwitch(order);
+    }
+
+    /// <summary>
+    /// Re-resolves a running stream's quality, <paramref name="order"/> turns
+    /// from now. What it switches to is decided then, so a size that changed
+    /// back meanwhile costs nothing. A tile that isn't streaming needs no
+    /// switch: it starts at the right quality.
+    /// </summary>
+    public void ScheduleQualitySwitch(int order)
+    {
+        CancelQualitySwitch();
+        if (_handle == null) return;
+        var cts = new CancellationTokenSource();
+        _switchCts = cts;
+        _ = SwitchLaterAsync(SwitchDelay + SwitchInterval * order, cts.Token);
+    }
+
+    private async Task SwitchLaterAsync(TimeSpan delay, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(delay, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // rescheduled or stopped
+        }
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!token.IsCancellationRequested && _handle != null) _ = StartAsync();
+        });
+    }
+
+    private void CancelQualitySwitch()
+    {
+        _switchCts?.Cancel();
+        _switchCts = null;
     }
 
     private void SubscribeClient(VideoStreamClient client)
@@ -192,8 +281,10 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
         // grid tile aspect) — macOS caches decoder dimensions the same way.
         _sizeHandler = (w, h) => Dispatcher.UIThread.Post(() =>
         {
+            // The secondary lens has a shape of its own.
+            if (_fixedQuality != null) return;
+            if ((IsFocused || GridHidden) && _settings.CachedAspectRatio(Camera.Id) != null) return;
             _settings.CacheVideoDimensions((uint)w, (uint)h, Camera.Id);
-            ApplyTileSize(_lastGridWidth); // tile height follows the real aspect
         });
         _audioHandler = has => Dispatcher.UIThread.Post(() => HasAudio = has);
         client.StateChanged += _stateHandler;
@@ -244,9 +335,7 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
         Camera = camera;
         Name = camera.Name;
         IsOnline = camera.IsOnline;
-        // Re-read profile-dependent size (context-menu size change, profile switch)
-        // and capability flags (PTZ enrichment lands after the initial fetch).
-        ApplyTileSize(_lastGridWidth);
+        // Capability flags: PTZ enrichment lands after the initial fetch.
         OnPropertyChanged(nameof(IsPtz));
         OnPropertyChanged(nameof(CanZoom));
         OnPropertyChanged(nameof(SiteBadge));
@@ -355,10 +444,11 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
 
         var quality = _fixedQuality
             ?? _settings.EffectiveStreamQuality(Camera.Id)
-                .Resolve(focused: IsFocused || _pinned, grid: StreamQuality.Low)
+                .Resolve(focused: IsFocused || _pinned, grid: GridQuality)
                 .ApiValue();
 
         RefreshGridPip();
+        CancelQualitySwitch(); // this start already asks for the current one
 
         if (_handle is { } existing)
         {
@@ -458,6 +548,7 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     /// and frees its allocation only when no other view is using it).</summary>
     public void Stop()
     {
+        CancelQualitySwitch();
         if (GridPip is { } pip)
         {
             // Drop the PiP's claim too; StartAsync recreates it on reopen.

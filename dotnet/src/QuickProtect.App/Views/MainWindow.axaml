@@ -16,67 +16,93 @@
   <Grid>
 
     <!-- ============ GRID MODE ============ -->
-    <Grid RowDefinitions="Auto,Auto,*" IsVisible="{Binding IsGridMode}"
+    <Grid Name="GridRoot" RowDefinitions="Auto,Auto,*" IsVisible="{Binding IsGridMode}" Focusable="True"
           Background="{DynamicResource QpGridBg}">
 
       <!-- Header (Aurora chrome: translucent bar with a hairline bottom border).
-           Also the popover's drag handle — the window has no title bar. -->
-      <Border Grid.Row="0" Background="{DynamicResource QpChrome}"
+           Also the popover's drag handle — the window has no title bar. In the
+           fullscreen grid it lies over the cameras and hides with the pointer
+           (see MainWindow.Fullscreen.cs). -->
+      <Border Name="HeaderBar" Grid.Row="0" ZIndex="1" VerticalAlignment="Top"
+              Background="{DynamicResource QpPopoverBg}" IsVisible="{Binding HeaderVisible}">
+      <Border Background="{DynamicResource QpChrome}"
               BorderBrush="{DynamicResource QpChromeBorder}" BorderThickness="0,0,0,1"
               PointerPressed="Header_PointerPressed">
-        <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto,Auto,Auto,Auto" Margin="14,10">
-          <TextBlock Grid.Column="0" Text="QuickProtect" FontSize="15" FontWeight="SemiBold"
-                     Foreground="{DynamicResource QpTextPrimary}"
-                     VerticalAlignment="Center" Margin="0,0,8,0" />
-          <!-- Status pill: online stream count -->
-          <Border Grid.Column="1" Background="{DynamicResource QpStatusGreenSurface}"
-                  CornerRadius="9" Padding="8,3" VerticalAlignment="Center">
-            <StackPanel Orientation="Horizontal" Spacing="5">
-              <Ellipse Width="6" Height="6" Fill="{DynamicResource QpStatusGreen}" VerticalAlignment="Center" />
-              <TextBlock Text="{Binding StreamCountLabel}"
-                         Foreground="{DynamicResource QpStatusGreenText}" FontSize="11" />
-              <TextBlock Text="{Binding BitrateLabel}"
-                         IsVisible="{Binding BitrateLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                         Foreground="{DynamicResource QpStatusGreenText}" FontSize="11" />
-            </StackPanel>
-          </Border>
-          <!-- Layout-profile switcher + save-current-view-as-profile -->
-          <ComboBox Grid.Column="2" ItemsSource="{Binding ProfileNames}" SelectedIndex="{Binding SelectedProfileIndex}"
-                    MinWidth="120" Margin="8,0,0,0" VerticalAlignment="Center" />
-          <Button Grid.Column="3" Click="Header_SaveProfile" Margin="4,0,0,0"
-                  Background="Transparent" Foreground="{DynamicResource QpTextSecondary}" BorderThickness="0"
-                  ToolTip.Tip="{loc:Loc 'Save Current View as New Profile…'}">
-            <PathIcon Data="{StaticResource Icon.Plus}" Width="12" Height="12" />
-          </Button>
+        <!-- Drops the least important parts step by step as the panel gets
+             narrow, so the buttons always keep their place. -->
+        <views:GridHeaderPanel Margin="14,10">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Classes="brand" Text="QuickProtect" FontSize="15" FontWeight="SemiBold"
+                       Foreground="{DynamicResource QpTextPrimary}"
+                       VerticalAlignment="Center" Margin="0,0,8,0" />
+            <!-- Status pill: online stream count -->
+            <Border Background="{DynamicResource QpStatusGreenSurface}" ToolTip.Tip="{Binding StreamCountLabel}"
+                    CornerRadius="9" Padding="8,3" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <Ellipse Width="6" Height="6" Fill="{DynamicResource QpStatusGreen}" VerticalAlignment="Center" />
+                <TextBlock Classes="pillFull" Text="{Binding StreamCountLabel}"
+                           Foreground="{DynamicResource QpStatusGreenText}" FontSize="11" />
+                <TextBlock Classes="pillShort" Text="{Binding StreamCount}"
+                           Foreground="{DynamicResource QpStatusGreenText}" FontSize="11" />
+                <Panel Classes="pillFull">
+                  <TextBlock Text="{Binding BitrateLabel}"
+                             IsVisible="{Binding BitrateLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                             Foreground="{DynamicResource QpStatusGreenText}" FontSize="11" />
+                </Panel>
+              </StackPanel>
+            </Border>
+            <!-- Layout-profile switcher + save-current-view-as-profile -->
+            <ComboBox Name="ProfileBox" Classes="profile" ItemsSource="{Binding ProfileNames}"
+                      SelectedIndex="{Binding SelectedProfileIndex}"
+                      Margin="8,0,0,0" VerticalAlignment="Center" />
+            <Button Classes="headerIcon saveProfile" Click="Header_SaveProfile" Margin="4,0,0,0"
+                    ToolTip.Tip="{loc:Loc 'Save Current View as New Profile…'}">
+              <PathIcon Data="{StaticResource Icon.Plus}" Width="12" Height="12" />
+            </Button>
+          </StackPanel>
 
-          <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <ProgressBar IsIndeterminate="True" Width="60" Height="4"
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <ProgressBar IsIndeterminate="True" MinWidth="0" Width="40" Height="4" Margin="0,0,8,0"
                          IsVisible="{Binding IsLoading}" VerticalAlignment="Center" />
-            <TextBox Text="{Binding SearchQuery}" PlaceholderText="{loc:Loc 'Search'}" Width="130"
-                     Classes="clearButton"
+            <TextBox Name="SearchBox" Text="{Binding SearchQuery}" PlaceholderText="{loc:Loc 'Search'}"
+                     Classes="clearButton search" MinWidth="0"
                      Background="{DynamicResource QpSubtleSurface}" CornerRadius="6"
                      BorderBrush="{DynamicResource QpChipBorder}" />
+            <Button Classes="refreshLabel" Content="{loc:Loc 'Refresh'}" Command="{Binding RefreshCommand}" Margin="8,0,0,0"
+                    Background="{DynamicResource QpSubtleSurface}" CornerRadius="6" />
+            <Button Classes="headerIcon refreshIcon" Command="{Binding RefreshCommand}" Margin="4,0,0,0"
+                    ToolTip.Tip="{loc:Loc 'Refresh'}" AutomationProperties.Name="{loc:Loc 'Refresh'}">
+              <PathIcon Data="{StaticResource Icon.Refresh}" Width="13" Height="13" />
+            </Button>
+            <Button Name="LayoutButton" Classes="headerIcon" Click="Header_Layout" Margin="4,0,0,0"
+                    ToolTip.Tip="{loc:Loc 'Layout'}" AutomationProperties.Name="{loc:Loc 'Layout'}">
+              <PathIcon Data="{Binding LayoutIcon}" Width="14" Height="14" />
+            </Button>
+            <Button Classes="headerIcon" Click="Header_Fullscreen" Margin="2,0,0,0"
+                    ToolTip.Tip="{Binding FullscreenToolTip}" AutomationProperties.Name="{Binding FullscreenToolTip}">
+              <Panel>
+                <PathIcon Data="{StaticResource Icon.Fullscreen}" Width="14" Height="14" IsVisible="{Binding !IsFullscreen}" />
+                <PathIcon Data="{StaticResource Icon.ExitFullscreen}" Width="14" Height="14" IsVisible="{Binding IsFullscreen}" />
+              </Panel>
+            </Button>
+            <Button Classes="headerIcon" Click="Header_Settings" Margin="2,0,0,0"
+                    ToolTip.Tip="{loc:Loc 'Settings…'}" AutomationProperties.Name="{loc:Loc 'Settings…'}">
+              <PathIcon Data="{StaticResource Icon.Gear}" Width="15" Height="15" />
+            </Button>
+            <!-- The tray menu offers it too. -->
+            <Button Classes="headerIcon quit" Click="Header_Quit" Margin="2,0,0,0"
+                    ToolTip.Tip="{loc:Loc 'Quit QuickProtect'}" AutomationProperties.Name="{loc:Loc 'Quit QuickProtect'}">
+              <PathIcon Data="{StaticResource Icon.Power}" Width="14" Height="14" />
+            </Button>
+            <!-- Shown when the panel stays open (Hyprland overlay, "Keep the panel open"):
+                 there is no click-outside dismissal then. -->
+            <Button Name="CloseButton" Classes="headerIcon" IsVisible="False" Click="Header_Close" Margin="2,0,0,0"
+                    ToolTip.Tip="{loc:Loc 'Dismiss'}" AutomationProperties.Name="{loc:Loc 'Dismiss'}">
+              <PathIcon Data="{StaticResource Icon.Close}" Width="13" Height="13" />
+            </Button>
           </StackPanel>
-          <Button Grid.Column="6" Content="{loc:Loc 'Refresh'}" Command="{Binding RefreshCommand}" Margin="8,0,0,0"
-                  Background="{DynamicResource QpSubtleSurface}" CornerRadius="6" />
-          <Button Grid.Column="7" Click="Header_Settings" Margin="6,0,0,0"
-                  Background="Transparent" Foreground="{DynamicResource QpTextSecondary}" BorderThickness="0"
-                  ToolTip.Tip="{loc:Loc 'Settings…'}">
-            <PathIcon Data="{StaticResource Icon.Gear}" Width="15" Height="15" />
-          </Button>
-          <Button Grid.Column="8" Click="Header_Quit" Margin="2,0,0,0"
-                  Background="Transparent" Foreground="{DynamicResource QpTextSecondary}" BorderThickness="0"
-                  ToolTip.Tip="{loc:Loc 'Quit QuickProtect'}">
-            <PathIcon Data="{StaticResource Icon.Power}" Width="14" Height="14" />
-          </Button>
-          <!-- Shown when the panel stays open (Hyprland overlay, "Keep the panel open"):
-               there is no click-outside dismissal then. -->
-          <Button Grid.Column="9" Name="CloseButton" IsVisible="False" Click="Header_Close" Margin="2,0,0,0"
-                  Background="Transparent" Foreground="{DynamicResource QpTextSecondary}" BorderThickness="0"
-                  ToolTip.Tip="{loc:Loc 'Dismiss'}">
-            <PathIcon Data="{StaticResource Icon.Close}" Width="13" Height="13" />
-          </Button>
-        </Grid>
+        </views:GridHeaderPanel>
+      </Border>
       </Border>
 
       <!-- Error banner (own layout row so it never fights the tiles). -->
@@ -115,16 +141,25 @@
            click focuses, drag reorders, right-click opens the context menu.
            Tiles stay pinned to the Dark variant like macOS. -->
       <ThemeVariantScope Grid.Row="2" RequestedThemeVariant="Dark" IsVisible="{Binding ShowGrid}">
-        <ScrollViewer Name="GridScroll" SizeChanged="GridScroll_SizeChanged">
-          <ItemsControl ItemsSource="{Binding Tiles}" Margin="1">
+        <ScrollViewer Name="GridScroll" SizeChanged="GridScroll_SizeChanged"
+                      VerticalScrollBarVisibility="{Binding GridScrollBar}">
+          <!-- Every tile sits at an absolute place (see GridLayout) and is moved
+               and resized in place, so its video surface is never rebuilt. -->
+          <ItemsControl ItemsSource="{Binding Tiles}" Height="{Binding GridContentHeight}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <views:CenteredWrapPanel />
+                <Canvas />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
+            <ItemsControl.Styles>
+              <Style Selector="ItemsControl > ContentPresenter" x:DataType="vm:CameraTileViewModel">
+                <Setter Property="Canvas.Left" Value="{Binding TileX}" />
+                <Setter Property="Canvas.Top" Value="{Binding TileY}" />
+              </Style>
+            </ItemsControl.Styles>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:CameraTileViewModel">
-                <Border Width="{Binding TileWidth}" Height="{Binding TileHeight}" Margin="1" CornerRadius="8"
+                <Border Width="{Binding TileWidth}" Height="{Binding TileHeight}" CornerRadius="4"
                         Background="{DynamicResource QpVideoBg}" ClipToBounds="True" IsVisible="{Binding MatchesSearch}"
                         ContextRequested="Tile_ContextRequested">
                   <Grid>
@@ -153,12 +188,14 @@
                                TextAlignment="Center" TextWrapping="Wrap"
                                IsVisible="{Binding StreamFailure, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     <!-- Name chip overlays the video bottom-left (macOS AuroraCameraCell) -->
-                    <Border Background="{DynamicResource QpChip}" CornerRadius="6" Padding="8,4" Margin="8"
+                    <Border Classes="nameChip" Classes.tiny="{Binding IsTiny}"
+                            Background="{DynamicResource QpChip}" CornerRadius="6"
                             HorizontalAlignment="Left" VerticalAlignment="Bottom">
                       <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="●" Foreground="{DynamicResource QpStatusRed}" FontSize="8" VerticalAlignment="Center"
                                    IsVisible="{Binding IsOnline}" />
-                        <TextBlock Text="{Binding Name}" FontSize="12" Foreground="{DynamicResource QpTextPrimary}" />
+                        <TextBlock Text="{Binding Name}" FontSize="{Binding NameFontSize}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource QpTextPrimary}" />
                         <!-- Site badge, only while several sites are configured -->
                         <Border IsVisible="{Binding HasSiteBadge}" Background="{DynamicResource QpAccentSurface}"
                                 CornerRadius="7" Padding="5,1" VerticalAlignment="Center">
@@ -179,6 +216,17 @@
                             IsVisible="{Binding GridPipVisible}">
                       <video:VideoSurface Source="{Binding GridPip.Client}" Fill="True" />
                     </Border>
+                    <!-- Activity: an outline with a small symbol. Static on purpose, as
+                         anything animated over live video repaints the whole tile. -->
+                    <Panel IsVisible="{Binding HasActivity}" IsHitTestVisible="False"
+                           AutomationProperties.Name="{Binding ActivityLabel}">
+                      <Border Classes="activity" Classes.ring="{Binding IsRinging}" Classes.motion="{Binding IsMotionOnly}"
+                              CornerRadius="4" />
+                      <Border Classes="activityBadge" Classes.ring="{Binding IsRinging}" Classes.tiny="{Binding IsTiny}"
+                              HorizontalAlignment="Right" VerticalAlignment="Top">
+                        <PathIcon Data="{Binding ActivityIcon}" Foreground="White" />
+                      </Border>
+                    </Panel>
                   </Grid>
                 </Border>
               </DataTemplate>
@@ -390,13 +438,74 @@
     </ThemeVariantScope>
 
     <!-- Edge/corner resize handles: the borderless panel has no window-manager frame. -->
-    <views:ResizeGrips />
+    <views:ResizeGrips Name="Grips" />
   </Grid>
 
   <Window.Styles>
     <!-- Focus header too narrow for its labels: icons (with tooltips) only. -->
     <Style Selector="views|FocusHeaderPanel:compact :is(Control).headerLabel">
       <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Button.headerIcon">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource QpTextSecondary}" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <!-- The grid header, from roomy to the narrowest panel (GridHeaderPanel). -->
+    <Style Selector="TextBox.search"><Setter Property="Width" Value="130" /></Style>
+    <Style Selector="ComboBox.profile"><Setter Property="MinWidth" Value="120" /></Style>
+    <Style Selector="TextBlock.pillShort"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector="Button.refreshIcon"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector="views|GridHeaderPanel:tight1 TextBox.search"><Setter Property="Width" Value="90" /></Style>
+    <Style Selector="views|GridHeaderPanel:tight2 TextBlock.brand"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector="views|GridHeaderPanel:tight3 Button.refreshLabel"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector="views|GridHeaderPanel:tight3 Button.refreshIcon"><Setter Property="IsVisible" Value="True" /></Style>
+    <Style Selector="views|GridHeaderPanel:tight4 :is(Control).pillFull"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector="views|GridHeaderPanel:tight4 TextBlock.pillShort"><Setter Property="IsVisible" Value="True" /></Style>
+    <Style Selector="views|GridHeaderPanel:tight5 ComboBox.profile">
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Width" Value="76" />
+    </Style>
+    <Style Selector="views|GridHeaderPanel:tight5 Button.saveProfile"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector="views|GridHeaderPanel:tight6 Button.quit"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector="views|GridHeaderPanel:tight6 TextBox.search"><Setter Property="Width" Value="64" /></Style>
+    <Style Selector="views|GridHeaderPanel:tight6 Button.headerIcon"><Setter Property="Padding" Value="6,5" /></Style>
+    <!-- Tile badges; smaller where they would cover the picture. -->
+    <Style Selector="Border.nameChip">
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="Margin" Value="8" />
+    </Style>
+    <Style Selector="Border.nameChip.tiny">
+      <Setter Property="Padding" Value="5,2" />
+      <Setter Property="Margin" Value="4" />
+    </Style>
+    <Style Selector="Border.activity">
+      <Setter Property="BorderBrush" Value="{DynamicResource QpAccent}" />
+      <Setter Property="BorderThickness" Value="3" />
+    </Style>
+    <Style Selector="Border.activity.motion"><Setter Property="BorderThickness" Value="2" /></Style>
+    <Style Selector="Border.activity.ring"><Setter Property="BorderBrush" Value="{DynamicResource QpStatusOrange}" /></Style>
+    <Style Selector="Border.activityBadge">
+      <Setter Property="Background" Value="{DynamicResource QpAccent}" />
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Margin" Value="8" />
+    </Style>
+    <Style Selector="Border.activityBadge.ring"><Setter Property="Background" Value="{DynamicResource QpStatusOrange}" /></Style>
+    <Style Selector="Border.activityBadge > PathIcon">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Height" Value="12" />
+    </Style>
+    <Style Selector="Border.activityBadge.tiny">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Margin" Value="4" />
+    </Style>
+    <Style Selector="Border.activityBadge.tiny > PathIcon">
+      <Setter Property="Width" Value="9" />
+      <Setter Property="Height" Value="9" />
     </Style>
     <Style Selector="Border.dpad">
       <Setter Property="Background" Value="{DynamicResource QpChip}" />

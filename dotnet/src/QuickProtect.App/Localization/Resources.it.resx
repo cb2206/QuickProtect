@@ -13,7 +13,6 @@
   <data name="App replacement failed: %@" xml:space="preserve"><value>Sostituzione dell'app non riuscita: %@</value></data>
   <data name="Appearance" xml:space="preserve"><value>Aspetto</value></data>
   <data name="Auto" xml:space="preserve"><value>Auto</value></data>
-  <data name="Auto streams low quality in the grid and high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile." xml:space="preserve"><value>Auto trasmette in bassa qualità nella griglia e in alta qualità quando una telecamera è ingrandita, risparmiando CPU e larghezza di banda. Sostituisci l'impostazione per telecamera facendo clic con il tasto destro sul riquadro.</value></data>
   <data name="Automatically start QuickProtect when you log in." xml:space="preserve"><value>Avvia QuickProtect automaticamente all'accesso.</value></data>
   <data name="Back" xml:space="preserve"><value>Indietro</value></data>
   <data name="Back to grid (Esc)" xml:space="preserve"><value>Torna alla griglia (Esc)</value></data>
@@ -333,4 +332,24 @@ QuickProtect.</value></data>
   <data name="Camera panel" xml:space="preserve"><value>Pannello telecamere</value></data>
   <data name="Keep the panel open" xml:space="preserve"><value>Mantieni aperto il pannello</value></data>
   <data name="Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open." xml:space="preserve"><value>Un clic altrove non lo chiude più. Resta sopra le altre finestre e si riapre dove l'hai lasciato. Chiudilo con il pulsante di chiusura, l'icona di QuickProtect o la scorciatoia da tastiera. Le sue telecamere continuano a trasmettere finché è aperto.</value></data>
+  <data name="Layout" xml:space="preserve"><value>Disposizione</value></data>
+  <data name="Fit All Cameras" xml:space="preserve"><value>Adatta tutte</value></data>
+  <data name="One Large Camera" xml:space="preserve"><value>Una telecamera grande</value></data>
+  <data name="Custom Sizes" xml:space="preserve"><value>Dimensioni libere</value></data>
+  <data name="Show as Large Camera" xml:space="preserve"><value>Mostra come telecamera grande</value></data>
+  <data name="Show all cameras fullscreen (F)" xml:space="preserve"><value>Mostra tutte le telecamere a schermo intero (F)</value></data>
+  <data name="Exit fullscreen (F)" xml:space="preserve"><value>Esci da schermo intero (F)</value></data>
+  <data name="Wall Monitor" xml:space="preserve"><value>Monitor a parete</value></data>
+  <data name="Turn Off" xml:space="preserve"><value>Disattiva</value></data>
+  <data name="Match the panel to the cameras" xml:space="preserve"><value>Adatta il pannello alle telecamere</value></data>
+  <data name="The panel takes the shape of the grid, so no empty bars remain around your cameras." xml:space="preserve"><value>Il pannello assume la forma della griglia, senza bande vuote intorno alle telecamere.</value></data>
+  <data name="Highlight activity" xml:space="preserve"><value>Evidenzia attività</value></data>
+  <data name="Outlines a camera in the grid while it reports motion, a detection or a doorbell ring." xml:space="preserve"><value>Contorna una telecamera nella griglia mentre segnala movimento, un rilevamento o il campanello.</value></data>
+  <data name="Doorbell ring" xml:space="preserve"><value>Suona il campanello</value></data>
+  <data name="Person detected" xml:space="preserve"><value>Persona rilevata</value></data>
+  <data name="Vehicle detected" xml:space="preserve"><value>Veicolo rilevato</value></data>
+  <data name="Animal detected" xml:space="preserve"><value>Animale rilevato</value></data>
+  <data name="Package detected" xml:space="preserve"><value>Pacco rilevato</value></data>
+  <data name="Motion detected" xml:space="preserve"><value>Movimento rilevato</value></data>
+  <data name="Auto matches each stream to the size of its tile and uses high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile." xml:space="preserve"><value>Auto adatta ogni stream alle dimensioni del riquadro e usa la qualità alta quando una telecamera è ingrandita, risparmiando CPU e banda. Modificabile per telecamera con un clic destro sul riquadro.</value></data>
 </root>

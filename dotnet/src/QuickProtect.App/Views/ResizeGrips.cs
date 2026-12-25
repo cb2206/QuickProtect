@@ -74,8 +74,8 @@ public sealed class ResizeGrips : Panel
             e.Handled = true;
         };
         grip.PointerMoved += (_, e) => ContinueOwnResize();
-        grip.PointerReleased += (_, e) => _resize = null;
-        grip.PointerCaptureLost += (_, e) => _resize = null;
+        grip.PointerReleased += (_, e) => EndOwnResize();
+        grip.PointerCaptureLost += (_, e) => EndOwnResize();
         Children.Add(grip);
         return grip;
     }
@@ -92,6 +92,19 @@ public sealed class ResizeGrips : Panel
         PixelPoint StartPosition, Size StartSize, double DipsPerLogical);
 
     private OwnResize? _resize;
+
+    /// <summary>A drag run by the grips themselves is under way.</summary>
+    public bool IsResizing => _resize != null;
+
+    /// <summary>That drag ended. The window manager's own resize doesn't tell.</summary>
+    public event EventHandler? ResizeEnded;
+
+    private void EndOwnResize()
+    {
+        if (_resize == null) return;
+        _resize = null;
+        ResizeEnded?.Invoke(this, EventArgs.Empty);
+    }
 
     private void BeginOwnResize(Window window, WindowEdge edge, PointerPressedEventArgs e)
     {

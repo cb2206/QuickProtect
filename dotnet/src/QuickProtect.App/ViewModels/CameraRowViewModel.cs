@@ -23,6 +23,8 @@ public sealed partial class CameraRowViewModel : ObservableObject
 
     [ObservableProperty] private bool _isVisible;
     [ObservableProperty] private int _sizeIndex; // 0 small, 1 medium, 2 large
+    /// <summary>Sizes only mean something in the Custom Sizes layout.</summary>
+    [ObservableProperty] private bool _showsSize;
 
     // Secondary-lens (package camera) PiP toggles; sub-rows shown only for
     // cameras with a second lens (macOS secondaryLensRow parity).

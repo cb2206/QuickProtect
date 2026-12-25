@@ -13,7 +13,6 @@
   <data name="App replacement failed: %@" xml:space="preserve"><value>Échec du remplacement de l'app : %@</value></data>
   <data name="Appearance" xml:space="preserve"><value>Apparence</value></data>
   <data name="Auto" xml:space="preserve"><value>Auto</value></data>
-  <data name="Auto streams low quality in the grid and high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile." xml:space="preserve"><value>Auto diffuse en basse qualité dans la grille et en haute qualité lorsqu'une caméra est agrandie, ce qui économise le processeur et la bande passante. Remplacez ce réglage par caméra d'un clic droit sur sa tuile.</value></data>
   <data name="Automatically start QuickProtect when you log in." xml:space="preserve"><value>Démarrer QuickProtect automatiquement à la connexion.</value></data>
   <data name="Back" xml:space="preserve"><value>Retour</value></data>
   <data name="Back to grid (Esc)" xml:space="preserve"><value>Retour à la grille (Échap)</value></data>
@@ -333,4 +332,24 @@ QuickProtect.</value></data>
   <data name="Camera panel" xml:space="preserve"><value>Panneau des caméras</value></data>
   <data name="Keep the panel open" xml:space="preserve"><value>Garder le panneau ouvert</value></data>
   <data name="Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open." xml:space="preserve"><value>Un clic ailleurs ne le ferme plus. Il reste au-dessus des autres fenêtres et se rouvre là où vous l'avez laissé. Fermez-le avec son bouton de fermeture, l'icône QuickProtect ou le raccourci clavier. Ses caméras continuent de diffuser tant qu'il est ouvert.</value></data>
+  <data name="Layout" xml:space="preserve"><value>Disposition</value></data>
+  <data name="Fit All Cameras" xml:space="preserve"><value>Tout afficher</value></data>
+  <data name="One Large Camera" xml:space="preserve"><value>Une grande caméra</value></data>
+  <data name="Custom Sizes" xml:space="preserve"><value>Tailles libres</value></data>
+  <data name="Show as Large Camera" xml:space="preserve"><value>Afficher en grand</value></data>
+  <data name="Show all cameras fullscreen (F)" xml:space="preserve"><value>Afficher toutes les caméras en plein écran (F)</value></data>
+  <data name="Exit fullscreen (F)" xml:space="preserve"><value>Quitter le plein écran (F)</value></data>
+  <data name="Wall Monitor" xml:space="preserve"><value>Écran mural</value></data>
+  <data name="Turn Off" xml:space="preserve"><value>Désactiver</value></data>
+  <data name="Match the panel to the cameras" xml:space="preserve"><value>Adapter le panneau aux caméras</value></data>
+  <data name="The panel takes the shape of the grid, so no empty bars remain around your cameras." xml:space="preserve"><value>Le panneau prend la forme de la grille, sans bandes vides autour de vos caméras.</value></data>
+  <data name="Highlight activity" xml:space="preserve"><value>Signaler l'activité</value></data>
+  <data name="Outlines a camera in the grid while it reports motion, a detection or a doorbell ring." xml:space="preserve"><value>Encadre une caméra dans la grille lorsqu'elle signale un mouvement, une détection ou un coup de sonnette.</value></data>
+  <data name="Doorbell ring" xml:space="preserve"><value>Coup de sonnette</value></data>
+  <data name="Person detected" xml:space="preserve"><value>Personne détectée</value></data>
+  <data name="Vehicle detected" xml:space="preserve"><value>Véhicule détecté</value></data>
+  <data name="Animal detected" xml:space="preserve"><value>Animal détecté</value></data>
+  <data name="Package detected" xml:space="preserve"><value>Colis détecté</value></data>
+  <data name="Motion detected" xml:space="preserve"><value>Mouvement détecté</value></data>
+  <data name="Auto matches each stream to the size of its tile and uses high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile." xml:space="preserve"><value>Auto adapte chaque flux à la taille de sa tuile et utilise la haute qualité lorsqu'une caméra est agrandie, pour économiser le processeur et la bande passante. Modifiable par caméra d'un clic droit sur sa tuile.</value></data>
 </root>

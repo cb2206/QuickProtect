@@ -32,6 +32,13 @@ public class CatalogCoverageTests
             "Create the key on this console, not at unifi.ui.com: open UniFi Network → Integrations → Create New API Key (on Network 9: Settings → Control Plane → Integrations). Each console needs its own key.",
             "Use a local account on this console: in UniFi OS open Admins & Users → Create New, tick “Restrict to Local Access Only”, and give it a Protect role that can control cameras."
         }) keys.Add(key);
+        // Grid layouts, fullscreen and wall monitor (menus built in code), activity labels.
+        foreach (var key in new[]
+        {
+            "Fit All Cameras", "One Large Camera", "Custom Sizes", "Show as Large Camera",
+            "Show all cameras fullscreen (F)", "Exit fullscreen (F)", "Wall Monitor", "Turn Off",
+            "Doorbell ring", "Person detected", "Vehicle detected", "Animal detected", "Package detected", "Motion detected"
+        }) keys.Add(key);
         return keys;
     }
 

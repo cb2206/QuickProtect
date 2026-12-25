@@ -25,6 +25,28 @@ public sealed partial class LayoutViewModel : ObservableObject
     [ObservableProperty] private int _selectedProfileIndex;
     [ObservableProperty] private string _newProfileName = "";
 
+    // How the active profile arranges its cameras.
+    public string[] GridModeNames { get; } = MainViewModel.GridModes.Select(MainViewModel.LayoutName).ToArray();
+    [ObservableProperty] private int _gridModeIndex;
+    [ObservableProperty] private bool _hasCameras;
+    private bool _loadingGridMode;
+
+    partial void OnGridModeIndexChanged(int value)
+    {
+        if (_loadingGridMode || value < 0) return;
+        _settings.SetGridMode(MainViewModel.GridModes[value]);
+    }
+
+    /// <summary>Another profile, or the mode changed in the panel's own menu.</summary>
+    private void RefreshGridMode()
+    {
+        var mode = _settings.GridModeFor(_settings.VisibleCameras(_service.Cameras));
+        _loadingGridMode = true;
+        GridModeIndex = Math.Max(0, MainViewModel.GridModes.ToList().IndexOf(mode));
+        _loadingGridMode = false;
+        foreach (var row in Rows) row.ShowsSize = mode == GridMode.Custom;
+    }
+
     public LayoutViewModel(ProtectHub service, AppSettings settings)
     {
         _service = service;
@@ -51,6 +73,8 @@ public sealed partial class LayoutViewModel : ObservableObject
     {
         if (e.PropertyName is nameof(AppSettings.Profiles) or nameof(AppSettings.ActiveProfileId))
             Dispatcher.UIThread.Post(RebuildProfiles);
+        if (e.PropertyName is nameof(AppSettings.GridModeFor) or nameof(AppSettings.ActiveProfileId))
+            Dispatcher.UIThread.Post(RefreshGridMode);
     }
 
     private IReadOnlyList<AppSettings.LayoutProfile> _profiles = Array.Empty<AppSettings.LayoutProfile>();
@@ -72,6 +96,8 @@ public sealed partial class LayoutViewModel : ObservableObject
         // All cameras (incl. hidden) in profile order, so the user can re-show them.
         foreach (var cam in _settings.OrderedCameras(_service.Cameras))
             Rows.Add(new CameraRowViewModel(cam, _settings, this, SiteLabel(cam)));
+        HasCameras = Rows.Count > 0;
+        RefreshGridMode();
     }
 
     private string? SiteLabel(Camera camera)

@@ -1,0 +1,228 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using QuickProtect.App.Platform;
+using QuickProtect.App.ViewModels;
+using QuickProtect.App.Views;
+using QuickProtect.Core.Services;
+
+namespace QuickProtect.App.Services;
+
+/// <summary>
+/// Wall monitor: the fullscreen grid on a display of its own. It stays while
+/// other apps are used, keeps the display awake, waits for the display to come
+/// back when it is unplugged, and resumes at the next launch. Port of the macOS
+/// <c>AppDelegate+WallMonitor</c>.
+/// </summary>
+public sealed class WallMonitorController : IDisposable
+{
+    /// <param name="Id">Identifies the display across restarts: its connector
+    /// (<c>DP-1</c>), the one name both X11 and Hyprland know it by.</param>
+    public sealed record Display(string Id, string Name, PixelRect Bounds);
+
+    /// <summary>What to do about the panel, given the setting and the connected displays.</summary>
+    internal enum Step { Nothing, Open, Move, Suspend }
+
+    /// <param name="current">Where the wall monitor fills the display right now; null when it isn't up.</param>
+    internal static (Step Step, Display? Display) Next(string? setting, IReadOnlyList<Display> displays,
+        bool active, PixelRect? current)
+    {
+        if (setting == null) return (Step.Nothing, null);
+        if (displays.FirstOrDefault(d => d.Id == setting) is not { } display)
+            return (active ? Step.Suspend : Step.Nothing, null);
+        if (!active) return (Step.Open, display);
+        return current == display.Bounds ? (Step.Nothing, display) : (Step.Move, display);
+    }
+
+    /// <summary>
+    /// How long a wall monitor closed through the window manager is remembered.
+    /// Some desktops (Omarchy) close every window right before they log out or
+    /// shut down, which must not end the mode; SUPER+W must.
+    /// </summary>
+    private static readonly TimeSpan ClosedByWindowManagerGrace = TimeSpan.FromSeconds(20);
+
+    private readonly AppSettings _settings;
+    private readonly Func<MainWindow?> _panel;
+    private readonly Func<MainWindow> _openPanel;
+    private readonly DisplaySleepInhibitor _awake = new();
+    /// <summary>Never shown; Avalonia only lists displays through a window.</summary>
+    private readonly Window _probe = new();
+    private readonly IDisposable? _hyprlandEvents;
+    private DispatcherTimer? _reconcile;
+    private DispatcherTimer? _forget;
+    private bool _active;
+    private bool _keepSetting;
+    private bool _closedByWindowManager;
+    private bool _quitting;
+
+    /// <summary>The setting, the displays or the state changed (menus).</summary>
+    public event EventHandler? Changed;
+
+    /// <param name="openPanel">Shows the panel (creating it if need be) and returns it.</param>
+    public WallMonitorController(AppSettings settings, Func<MainWindow?> panel, Func<MainWindow> openPanel)
+    {
+        _settings = settings;
+        _panel = panel;
+        _openPanel = openPanel;
+        _probe.Screens.Changed += (_, _) => ScheduleReconcile();
+        _hyprlandEvents = Hyprland.Subscribe((name, _) =>
+        {
+            if (name is "monitoraddedv2" or "monitorremovedv2") Dispatcher.UIThread.Post(ScheduleReconcile);
+        });
+        // After launch has settled, like --open-panel.
+        ScheduleReconcile();
+    }
+
+    public bool IsActive => _active;
+    public bool IsActiveOn(string display) => _active && _settings.WallMonitorDisplay == display;
+
+    public IReadOnlyList<Display> Displays()
+        => Name(_probe.Screens.All.Select(s => (s.DisplayName, s.Bounds)));
+
+    /// <summary>Two displays of the same name get a number, in the desktop's order.</summary>
+    internal static IReadOnlyList<Display> Name(IEnumerable<(string? Name, PixelRect Bounds)> screens)
+    {
+        var seen = new Dictionary<string, int>();
+        var result = new List<Display>();
+        foreach (var (name, bounds) in screens)
+        {
+            var label = string.IsNullOrWhiteSpace(name) ? $"{bounds.Width} × {bounds.Height}" : name;
+            seen[label] = seen.GetValueOrDefault(label) + 1;
+            if (seen[label] > 1) label = $"{label} ({seen[label]})";
+            result.Add(new Display(label, label, bounds));
+        }
+        return result;
+    }
+
+    /// <summary>A display that isn't the wall monitor's, for windows opened meanwhile.</summary>
+    public Display? DisplayBeside => Displays().FirstOrDefault(d => d.Id != _settings.WallMonitorDisplay);
+
+    /// <summary>Starts the wall monitor on a display, or ends it when it is there already.</summary>
+    public void Toggle(string display)
+    {
+        StopForgetting();
+        if (IsActiveOn(display))
+        {
+            _panel()?.Hide();
+            return;
+        }
+        Suspend();
+        _settings.WallMonitorDisplay = display;
+        Reconcile();
+    }
+
+    public void TurnOff()
+    {
+        StopForgetting();
+        _settings.WallMonitorDisplay = null;
+        if (_active) _panel()?.Hide();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The app is quitting: windows closing from here on don't end the mode.</summary>
+    public void Quitting()
+    {
+        _quitting = true;
+        StopForgetting();
+    }
+
+    /// <summary>The window manager asked the panel to close; <see cref="PanelHidden"/> follows.</summary>
+    public void ClosedByWindowManager() => _closedByWindowManager = _active;
+
+    /// <summary>The panel is gone, whoever closed it. That ends the mode, unless it only waits for its display.</summary>
+    public void PanelHidden()
+    {
+        var graceful = _closedByWindowManager;
+        _closedByWindowManager = false;
+        if (!_active) return;
+        _active = false;
+        if (_panel()?.DataContext is MainViewModel vm) vm.IsWallMonitor = false;
+        _awake.Stop();
+        if (!_keepSetting && !_quitting)
+        {
+            if (graceful) ForgetLater();
+            else _settings.WallMonitorDisplay = null;
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Suspend()
+    {
+        _keepSetting = true;
+        _panel()?.Hide();
+        _keepSetting = false;
+    }
+
+    private void ForgetLater()
+    {
+        _forget = new DispatcherTimer { Interval = ClosedByWindowManagerGrace };
+        _forget.Tick += (_, _) =>
+        {
+            StopForgetting();
+            _settings.WallMonitorDisplay = null;
+            Changed?.Invoke(this, EventArgs.Empty);
+        };
+        _forget.Start();
+    }
+
+    private void StopForgetting()
+    {
+        _forget?.Stop();
+        _forget = null;
+    }
+
+    /// <summary>Displays come and go in bursts; look once they have settled.</summary>
+    private void ScheduleReconcile()
+    {
+        if (_reconcile == null)
+        {
+            _reconcile = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _reconcile.Tick += (_, _) =>
+            {
+                _reconcile.Stop();
+                Reconcile();
+            };
+        }
+        _reconcile.Stop();
+        _reconcile.Start();
+    }
+
+    /// <summary>Brings the wall monitor in line with the setting and the connected displays.</summary>
+    private void Reconcile()
+    {
+        if (_quitting || _forget != null || !_settings.HasCompletedOnboarding) return;
+        var (step, display) = Next(_settings.WallMonitorDisplay, Displays(), _active, _panel()?.WallMonitorBounds);
+        switch (step)
+        {
+            case Step.Suspend:
+                Log.Line("[WallMonitor] its display is gone; waiting for it to come back");
+                Suspend();
+                break;
+            case Step.Move:
+                _panel()?.FillDisplay(display!);
+                break;
+            case Step.Open:
+                Log.Line($"[WallMonitor] showing the cameras on {display!.Id}");
+                _panel()?.Hide(); // an open panel starts over on that display
+                _active = true;
+                var panel = _openPanel();
+                if (panel.DataContext is MainViewModel vm)
+                {
+                    vm.ExitFocus();
+                    vm.IsWallMonitor = true;
+                }
+                panel.FillDisplay(display);
+                _awake.Start();
+                break;
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Dispose()
+    {
+        _reconcile?.Stop();
+        StopForgetting();
+        _hyprlandEvents?.Dispose();
+        _awake.Dispose();
+    }
+}

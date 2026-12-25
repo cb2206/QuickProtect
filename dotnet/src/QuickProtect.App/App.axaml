@@ -131,6 +131,7 @@
 
       <!-- Accent-derived brushes (same in both variants). Defaults for the stock
            blue; App.ApplyAccent overwrites these at startup and on accent change. -->
+      <SolidColorBrush x:Key="QpStatusOrange" Color="#FFFF9F0A" />
       <SolidColorBrush x:Key="QpAccent" Color="#FF0A84FF" />
       <SolidColorBrush x:Key="QpAccentSurface" Color="#3B0A84FF" />
       <SolidColorBrush x:Key="QpAccentStrong" Color="#CC0A84FF" />

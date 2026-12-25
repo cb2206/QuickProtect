@@ -13,7 +13,6 @@
   <data name="App replacement failed: %@" xml:space="preserve"><value>Vervangen van app mislukt: %@</value></data>
   <data name="Appearance" xml:space="preserve"><value>Weergave</value></data>
   <data name="Auto" xml:space="preserve"><value>Auto</value></data>
-  <data name="Auto streams low quality in the grid and high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile." xml:space="preserve"><value>Auto streamt in lage kwaliteit in het raster en in hoge kwaliteit wanneer een camera vergroot is — dat bespaart CPU en bandbreedte. Overschrijf dit per camera door rechts te klikken op de tegel.</value></data>
   <data name="Automatically start QuickProtect when you log in." xml:space="preserve"><value>Start QuickProtect automatisch wanneer je inlogt.</value></data>
   <data name="Back" xml:space="preserve"><value>Terug</value></data>
   <data name="Back to grid (Esc)" xml:space="preserve"><value>Terug naar raster (Esc)</value></data>
@@ -333,4 +332,24 @@ QuickProtect.</value></data>
   <data name="Camera panel" xml:space="preserve"><value>Camerapaneel</value></data>
   <data name="Keep the panel open" xml:space="preserve"><value>Paneel open houden</value></data>
   <data name="Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open." xml:space="preserve"><value>Ergens anders klikken sluit het niet meer. Het blijft boven andere vensters en opent weer waar je het liet. Sluit het met de sluitknop, het QuickProtect-pictogram of de sneltoets. De camera's blijven streamen zolang het open is.</value></data>
+  <data name="Layout" xml:space="preserve"><value>Indeling</value></data>
+  <data name="Fit All Cameras" xml:space="preserve"><value>Alles passend</value></data>
+  <data name="One Large Camera" xml:space="preserve"><value>Eén grote camera</value></data>
+  <data name="Custom Sizes" xml:space="preserve"><value>Eigen formaten</value></data>
+  <data name="Show as Large Camera" xml:space="preserve"><value>Als grote camera tonen</value></data>
+  <data name="Show all cameras fullscreen (F)" xml:space="preserve"><value>Alle camera's op volledig scherm tonen (F)</value></data>
+  <data name="Exit fullscreen (F)" xml:space="preserve"><value>Volledig scherm sluiten (F)</value></data>
+  <data name="Wall Monitor" xml:space="preserve"><value>Wandmonitor</value></data>
+  <data name="Turn Off" xml:space="preserve"><value>Uitschakelen</value></data>
+  <data name="Match the panel to the cameras" xml:space="preserve"><value>Paneel aan de camera's aanpassen</value></data>
+  <data name="The panel takes the shape of the grid, so no empty bars remain around your cameras." xml:space="preserve"><value>Het paneel neemt de vorm van het raster aan, zodat er geen lege randen rond je camera's blijven.</value></data>
+  <data name="Highlight activity" xml:space="preserve"><value>Activiteit markeren</value></data>
+  <data name="Outlines a camera in the grid while it reports motion, a detection or a doorbell ring." xml:space="preserve"><value>Omlijnt een camera in het raster zolang die beweging, een detectie of een deurbel meldt.</value></data>
+  <data name="Doorbell ring" xml:space="preserve"><value>Er wordt aangebeld</value></data>
+  <data name="Person detected" xml:space="preserve"><value>Persoon gedetecteerd</value></data>
+  <data name="Vehicle detected" xml:space="preserve"><value>Voertuig gedetecteerd</value></data>
+  <data name="Animal detected" xml:space="preserve"><value>Dier gedetecteerd</value></data>
+  <data name="Package detected" xml:space="preserve"><value>Pakket gedetecteerd</value></data>
+  <data name="Motion detected" xml:space="preserve"><value>Beweging gedetecteerd</value></data>
+  <data name="Auto matches each stream to the size of its tile and uses high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile." xml:space="preserve"><value>Auto stemt elke stream af op de grootte van de tegel en gebruikt hoge kwaliteit wanneer een camera is vergroot – dat spaart CPU en bandbreedte. Per camera aan te passen door met rechts op de tegel te klikken.</value></data>
 </root>

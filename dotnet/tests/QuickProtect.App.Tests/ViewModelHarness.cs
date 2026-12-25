@@ -29,6 +29,33 @@ internal sealed class ViewModelHarness : IDisposable
 
     static ViewModelHarness() => CameraTileViewModel.Streams = static () => Streams;
 
+    /// <summary>
+    /// Lets tiles stream from <paramref name="allocator"/> until disposed, still
+    /// without opening FFmpeg. Bodies in <see cref="UiThread.Run"/> run one at a
+    /// time, so no other test sees it.
+    /// </summary>
+    public static IDisposable StreamsFrom(IStreamAllocator allocator) => new StreamsOverride(allocator);
+
+    private sealed class StreamsOverride : IDisposable
+    {
+        private readonly VideoStreamCoordinator _coordinator;
+
+        public StreamsOverride(IStreamAllocator allocator)
+        {
+            _coordinator = new VideoStreamCoordinator(allocator)
+            {
+                ClientFactory = static () => new VideoStreamClient { SessionOverride = static _ => false }
+            };
+            CameraTileViewModel.Streams = () => _coordinator;
+        }
+
+        public void Dispose()
+        {
+            CameraTileViewModel.Streams = static () => Streams;
+            _coordinator.Dispose();
+        }
+    }
+
     private sealed class NoStreams : IStreamAllocator
     {
         public Task<(string url, string quality)?> CreateRtspStreamUrlAsync(Camera camera, string quality)

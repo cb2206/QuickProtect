@@ -46,7 +46,7 @@ public class HyprlandTests
             ]
             """;
         var monitor = Hyprland.ParseFocusedMonitor(json);
-        Assert.Equal(new Hyprland.Monitor("eDP-1", 3024, 1964, 2.0, 0, 32, 0, 0), monitor);
+        Assert.Equal(new Hyprland.Monitor("eDP-1", 3024, 1964, 2.0, 0, 32, 0, 0, Focused: true), monitor);
     }
 
     [Fact]
@@ -71,5 +71,31 @@ public class HyprlandTests
             """;
         Assert.Equal(new Hyprland.Client("0xccc", true), Hyprland.FindClient(json, 42, "Front Door"));
         Assert.Null(Hyprland.FindClient(json, 42, "Garage"));
+    }
+
+    /// <summary>What the wall monitor goes by: which monitor is which, and which workspace it shows.</summary>
+    [Fact]
+    public void MonitorsCarryTheirIdAndWorkspace()
+    {
+        const string json = """
+            [
+              {"id":1,"name":"DP-1","width":2560,"height":1440,"scale":1.0,"focused":true,"activeWorkspace":{"id":4,"name":"4"}},
+              {"id":2,"name":"HDMI-A-1","width":1920,"height":1080,"scale":1.0,"focused":false,"activeWorkspace":{"id":7,"name":"7"}}
+            ]
+            """;
+        Assert.Equal(new[] { ("DP-1", 1, 4), ("HDMI-A-1", 2, 7) },
+            Hyprland.ParseMonitors(json).Select(m => (m.Name, m.Id, m.Workspace)));
+    }
+
+    /// <summary>1 is maximized, which is not what the wall monitor asked for.</summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    public void ClientKnowsItsMonitorAndWhetherItIsFullscreen(int state, bool fullscreen)
+    {
+        var json = $$"""[{"address":"0xa","pid":42,"title":"QuickProtect","pinned":false,"fullscreen":{{state}},"monitor":3}]""";
+        Assert.Equal(new Hyprland.Client("0xa", false, fullscreen, 3), Hyprland.FindClient(json, 42, "QuickProtect"));
     }
 }

@@ -13,7 +13,6 @@
   <data name="App replacement failed: %@" xml:space="preserve"><value>Error al reemplazar la app: %@</value></data>
   <data name="Appearance" xml:space="preserve"><value>Apariencia</value></data>
   <data name="Auto" xml:space="preserve"><value>Auto</value></data>
-  <data name="Auto streams low quality in the grid and high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile." xml:space="preserve"><value>Auto transmite en baja calidad en la cuadrícula y en alta calidad cuando se amplía una cámara, lo que ahorra CPU y ancho de banda. Anula este ajuste por cámara haciendo clic derecho en su mosaico.</value></data>
   <data name="Automatically start QuickProtect when you log in." xml:space="preserve"><value>Iniciar QuickProtect automáticamente al iniciar sesión.</value></data>
   <data name="Back" xml:space="preserve"><value>Atrás</value></data>
   <data name="Back to grid (Esc)" xml:space="preserve"><value>Volver a la cuadrícula (Esc)</value></data>
@@ -333,4 +332,24 @@ QuickProtect.</value></data>
   <data name="Camera panel" xml:space="preserve"><value>Panel de cámaras</value></data>
   <data name="Keep the panel open" xml:space="preserve"><value>Mantener el panel abierto</value></data>
   <data name="Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open." xml:space="preserve"><value>Hacer clic fuera ya no lo cierra. Se mantiene sobre las demás ventanas y se vuelve a abrir donde lo dejaste. Ciérralo con su botón de cerrar, el icono de QuickProtect o el atajo de teclado. Sus cámaras siguen transmitiendo mientras está abierto.</value></data>
+  <data name="Layout" xml:space="preserve"><value>Disposición</value></data>
+  <data name="Fit All Cameras" xml:space="preserve"><value>Ajustar todas</value></data>
+  <data name="One Large Camera" xml:space="preserve"><value>Una cámara grande</value></data>
+  <data name="Custom Sizes" xml:space="preserve"><value>Tamaños propios</value></data>
+  <data name="Show as Large Camera" xml:space="preserve"><value>Mostrar como cámara grande</value></data>
+  <data name="Show all cameras fullscreen (F)" xml:space="preserve"><value>Mostrar todas las cámaras a pantalla completa (F)</value></data>
+  <data name="Exit fullscreen (F)" xml:space="preserve"><value>Salir de pantalla completa (F)</value></data>
+  <data name="Wall Monitor" xml:space="preserve"><value>Monitor de pared</value></data>
+  <data name="Turn Off" xml:space="preserve"><value>Desactivar</value></data>
+  <data name="Match the panel to the cameras" xml:space="preserve"><value>Adaptar el panel a las cámaras</value></data>
+  <data name="The panel takes the shape of the grid, so no empty bars remain around your cameras." xml:space="preserve"><value>El panel toma la forma de la cuadrícula, sin franjas vacías alrededor de tus cámaras.</value></data>
+  <data name="Highlight activity" xml:space="preserve"><value>Resaltar la actividad</value></data>
+  <data name="Outlines a camera in the grid while it reports motion, a detection or a doorbell ring." xml:space="preserve"><value>Enmarca una cámara en la cuadrícula mientras notifica movimiento, una detección o una llamada al timbre.</value></data>
+  <data name="Doorbell ring" xml:space="preserve"><value>Llaman al timbre</value></data>
+  <data name="Person detected" xml:space="preserve"><value>Persona detectada</value></data>
+  <data name="Vehicle detected" xml:space="preserve"><value>Vehículo detectado</value></data>
+  <data name="Animal detected" xml:space="preserve"><value>Animal detectado</value></data>
+  <data name="Package detected" xml:space="preserve"><value>Paquete detectado</value></data>
+  <data name="Motion detected" xml:space="preserve"><value>Movimiento detectado</value></data>
+  <data name="Auto matches each stream to the size of its tile and uses high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile." xml:space="preserve"><value>Auto adapta cada transmisión al tamaño de su mosaico y usa calidad alta cuando se amplía una cámara, para ahorrar CPU y ancho de banda. Cámbialo por cámara con clic derecho en su mosaico.</value></data>
 </root>

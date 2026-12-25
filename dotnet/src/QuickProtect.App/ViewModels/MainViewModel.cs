@@ -148,15 +148,103 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (token == _toastToken) StatusToast = null;
     }
 
-    /// <summary>Current grid viewport width; tiles are sized as column spans of it.</summary>
-    private double _gridWidth;
+    // MARK: - Grid layout
+
+    /// <summary>Space the view has for tiles, and how many screen pixels one unit covers.</summary>
+    private GridSize _viewport;
+    private double _scale = 1;
+    private readonly GridQualityBoard _qualityBoard = new();
+
+    /// <summary>How the active profile arranges its cameras.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LayoutIcon))]
+    private GridMode _gridMode;
+
+    public Avalonia.Media.Geometry? LayoutIcon => Views.Icons.Find(LayoutIconKey(GridMode));
+
+    /// <summary>Height of the scrolled content.</summary>
+    [ObservableProperty] private double _gridContentHeight;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GridScrollBar))]
+    private bool _gridScrolls;
+    public Avalonia.Controls.Primitives.ScrollBarVisibility GridScrollBar => GridScrolls
+        ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+        : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+
+    /// <summary>Cameras, layout or picture shapes changed: the panel may need another shape.</summary>
+    public event EventHandler? GridShapeChanged;
+
+    // MARK: - Fullscreen (the window keeps these up to date)
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeaderVisible))]
+    [NotifyPropertyChangedFor(nameof(FullscreenToolTip))]
+    private bool _isFullscreen;
+
+    /// <summary>The fullscreen grid shows its header only while the pointer moves.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeaderVisible))]
+    private bool _fullscreenHeaderVisible;
+
+    public bool HeaderVisible => !IsFullscreen || FullscreenHeaderVisible;
+
+    /// <summary>
+    /// Fullscreen was entered from the grid, so leaving a camera goes back to
+    /// the fullscreen grid instead of the window.
+    /// </summary>
+    public bool FullscreenStartedFromGrid { get; set; }
+
+    /// <summary>The panel fills a display as a wall monitor until it is ended.</summary>
+    [ObservableProperty] private bool _isWallMonitor;
+
+    public string FullscreenToolTip
+        => Localization.Loc.Get(IsFullscreen ? "Exit fullscreen (F)" : "Show all cameras fullscreen (F)");
+
+    partial void OnIsFullscreenChanged(bool value)
+    {
+        FullscreenHeaderVisible = false;
+        // The search box is out of sight there; a filter would just be missing cameras.
+        if (value) SearchQuery = "";
+    }
+
+    // MARK: - Panel visibility
+
+    private bool _panelHidden;
+
+    /// <summary>The panel appeared: streams start, and the event feeds with them.</summary>
+    public void PanelShown()
+    {
+        _panelHidden = false;
+        StartAll();
+        StartBitrateUpdates();
+        UpdateActivityWatch();
+    }
+
+    public void PanelHidden()
+    {
+        _panelHidden = true;
+        StopBitrateUpdates();
+        UpdateActivityWatch();
+    }
+
+    /// <summary>Highlights need the event feeds only while a grid is on screen.</summary>
+    private void UpdateActivityWatch() => _service.WatchActivity(!_panelHidden && _settings.HighlightActivity);
+
+    private void ApplyActivity()
+    {
+        foreach (var tile in Tiles) tile.Activity = ActivityOf(tile);
+    }
+
+    private ActivityKind? ActivityOf(CameraTileViewModel tile)
+        => _settings.HighlightActivity && _service.Activity.TryGetValue(tile.Camera.Id, out var kind) ? kind : null;
 
     public MainViewModel(ProtectHub service, AppSettings settings)
     {
         _service = service;
         _settings = settings;
-        // Nominal width until the view reports its real viewport (first layout pass).
-        _gridWidth = settings.PanelSize()?.Width ?? 760;
+        // Nominal size until the view reports its real viewport (first layout pass).
+        var size = settings.PanelSize() ?? (760, 520);
+        _viewport = new GridSize(size.Width, size.Height);
         _service.PropertyChanged += OnServiceChanged;
         _settings.PropertyChanged += OnSettingsChanged;
         ErrorMessage = IssuesText();
@@ -165,13 +253,92 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RebuildTiles();
     }
 
-    /// <summary>Reflow all tiles for a new grid viewport width (view SizeChanged).</summary>
-    public void SetGridWidth(double width)
+    /// <summary>The view's space for tiles changed.</summary>
+    public void SetGridViewport(double width, double height, double scale)
     {
-        if (width <= 0 || Math.Abs(width - _gridWidth) < 0.5) return;
-        _gridWidth = width;
-        foreach (var tile in Tiles) tile.ApplyTileSize(width);
+        if (width <= 0 || height <= 0) return;
+        var viewport = new GridSize(width, height);
+        if (viewport == _viewport && scale.Equals(_scale)) return;
+        _viewport = viewport;
+        _scale = scale;
+        LayoutTiles();
     }
+
+    /// <summary>
+    /// Gives every tile its place, and with it the quality its size calls for.
+    /// Tiles the search filters out take no room.
+    /// </summary>
+    private void LayoutTiles()
+    {
+        GridMode = _settings.GridModeFor(Tiles.Select(t => t.Camera));
+        var shown = Tiles.Where(t => t.MatchesSearch).ToList();
+        var layout = _settings.GridLayoutFor(shown.Select(t => t.Camera).ToList(), _viewport, GridMode);
+        foreach (var tile in Tiles)
+            tile.Place(tile.MatchesSearch ? layout.Frames.GetValueOrDefault(tile.Camera.Id) : default);
+        GridContentHeight = layout.ContentSize.Height;
+        GridScrolls = layout.Scrolls;
+
+        // Frozen while a camera is focused: nobody sees the others, and they
+        // return to the size they had.
+        if (IsFocusMode || layout.Frames.Count == 0) return;
+        _qualityBoard.Update(layout.Frames, _scale);
+        for (var i = 0; i < shown.Count; i++)
+            shown[i].SetGridQuality(_qualityBoard.QualityFor(shown[i].Camera.Id), i);
+    }
+
+    private void OnGridChanged()
+    {
+        LayoutTiles();
+        GridShapeChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// <paramref name="requested"/>, the size the user gave the panel, without
+    /// the empty bars the grid would leave in it. <paramref name="chromeHeight"/>
+    /// is everything above the grid.
+    /// </summary>
+    public GridSize ShapedPanelSize(GridSize requested, double chromeHeight, GridSize minimum)
+    {
+        if (!_settings.ShapePanelToGrid || !ShowGrid) return requested;
+        // All of the profile's cameras: the panel doesn't jump while searching.
+        var cameras = Tiles.Select(t => t.Camera).ToList();
+        var mode = _settings.GridModeFor(cameras);
+        if (mode == GridMode.Custom) return requested;
+        return PanelShape.SettledSize(requested, size => PanelShape.ShapedSize(size, chromeHeight,
+            _settings.GridLayoutFor(cameras, new GridSize(size.Width, size.Height - chromeHeight), mode), minimum));
+    }
+
+    // Order and icons of the layout menu.
+    public static IReadOnlyList<GridMode> GridModes { get; } = [GridMode.Fit, GridMode.Featured, GridMode.Custom];
+
+    public static string LayoutName(GridMode mode) => mode switch
+    {
+        GridMode.Featured => Localization.Loc.Get("One Large Camera"),
+        GridMode.Custom => Localization.Loc.Get("Custom Sizes"),
+        _ => Localization.Loc.Get("Fit All Cameras")
+    };
+
+    public static string LayoutIconKey(GridMode mode) => mode switch
+    {
+        GridMode.Featured => "Icon.LayoutFeatured",
+        GridMode.Custom => "Icon.LayoutCustom",
+        _ => "Icon.Grid"
+    };
+
+    public void SetGridMode(GridMode mode) => _settings.SetGridMode(mode);
+
+    /// <summary>The large camera of the "One Large Camera" layout; null in the others.</summary>
+    public string? LargeCameraId
+    {
+        get
+        {
+            if (GridMode != GridMode.Featured) return null;
+            var saved = _settings.FeaturedCameraId();
+            return Tiles.Any(t => t.Camera.Id == saved) ? saved : Tiles.FirstOrDefault()?.Camera.Id;
+        }
+    }
+
+    public void ShowAsLargeCamera(CameraTileViewModel tile) => _settings.SetFeaturedCamera(tile.Camera.Id);
 
     private void RebuildProfiles()
     {
@@ -198,6 +365,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             tile.MatchesSearch = q.Length == 0
                 || tile.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                 || (tile.SiteBadge?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false);
+        LayoutTiles();
     }
 
     private static string? Localize(string? message) => message is null ? null : Localization.Loc.Get(message);
@@ -223,6 +391,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             switch (e.PropertyName)
             {
                 case nameof(ProtectHub.Cameras): RebuildTiles(); break;
+                case nameof(ProtectHub.Activity): ApplyActivity(); break;
                 case nameof(ProtectHub.IsLoading): IsLoading = _service.IsLoading; break;
                 case nameof(ProtectHub.SiteIssues): ErrorMessage = IssuesText(); break;
                 case nameof(ProtectHub.BlockingCertificateChange): CertificateChange = _service.BlockingCertificateChange; break;
@@ -261,12 +430,38 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Dispatcher.UIThread.Post(ApplySecondaryLensSettings);
             return;
         }
-        if (e.PropertyName is not (nameof(AppSettings.Profiles) or nameof(AppSettings.ActiveProfileId))) return;
-        Dispatcher.UIThread.Post(() =>
+        switch (e.PropertyName)
         {
-            RebuildProfiles();
-            RebuildTiles();
-        });
+            case nameof(AppSettings.Profiles) or nameof(AppSettings.ActiveProfileId):
+                Dispatcher.UIThread.Post(() =>
+                {
+                    RebuildProfiles();
+                    RebuildTiles();
+                });
+                break;
+            // Which cameras, and in which order.
+            case nameof(AppSettings.IsHidden) or nameof(AppSettings.CameraOrder):
+                Dispatcher.UIThread.Post(RebuildTiles);
+                break;
+            // Only where they go and how large they are.
+            case nameof(AppSettings.GridModeFor) or nameof(AppSettings.SizeFor)
+                or nameof(AppSettings.CachedAspectRatio) or nameof(AppSettings.ShapePanelToGrid):
+                Dispatcher.UIThread.Post(OnGridChanged);
+                break;
+            case nameof(AppSettings.DefaultStreamQuality):
+                Dispatcher.UIThread.Post(() =>
+                {
+                    for (var i = 0; i < Tiles.Count; i++) Tiles[i].ScheduleQualitySwitch(i);
+                });
+                break;
+            case nameof(AppSettings.HighlightActivity):
+                Dispatcher.UIThread.Post(() =>
+                {
+                    UpdateActivityWatch();
+                    ApplyActivity();
+                });
+                break;
+        }
     }
 
     /// <summary>
@@ -309,6 +504,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
         // Add/refresh in profile order.
+        var added = new List<CameraTileViewModel>();
         for (var i = 0; i < visible.Count; i++)
         {
             var cam = visible[i];
@@ -320,15 +516,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
             else
             {
-                var tile = new CameraTileViewModel(cam, _service, _settings);
-                tile.ApplyTileSize(_gridWidth);
+                var tile = new CameraTileViewModel(cam, _service, _settings) { GridHidden = IsFocusMode };
+                tile.Activity = ActivityOf(tile);
                 Tiles.Insert(Math.Min(i, Tiles.Count), tile);
-                _ = tile.StartAsync();
+                added.Add(tile);
             }
         }
         HasCameras = Tiles.Count > 0;
         StreamCount = Tiles.Count(t => t.IsOnline);
-        OnSearchQueryChanged(SearchQuery); // re-apply filter to any new tiles
+        OnSearchQueryChanged(SearchQuery); // re-apply filter to any new tiles, and lay all of them out
+        // Only now do the new ones know their size, and with it their quality.
+        // A hidden panel starts its streams when it opens.
+        if (!_panelHidden) StartInTurns(added);
+        GridShapeChanged?.Invoke(this, EventArgs.Empty);
 
         // The focus tile isn't in Tiles — refresh it too so the PTZ overlay
         // appears once capability enrichment lands mid-focus. A focused camera
@@ -380,11 +580,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     public void SetTileSize(CameraTileViewModel tile, AppSettings.CameraSize? size)
-    {
-        _settings.SetSize(size, tile.Camera.Id);
-        RebuildTiles();
-        _ = tile.StartAsync(); // auto quality resolves differently for Large tiles
-    }
+        => _settings.SetSize(size, tile.Camera.Id);
 
     public AppSettings.CameraSize? SizeFor(CameraTileViewModel tile) => _settings.SizeFor(tile.Camera.Id);
 
@@ -423,6 +619,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var from = Tiles.IndexOf(tile);
         var to = Tiles.IndexOf(target);
         if (from < 0 || to < 0 || from == to) return;
+
+        // Dragging onto (or away) the large tile trades places with it.
+        if (LargeCameraId is { } large && (target.Camera.Id == large || tile.Camera.Id == large))
+        {
+            _settings.SetFeaturedCamera(target.Camera.Id == large ? tile.Camera.Id : target.Camera.Id);
+            return;
+        }
         Tiles.Move(from, to);
 
         var full = _settings.OrderedCameras(_service.Cameras).Select(c => c.Id).ToList();
@@ -445,6 +648,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         // Grid streams keep running (shared clients): the focus tile adopts the
         // camera's live stream instantly and upgrades its quality in place, and
         // returning to the grid is immediate — the macOS behavior.
+        foreach (var tile in Tiles) tile.GridHidden = true;
         var ft = new CameraTileViewModel(camera, _service, _settings);
         ft.SetFocused(true);
         FocusTile = ft;
@@ -481,6 +685,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         FocusTile = null;
         pip?.Dispose();
         ft.Dispose(); // releases the high-quality desire → shared stream settles back down
+        foreach (var tile in Tiles) tile.GridHidden = false;
+        // The panel may have changed meanwhile; tiles that need another quality take turns.
+        OnGridChanged();
     }
 
     /// <summary>
@@ -513,13 +720,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void StartAll()
     {
         if (IsFocusMode) { _ = FocusTile!.StartAsync(); if (SecondaryTile is { } s) _ = s.StartAsync(); return; }
-        var index = 0;
-        foreach (var tile in Tiles)
+        StartInTurns(Tiles.ToList());
+    }
+
+    /// <summary>Each start may be a request, and the console takes only 10 a second.</summary>
+    private void StartInTurns(IReadOnlyList<CameraTileViewModel> tiles)
+    {
+        for (var i = 0; i < tiles.Count; i++)
         {
-            var delay = Math.Min(index++, 12) * 90;
-            if (delay == 0) { _ = tile.StartAsync(); continue; }
-            var t = tile;
-            _ = Task.Delay(delay).ContinueWith(_ => Dispatcher.UIThread.Post(() => _ = t.StartAsync()));
+            var tile = tiles[i];
+            if (i == 0) { _ = tile.StartAsync(); continue; }
+            _ = Task.Delay(Math.Min(i, 12) * 90).ContinueWith(_ => Dispatcher.UIThread.Post(() =>
+            {
+                // Hidden, or removed from the grid, in the meantime.
+                if (!_panelHidden && Tiles.Contains(tile)) _ = tile.StartAsync();
+            }));
         }
     }
 

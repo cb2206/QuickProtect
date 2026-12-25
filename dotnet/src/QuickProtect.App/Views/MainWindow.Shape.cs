@@ -1,0 +1,172 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using QuickProtect.App.Platform;
+using QuickProtect.Core.Models;
+using QuickProtect.Core.Services;
+
+namespace QuickProtect.App.Views;
+
+// The panel takes the shape of the camera grid, so no empty bars remain.
+//
+// The size the user gave the panel (_requested) and the size it has are kept
+// apart: shaping always starts from the former, so the panel doesn't shrink a
+// little more with every change, and only the former is saved. A window
+// manager reports every resize the same way, whoever asked for it, so a size
+// is taken for the user's once it has settled and isn't the one set here.
+public partial class MainWindow
+{
+    private static readonly GridSize MinimumPanelSize = new(400, 300);
+
+    /// <summary>Quiet time after the last change. A window manager's own resize
+    /// (GNOME, KDE) doesn't say when the drag ends, so it gets longer.</summary>
+    private static readonly TimeSpan ShapeDelay = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan ForeignResizeDelay = TimeSpan.FromMilliseconds(700);
+
+    private GridSize _requested;
+    /// <summary>The size last set here (or accepted from the user).</summary>
+    private GridSize _applied;
+    /// <summary>The window is coming back from fullscreen or maximized: its size is nobody's choice.</summary>
+    private bool _returningToNormal;
+    /// <summary>Everything above the grid; a guess until the first layout pass.</summary>
+    private double _chromeHeight = 53;
+    /// <summary>Where the overlay was centered; it recenters while it is still there.</summary>
+    private PixelPoint? _centeredAt;
+    private DispatcherTimer? _shapeTimer;
+
+    private void InitializeShape()
+    {
+        // The per-profile panel size (macOS persists panel geometry).
+        _requested = AppSettings.Shared.PanelSize() is { } saved
+            ? new GridSize(saved.Width, saved.Height) : new GridSize(Width, Height);
+        SetSize(_requested);
+        SizeChanged += (_, _) => ScheduleShape(IsOverlay ? ShapeDelay : ForeignResizeDelay);
+        Grips.ResizeEnded += (_, _) => ScheduleShape(ShapeDelay);
+    }
+
+    private void ScheduleShape(TimeSpan delay)
+    {
+        _shapeTimer ??= new DispatcherTimer(ShapeDelay, DispatcherPriority.Background, (_, _) =>
+        {
+            _shapeTimer?.Stop();
+            Shape();
+        });
+        _shapeTimer.Stop();
+        _shapeTimer.Interval = delay;
+        _shapeTimer.Start();
+    }
+
+    /// <summary>
+    /// Lets the panel take the grid's shape, unless something else decides its
+    /// size right now: a drag, fullscreen, the wall monitor on its way to its
+    /// display, or a single camera filling it.
+    /// </summary>
+    private void Shape()
+    {
+        if (!IsVisible || WindowState != WindowState.Normal || Grips.IsResizing || Vm is { IsWallMonitor: true }) return;
+        var refused = TakeUserSize();
+        _returningToNormal = false;
+        if (Vm is not { } vm) return;
+        var target = vm.IsFocusMode ? _requested : ShapedSize();
+        // The window manager won't have this size (a tiled window): asking
+        // again would go on forever.
+        if (refused && Same(target, _applied)) return;
+        var current = new GridSize(ClientSize.Width, ClientSize.Height);
+        if (Same(target, current)) return;
+        SetSize(target);
+        MoveForSize(target);
+    }
+
+    private GridSize ShapedSize() => Vm?.ShapedPanelSize(_requested, _chromeHeight, MinimumPanelSize) ?? _requested;
+
+    private static bool Same(GridSize a, GridSize b)
+        => Math.Abs(a.Width - b.Width) <= 1 && Math.Abs(a.Height - b.Height) <= 1;
+
+    /// <summary>
+    /// Takes over a size the user gave the window since the last one set here.
+    /// True when it is the same as before: the window went back to it by itself.
+    /// </summary>
+    private bool TakeUserSize()
+    {
+        var size = new GridSize(ClientSize.Width, ClientSize.Height);
+        if (_returningToNormal || Same(size, _applied)) return false;
+        if (Same(size, _requested)) return true;
+        _requested = size;
+        _applied = size;
+        _centeredAt = null; // arranged by hand: it stays where it is
+        AppSettings.Shared.SetPanelSize(size.Width, size.Height);
+        return false;
+    }
+
+    private void SetSize(GridSize size)
+    {
+        _applied = size;
+        Width = size.Width;
+        Height = size.Height;
+    }
+
+    /// <summary>A popover stays in its corner; a panel that stays open keeps its own, as long as it fits the screen.</summary>
+    private void MoveForSize(GridSize size)
+    {
+        if (IsOverlay && _centeredAt == Position)
+        {
+            PositionAsOverlay();
+            if (_placedAt != null) _placedAt = Position;
+            return;
+        }
+        if (!KeepsOpen)
+        {
+            PositionNearTray();
+            return;
+        }
+        if (Screens.ScreenFromWindow(this) is not { } screen) return;
+        var area = IsOverlay ? OverlayArea(screen) : screen.WorkingArea;
+        var k = screen.Scaling;
+        var frame = PanelShape.ResizedFrame(
+            new GridRect(Position.X, Position.Y, 0, 0), new GridSize(size.Width * k, size.Height * k),
+            new GridRect(area.X, area.Y, area.Width, area.Height));
+        var position = new PixelPoint((int)Math.Round(frame.X), (int)Math.Round(frame.Y));
+        if (position != Position) Position = position;
+    }
+
+    /// <summary>The panel is about to appear: in shape from the start.</summary>
+    private void ShapeBeforeShowing()
+    {
+        if (WindowState != WindowState.Normal) return;
+        SetSize(Vm is { IsFocusMode: false } ? ShapedSize() : _requested);
+    }
+
+    private void SaveGeometry()
+    {
+        // Between displays the wall monitor has sizes and positions nobody chose.
+        var normal = WindowState == WindowState.Normal && !_returningToNormal && Vm is not { IsWallMonitor: true };
+        if (normal) TakeUserSize();
+        AppSettings.Shared.SetPanelSize(_requested.Width, _requested.Height);
+        if (KeepsOpen && normal) AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);
+    }
+
+    /// <summary>
+    /// Another profile: it has a panel size of its own, or takes over the
+    /// current one. In fullscreen that is the size to go back to.
+    /// </summary>
+    private void OnProfileSwitched()
+    {
+        if (AppSettings.Shared.PanelSize() is { } saved) _requested = new GridSize(saved.Width, saved.Height);
+        else AppSettings.Shared.SetPanelSize(_requested.Width, _requested.Height);
+        // Whatever the window has now belongs to the profile before it.
+        if (WindowState == WindowState.Normal) _applied = new GridSize(ClientSize.Width, ClientSize.Height);
+        ScheduleShape(ShapeDelay);
+    }
+
+    /// <summary>Grid viewport resize → lay the tiles out again (macOS GeometryReader).</summary>
+    private void GridScroll_SizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        Vm?.SetGridViewport(e.NewSize.Width, e.NewSize.Height, RenderScaling);
+        if (WindowState != WindowState.Normal || Vm is not { IsGridMode: true, IsFullscreen: false }) return;
+        var chrome = ClientSize.Height - e.NewSize.Height;
+        if (chrome <= 0 || Math.Abs(chrome - _chromeHeight) < 0.5) return;
+        // A notice appeared or went away.
+        _chromeHeight = chrome;
+        ScheduleShape(ShapeDelay);
+    }
+}

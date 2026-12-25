@@ -156,7 +156,7 @@
                   <Grid Classes="row" ColumnDefinitions="*,Auto">
                     <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,12,0">
                       <TextBlock Text="{loc:Loc 'Default stream quality'}" Classes="rowLabel" />
-                      <TextBlock Text="{loc:Loc 'Auto streams low quality in the grid and high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile.'}"
+                      <TextBlock Text="{loc:Loc 'Auto matches each stream to the size of its tile and uses high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile.'}"
                                  Classes="rowHint" />
                     </StackPanel>
                     <ComboBox Grid.Column="1" ItemsSource="{Binding QualityOptions}"
@@ -166,17 +166,37 @@
               </Border>
             </StackPanel>
 
-            <StackPanel Spacing="6" IsVisible="{Binding KeepPanelOpenRowVisible}">
+            <StackPanel Spacing="6">
               <TextBlock Text="{loc:Loc 'Camera panel'}" Classes="cardCaption" />
               <Border Classes="card">
                 <StackPanel>
-                  <Grid Classes="row" ColumnDefinitions="*,Auto">
+                  <Grid Classes="row" ColumnDefinitions="*,Auto" IsVisible="{Binding KeepPanelOpenRowVisible}">
                     <StackPanel Grid.Column="0" Spacing="2">
                       <TextBlock Text="{loc:Loc 'Keep the panel open'}" Classes="rowLabel" />
                       <TextBlock Text="{loc:Loc 'Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it\'s open.'}"
                                  Classes="rowHint" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsChecked="{Binding KeepPanelOpen}"
+                                  OnContent="{x:Null}" OffContent="{x:Null}" />
+                  </Grid>
+                  <Border Classes="hairline" IsVisible="{Binding KeepPanelOpenRowVisible}" />
+                  <Grid Classes="row" ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" Spacing="2">
+                      <TextBlock Text="{loc:Loc 'Match the panel to the cameras'}" Classes="rowLabel" />
+                      <TextBlock Text="{loc:Loc 'The panel takes the shape of the grid, so no empty bars remain around your cameras.'}"
+                                 Classes="rowHint" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding ShapePanelToGrid}"
+                                  OnContent="{x:Null}" OffContent="{x:Null}" />
+                  </Grid>
+                  <Border Classes="hairline" />
+                  <Grid Classes="row" ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" Spacing="2">
+                      <TextBlock Text="{loc:Loc 'Highlight activity'}" Classes="rowLabel" />
+                      <TextBlock Text="{loc:Loc 'Outlines a camera in the grid while it reports motion, a detection or a doorbell ring.'}"
+                                 Classes="rowHint" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding HighlightActivity}"
                                   OnContent="{x:Null}" OffContent="{x:Null}" />
                   </Grid>
                 </StackPanel>
@@ -481,6 +501,12 @@
                             Margin="0,0,8,0" />
                     <Button Grid.Column="2" Content="{loc:Loc 'Rename'}" Command="{Binding Layout.RenameProfileCommand}" />
                   </Grid>
+                  <Border Classes="hairline" IsVisible="{Binding Layout.HasCameras}" />
+                  <Grid Classes="row" ColumnDefinitions="*,Auto" IsVisible="{Binding Layout.HasCameras}">
+                    <TextBlock Grid.Column="0" Text="{loc:Loc 'Layout'}" Classes="rowLabel" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding Layout.GridModeNames}"
+                              SelectedIndex="{Binding Layout.GridModeIndex}" MinWidth="200" />
+                  </Grid>
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -508,7 +534,8 @@
                             </Border>
                           </StackPanel>
                           <ComboBox Grid.Column="2" ItemsSource="{Binding SizeOptions}"
-                                    SelectedIndex="{Binding SizeIndex}" Width="110" Margin="0,0,8,0" />
+                                    SelectedIndex="{Binding SizeIndex}" Width="110" Margin="0,0,8,0"
+                                    IsVisible="{Binding ShowsSize}" />
                           <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2">
                             <Button Content="▲" Command="{Binding MoveUpCommand}" Padding="8,2" />
                             <Button Content="▼" Command="{Binding MoveDownCommand}" Padding="8,2" />

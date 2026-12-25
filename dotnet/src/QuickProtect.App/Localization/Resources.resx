@@ -13,7 +13,6 @@
   <data name="App replacement failed: %@" xml:space="preserve"><value>App replacement failed: %@</value></data>
   <data name="Appearance" xml:space="preserve"><value>Appearance</value></data>
   <data name="Auto" xml:space="preserve"><value>Auto</value></data>
-  <data name="Auto streams low quality in the grid and high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile." xml:space="preserve"><value>Auto streams low quality in the grid and high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile.</value></data>
   <data name="Automatically start QuickProtect when you log in." xml:space="preserve"><value>Automatically start QuickProtect when you log in.</value></data>
   <data name="Back" xml:space="preserve"><value>Back</value></data>
   <data name="Back to grid (Esc)" xml:space="preserve"><value>Back to grid (Esc)</value></data>
@@ -333,4 +332,24 @@ QuickProtect.</value></data>
   <data name="Camera panel" xml:space="preserve"><value>Camera panel</value></data>
   <data name="Keep the panel open" xml:space="preserve"><value>Keep the panel open</value></data>
   <data name="Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open." xml:space="preserve"><value>Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open.</value></data>
+  <data name="Layout" xml:space="preserve"><value>Layout</value></data>
+  <data name="Fit All Cameras" xml:space="preserve"><value>Fit All Cameras</value></data>
+  <data name="One Large Camera" xml:space="preserve"><value>One Large Camera</value></data>
+  <data name="Custom Sizes" xml:space="preserve"><value>Custom Sizes</value></data>
+  <data name="Show as Large Camera" xml:space="preserve"><value>Show as Large Camera</value></data>
+  <data name="Show all cameras fullscreen (F)" xml:space="preserve"><value>Show all cameras fullscreen (F)</value></data>
+  <data name="Exit fullscreen (F)" xml:space="preserve"><value>Exit fullscreen (F)</value></data>
+  <data name="Wall Monitor" xml:space="preserve"><value>Wall Monitor</value></data>
+  <data name="Turn Off" xml:space="preserve"><value>Turn Off</value></data>
+  <data name="Match the panel to the cameras" xml:space="preserve"><value>Match the panel to the cameras</value></data>
+  <data name="The panel takes the shape of the grid, so no empty bars remain around your cameras." xml:space="preserve"><value>The panel takes the shape of the grid, so no empty bars remain around your cameras.</value></data>
+  <data name="Highlight activity" xml:space="preserve"><value>Highlight activity</value></data>
+  <data name="Outlines a camera in the grid while it reports motion, a detection or a doorbell ring." xml:space="preserve"><value>Outlines a camera in the grid while it reports motion, a detection or a doorbell ring.</value></data>
+  <data name="Doorbell ring" xml:space="preserve"><value>Doorbell ring</value></data>
+  <data name="Person detected" xml:space="preserve"><value>Person detected</value></data>
+  <data name="Vehicle detected" xml:space="preserve"><value>Vehicle detected</value></data>
+  <data name="Animal detected" xml:space="preserve"><value>Animal detected</value></data>
+  <data name="Package detected" xml:space="preserve"><value>Package detected</value></data>
+  <data name="Motion detected" xml:space="preserve"><value>Motion detected</value></data>
+  <data name="Auto matches each stream to the size of its tile and uses high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile." xml:space="preserve"><value>Auto matches each stream to the size of its tile and uses high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile.</value></data>
 </root>

@@ -24,7 +24,12 @@ public partial class MainWindow : Window
         // "Keep the panel open": no focus-loss dismissal, on top, ✕ in the
         // header. Applies at once when the setting changes.
         ApplyKeepOpen();
-        PositionChanged += (_, _) => ScheduleGeometrySave();
+        InitializeShape();
+        PositionChanged += (_, _) =>
+        {
+            CorrectPosition();
+            ScheduleGeometrySave();
+        };
         SizeChanged += (_, _) => ScheduleGeometrySave();
         QuickProtect.Core.Services.AppSettings.Shared.PropertyChanged += OnSettingChanged;
         Closed += (_, _) => QuickProtect.Core.Services.AppSettings.Shared.PropertyChanged -= OnSettingChanged;
@@ -36,32 +41,40 @@ public partial class MainWindow : Window
         // Focus-mode hotkeys run in the tunnel phase: a control that kept keyboard
         // focus from grid mode (e.g. the search TextBox, which eats arrow keys for
         // caret movement) must never swallow PTZ/shortcut keys.
-        AddHandler(KeyDownEvent, (_, e) => { if (Vm is { IsFocusMode: true }) HandleGlobalKeyDown(e); },
-            RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (Vm is { IsFocusMode: true }) HandleGlobalKeyDown(e);
+            else if (HandleGridKeyDown(e)) e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        Deactivated += (_, _) => _shortcutKeys.Clear();
+        // The search field gives the keyboard back when the cameras are clicked.
+        GridScroll.AddHandler(PointerPressedEvent, (_, _) => GridRoot.Focus(), RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, (_, e) => { if (Vm is { IsFocusMode: true }) HandleGlobalKeyUp(e); },
             RoutingStrategies.Tunnel);
         // Entering focus mode pulls keyboard focus onto the focus view, so typed
         // shortcuts don't land in the (hidden) grid-header search box.
         DataContextChanged += (_, _) =>
         {
-            if (Vm is { } vm)
-                vm.PropertyChanged += (_, e) =>
+            if (Vm is not { } vm) return;
+            vm.GridShapeChanged += (_, _) => ScheduleShape(ShapeDelay);
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName != nameof(MainViewModel.IsFocusMode)) return;
+                if (vm.IsFocusMode)
                 {
-                    if (e.PropertyName != nameof(MainViewModel.IsFocusMode)) return;
-                    if (vm.IsFocusMode)
-                        Avalonia.Threading.Dispatcher.UIThread.Post(() => FocusRoot.Focus());
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => FocusRoot.Focus());
+                }
+                else
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => GridRoot.Focus());
                     // Focus can also end from the view model (the focused camera
-                    // left the list); fullscreen belongs to focus mode.
-                    else if (WindowState == WindowState.FullScreen)
-                        WindowState = WindowState.Normal;
-                };
+                    // left the list); a camera's own fullscreen ends with it.
+                    if (!vm.FullscreenStartedFromGrid && !vm.IsWallMonitor) LeaveFullscreen();
+                }
+                // Another HUD, or none; it starts out shown.
+                ShowHud(stopTimer: WindowState != WindowState.FullScreen);
+            };
         };
-        // Restore the per-profile panel size (macOS persists panel geometry).
-        if (QuickProtect.Core.Services.AppSettings.Shared.PanelSize() is { } size)
-        {
-            Width = size.Width;
-            Height = size.Height;
-        }
         // Popover behavior: clicking anywhere else dismisses the panel, like the
         // macOS tray popover. Focus moving to one of our own windows or popups
         // (dropdowns, Settings) doesn't count as "outside". --no-dismiss keeps
@@ -103,6 +116,8 @@ public partial class MainWindow : Window
 
     private void OnSettingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(QuickProtect.Core.Services.AppSettings.ActiveProfileId))
+            Avalonia.Threading.Dispatcher.UIThread.Post(OnProfileSwitched);
         if (e.PropertyName != nameof(QuickProtect.Core.Services.AppSettings.KeepPanelOpen)) return;
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
@@ -125,7 +140,9 @@ public partial class MainWindow : Window
 
     private void AutoHide()
     {
-        if (!IsVisible || WindowState == WindowState.FullScreen) return;
+        // Fullscreen stays, the wall monitor above all: on Hyprland it keeps its
+        // workspace, and is there again when the user comes back to it.
+        if (!IsVisible || WindowState == WindowState.FullScreen || Vm is { IsWallMonitor: true }) return;
         LastAutoHide = DateTime.UtcNow;
         Hide();
     }
@@ -220,18 +237,24 @@ public partial class MainWindow : Window
         var screen = Screens.All.FirstOrDefault(s => monitor != null && s.DisplayName == monitor.Name)
                      ?? Screens.Primary ?? Screens.All.FirstOrDefault();
         if (screen == null) return;
-        var area = screen.Bounds;
-        if (monitor != null)
-        {
-            var k = Hyprland.PixelsPerLogical(area, monitor);
-            area = new PixelRect(
-                area.X + (int)(monitor.ReservedLeft * k), area.Y + (int)(monitor.ReservedTop * k),
-                area.Width - (int)((monitor.ReservedLeft + monitor.ReservedRight) * k),
-                area.Height - (int)((monitor.ReservedTop + monitor.ReservedBottom) * k));
-        }
+        var area = OverlayArea(screen, monitor);
         var w = (int)Math.Round(Width * screen.Scaling);
         var h = (int)Math.Round(Height * screen.Scaling);
         Position = new PixelPoint(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2);
+        _centeredAt = Position;
+    }
+
+    /// <summary>The part of <paramref name="screen"/> the bar leaves free, in the screen's pixels.</summary>
+    private static PixelRect OverlayArea(Avalonia.Platform.Screen screen, Hyprland.Monitor? monitor = null)
+    {
+        var area = screen.Bounds;
+        monitor ??= Hyprland.Monitors().FirstOrDefault(m => m.Name == screen.DisplayName);
+        if (monitor == null) return area;
+        var k = Hyprland.PixelsPerLogical(area, monitor);
+        return new PixelRect(
+            area.X + (int)(monitor.ReservedLeft * k), area.Y + (int)(monitor.ReservedTop * k),
+            area.Width - (int)((monitor.ReservedLeft + monitor.ReservedRight) * k),
+            area.Height - (int)((monitor.ReservedTop + monitor.ReservedBottom) * k));
     }
 
     /// <summary>
@@ -241,9 +264,35 @@ public partial class MainWindow : Window
     private void FocusOnceMapped()
     {
         var attempts = 0;
+        ExpectPosition(Position);
         Avalonia.Threading.DispatcherTimer.Run(() =>
             IsVisible && !Hyprland.FocusWindow(Title ?? "") && ++attempts < 20,
             TimeSpan.FromMilliseconds(25));
+    }
+
+    /// <summary>Where the overlay belongs, while Hyprland is mapping it or taking it out of fullscreen.</summary>
+    private PixelPoint? _placedAt;
+    private IDisposable? _placedTimeout;
+
+    /// <summary>
+    /// Hyprland takes a new X11 window's position for its own logical
+    /// coordinates, so with displays of different scales (or beside a scaled
+    /// one) the window lands elsewhere; leaving fullscreen brings it back
+    /// there. Moves in between are converted correctly: ask once more.
+    /// </summary>
+    private void ExpectPosition(PixelPoint position)
+    {
+        _placedAt = position;
+        _placedTimeout?.Dispose();
+        _placedTimeout = Avalonia.Threading.DispatcherTimer.RunOnce(() => _placedAt = null, TimeSpan.FromSeconds(1));
+    }
+
+    private void CorrectPosition()
+    {
+        if (_placedAt is not { } placed || Position == placed || WindowState != WindowState.Normal) return;
+        _placedAt = null;
+        if (Vm is { IsWallMonitor: true }) return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => Position = placed);
     }
 
     /// <summary>
@@ -312,8 +361,7 @@ public partial class MainWindow : Window
             {
                 _geometrySave?.Stop();
                 if (!KeepsOpen || !IsVisible || WindowState != WindowState.Normal) return;
-                QuickProtect.Core.Services.AppSettings.Shared.SetPanelSize(Width, Height);
-                QuickProtect.Core.Services.AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);
+                SaveGeometry();
             });
         _geometrySave.Stop();
         _geometrySave.Start();
@@ -337,26 +385,30 @@ public partial class MainWindow : Window
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty)
+            OnWindowStateChanged(change.GetOldValue<WindowState>(), change.GetNewValue<WindowState>());
         if (change.Property == IsVisibleProperty && Vm is { } vm)
         {
             if (change.GetNewValue<bool>())
             {
                 App.Instance.PanelOpened();
+                ShapeBeforeShowing();
                 if (IsOverlay)
                 {
                     PositionAsOverlay();
                     FocusOnceMapped();
                 }
                 else if (!KeepsOpen || !RestoreSavedPosition()) PositionNearTray();
-                vm.StartAll();
-                vm.StartBitrateUpdates();
+                vm.PanelShown();
+                // Shortcuts work at once, and not as text in the search field.
+                GridRoot.Focus();
             }
             else
             {
-                vm.StopBitrateUpdates();
-                QuickProtect.Core.Services.AppSettings.Shared.SetPanelSize(Width, Height);
-                if (KeepsOpen && WindowState == WindowState.Normal)
-                    QuickProtect.Core.Services.AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);
+                vm.PanelHidden();
+                SaveGeometry();
+                // The panel opens as a window again.
+                if (WindowState == WindowState.FullScreen) WindowState = WindowState.Normal;
                 App.Instance.PanelClosed(vm);
             }
         }
@@ -434,7 +486,7 @@ public partial class MainWindow : Window
         var items = flyout.Items;
 
         var fullscreen = new MenuItem { Header = Localization.Loc.Get("View fullscreen") };
-        fullscreen.Click += (_, _) => { vm.Focus(tile.Camera); if (WindowState != WindowState.FullScreen) ToggleFullscreen(); };
+        fullscreen.Click += (_, _) => { vm.Focus(tile.Camera); EnterFullscreen(); };
         items.Add(fullscreen);
 
         var openProtect = new MenuItem { Header = Localization.Loc.Get("Open in Protect") };
@@ -455,6 +507,8 @@ public partial class MainWindow : Window
 
         items.Add(new Separator());
 
+        if (vm.GridMode == GridMode.Custom)
+        {
         // Size (Small / Medium / Large + reset)
         var currentSize = vm.SizeFor(tile);
         var sizeMenu = new MenuItem { Header = Localization.Loc.Get("Size") };
@@ -476,6 +530,18 @@ public partial class MainWindow : Window
         sizeMenu.Items.Add(new Separator());
         sizeMenu.Items.Add(resetSize);
         items.Add(sizeMenu);
+        }
+        else if (vm.Tiles.Count > 1)
+        {
+            // Sizes only mean something in the Custom Sizes layout.
+            var large = new MenuItem
+            {
+                Header = Localization.Loc.Get("Show as Large Camera"),
+                IsEnabled = tile.Camera.Id != vm.LargeCameraId
+            };
+            large.Click += (_, _) => vm.ShowAsLargeCamera(tile);
+            items.Add(large);
+        }
 
         // Stream quality (default + explicit tiers)
         var currentQuality = vm.QualityFor(tile);
@@ -527,6 +593,7 @@ public partial class MainWindow : Window
         hide.Click += (_, _) => vm.HideCamera(tile);
         items.Add(hide);
 
+        TrackMenu(flyout);
         flyout.ShowAt(border, true);
     }
 
@@ -617,10 +684,6 @@ public partial class MainWindow : Window
         Vm?.SwapSecondary();
     }
 
-    /// <summary>Grid viewport resize → reflow tile spans (macOS GeometryReader).</summary>
-    private void GridScroll_SizeChanged(object? sender, SizeChangedEventArgs e)
-        => Vm?.SetGridWidth(e.NewSize.Width);
-
     /// <summary>PiP sizing: ~26% of the focus width, 4:3, like macOS.</summary>
     private void FocusRoot_SizeChanged(object? sender, SizeChangedEventArgs e)
     {
@@ -645,14 +708,18 @@ public partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(name)) Vm?.SaveCurrentViewAsProfile(name!);
     }
 
-    private void ExitFocus()
-    {
-        if (WindowState == WindowState.FullScreen) WindowState = WindowState.Normal;
-        ShowHud(stopTimer: true);
-        Vm?.ExitFocus();
-    }
+    /// <summary>Back to the grid: the fullscreen one if the camera was opened there, otherwise the window's.</summary>
+    private void ExitFocus() => Vm?.ExitFocus();
 
-    private void Focus_ToggleFullscreen(object? sender, RoutedEventArgs e) => ToggleFullscreen();
+    private void Focus_ToggleFullscreen(object? sender, RoutedEventArgs e) => ToggleFocusFullscreen();
+
+    private void ToggleFocusFullscreen()
+    {
+        // The wall monitor's fullscreen isn't the camera's to end.
+        if (Vm is { IsWallMonitor: true }) ExitFocus();
+        else if (WindowState == WindowState.FullScreen) LeaveFullscreen();
+        else EnterFullscreen();
+    }
 
     private void Focus_Pin(object? sender, RoutedEventArgs e)
     {
@@ -672,78 +739,6 @@ public partial class MainWindow : Window
         if (Vm?.FocusTile is not { } ft) return;
         var result = await Services.SnapshotService.CaptureAsync(ft);
         Vm?.ShowToast(result.Message);
-    }
-
-    private void ToggleFullscreen()
-    {
-        WindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState.FullScreen;
-        if (WindowState == WindowState.FullScreen) { RestartHudTimer(); StartCursorPoll(); }
-        else { ShowHud(stopTimer: true); _cursorPoll?.Stop(); }
-    }
-
-    // MARK: - Fullscreen HUD (auto-hides the focus chrome after a few idle seconds)
-    //
-    // Pointer wake-up uses a global cursor poll on Windows (GetCursorPos) so the
-    // chrome resurfaces on any mouse movement, including over children that
-    // handle the pointer themselves; elsewhere keys wake it.
-
-    private Avalonia.Threading.DispatcherTimer? _hudTimer;
-    private Avalonia.Threading.DispatcherTimer? _cursorPoll;
-    private (int X, int Y) _lastCursor;
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out System.Drawing.Point p);
-
-    private void StartCursorPoll()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        _cursorPoll ??= new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-        _cursorPoll.Tick -= CursorPoll_Tick;
-        _cursorPoll.Tick += CursorPoll_Tick;
-        GetCursorPos(out var p);
-        _lastCursor = (p.X, p.Y);
-        _cursorPoll.Start();
-    }
-
-    private void CursorPoll_Tick(object? sender, EventArgs e)
-    {
-        if (WindowState != WindowState.FullScreen) { _cursorPoll?.Stop(); return; }
-        GetCursorPos(out var p);
-        var moved = Math.Abs(p.X - _lastCursor.X) > 4 || Math.Abs(p.Y - _lastCursor.Y) > 4;
-        _lastCursor = (p.X, p.Y);
-        if (moved && Vm is { ChromeVisible: false }) ShowHud();
-    }
-
-    private void RestartHudTimer()
-    {
-        _hudTimer ??= new Avalonia.Threading.DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(3)
-        };
-        _hudTimer.Tick -= HudTimer_Tick;
-        _hudTimer.Tick += HudTimer_Tick;
-        _hudTimer.Stop();
-        _hudTimer.Start();
-    }
-
-    private void HudTimer_Tick(object? sender, EventArgs e)
-    {
-        _hudTimer?.Stop();
-        if (WindowState == WindowState.FullScreen && Vm is { IsFocusMode: true } vm)
-            vm.ChromeVisible = false;
-    }
-
-    private void ShowHud(bool stopTimer = false)
-    {
-        if (Vm is { } vm) vm.ChromeVisible = true;
-        if (stopTimer) _hudTimer?.Stop();
-        else if (WindowState == WindowState.FullScreen) RestartHudTimer();
-    }
-
-    protected override void OnPointerMoved(PointerEventArgs e)
-    {
-        base.OnPointerMoved(e);
-        if (WindowState == WindowState.FullScreen) ShowHud();
     }
 
     // MARK: - PTZ d-pad (pointer hold)
@@ -783,12 +778,31 @@ public partial class MainWindow : Window
     private void HandleGlobalKeyDown(KeyEventArgs e)
     {
         if (e.Handled) return;
-        if (WindowState == WindowState.FullScreen) ShowHud();
         if (Vm is not { } vm) return;
+        if (WindowState == WindowState.FullScreen && vm.IsFocusMode) ShowHud();
 
-        if (e.Key == Key.Escape && vm.IsFocusMode) { ExitFocus(); e.Handled = true; return; }
-        if (e.Key == Key.Escape) { Hide(); e.Handled = true; return; } // dismiss the popover
-        if (e.Key == Key.F && vm.IsFocusMode) { ToggleFullscreen(); e.Handled = true; return; }
+        // Esc goes back one step at a time: camera → grid → window → closed.
+        if (e.Key == Key.Escape && vm.IsFocusMode)
+        {
+            if (WindowState == WindowState.FullScreen && !vm.FullscreenStartedFromGrid && !vm.IsWallMonitor) LeaveFullscreen();
+            else ExitFocus();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape)
+        {
+            if (WindowState == WindowState.FullScreen) LeaveFullscreen(); else Hide();
+            e.Handled = true;
+            return;
+        }
+        if (vm.IsFocusMode && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0
+            && e.Key is Key.F or Key.Space or Key.S or Key.M or Key.C) return;
+        if (e.Key is Key.F or Key.Space && vm.IsFocusMode)
+        {
+            if (_shortcutKeys.Press(e.Key, Environment.TickCount64)) ToggleFocusFullscreen();
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.S && vm.IsFocusMode) { CaptureSnapshot(); e.Handled = true; return; }
         if (e.Key == Key.M && vm.IsFocusMode) { vm.FocusTile?.ToggleMute(); e.Handled = true; return; }
         if (e.Key == Key.C && vm.IsFocusMode) { vm.SwapSecondary(); e.Handled = true; return; }
@@ -826,6 +840,7 @@ public partial class MainWindow : Window
 
     private void HandleGlobalKeyUp(KeyEventArgs e)
     {
+        _shortcutKeys.Release(e.Key, Environment.TickCount64);
         if (!_heldKeys.Remove(e.Key)) return; // not a key we pressed (or tunnel already released it)
         if (Vm?.FocusTile is { } ft && MapKey(e.Key, ft) is { } d)
         {
