@@ -51,16 +51,19 @@ dotnet/
   src/
     QuickProtect.Core/             # portable domain layer (no UI, unit-tested)
       Models/      Camera (with SiteId), StreamQuality, PtzMapping, PtzBurstTimer,
-                   SnapshotNaming, PinnedWindowGeometry
+                   SnapshotNaming, PinnedWindowGeometry, GridLayout, GridQuality,
+                   PanelShape
       Services/    ProtectService (dual UniFi API client), RtspTlsTunnel,
                    CertificateTrust (TOFU), ControllerErrors, ControllerRequestPolicy,
-                   StreamAllocationLedger, AppSettings, IPreferences,
+                   StreamAllocationLedger, CameraActivity, ActivityFeed,
+                   AppSettings, IPreferences,
                    ISecretStore, ILaunchAtLogin, UpdateChecker, AppPaths, Log
     QuickProtect.App/              # Avalonia desktop app
       Program.cs, App.axaml(.cs)   # tray agent shell (≈ AppDelegate)
       ApertureIcon.cs              # the tray mark, drawn at runtime
-      Platform/                    # global hotkey, launch-at-login, image clipboard
-      Services/    PinnedWindowManager, SnapshotService
+      Platform/                    # global hotkey, launch-at-login, image clipboard, Hyprland,
+                                   # display sleep
+      Services/    PinnedWindowManager, SnapshotService, WallMonitorController
       Video/       FfmpegEngine, VideoStreamClient, VideoStreamCoordinator,
                    VideoSurface (the custom FFmpeg video pipeline)
       ViewModels/  Main, CameraTile, Settings, Onboarding, Layout
@@ -118,7 +121,10 @@ controller IP and Integration API key — created on the console under **UniFi
 Network → Integrations → Create New API Key** (the **?** beside the field shows
 the path). **Add Site** in Settings → Connection adds another console; cameras
 from all sites share the grid and layout profiles (see the macOS README's
-"More than one site"). `--open-panel` opens the grid immediately (useful for
+"More than one site"). The grid shows every camera as large as the panel allows;
+the layout button in the header offers *One Large Camera*, *Custom Sizes* and the
+wall monitor. **F** or **Space** shows the grid fullscreen, **Escape** goes back
+a step. `--open-panel` opens the grid immediately (useful for
 testing).
 
 Diagnostics: fatal errors land in `%APPDATA%\QuickProtect\crash.log`
@@ -138,7 +144,9 @@ opens as a floating overlay centered below the bar instead of a tray popover,
 because a popover that hides on focus loss closes as soon as the pointer
 crosses another window. It stays open until you close it with the tray icon,
 the hotkey, Escape, the header's close button, SUPER+W or a workspace switch.
-It reopens where you left it and resizes from its edges. Hyprland never binds
+It reopens where you left it and resizes from its edges. In fullscreen and as a
+wall monitor it stays on its workspace instead of closing with a switch.
+Hyprland never binds
 portal shortcuts, so the app writes the global hotkey to
 `~/.config/hypr/quickprotect.lua` (`.conf` for hyprlang configs) and adds one
 guarded line to your main config that loads it. Details are in `PARITY.md`
@@ -219,12 +227,16 @@ managed by Windows under Settings → Apps → Startup.
 ## Feature parity status
 
 The port is at feature parity with the macOS app for day-to-day use: tray shell,
-live camera grid, focus view with PTZ (d-pad + keyboard, quick-tap min-burst),
+live camera grid (fit all, one large camera, custom sizes; also fullscreen and as
+a wall monitor) with activity highlights, focus view with PTZ (d-pad + keyboard, quick-tap min-burst),
 pinned always-on-top windows, a keep-the-panel-open option, snapshots (folder or clipboard), secondary-lens
 PiP, layout profiles, multiple sites (several consoles in one grid),
 onboarding, global hotkey, notify-only update checks,
 TOFU certificate pinning end-to-end (API + video), theming with accent colors,
 audio playback (WASAPI/ALSA), and 7-language localization.
+
+The camera overview has been run on Linux only so far; `PARITY.md` lists what
+Windows still needs.
 
 See [`PARITY.md`](../docs/PARITY.md) for the detailed feature-by-feature status
 and the remaining polish items.

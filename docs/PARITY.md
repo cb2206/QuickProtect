@@ -207,18 +207,45 @@ port (`dotnet/`).
   already behaves this way, so the row is hidden there. Streams keep running
   for as long as the panel is open, which the setting's hint says.
 
-## Pending (macOS ahead)
+- **Camera overview** (built and tried on Linux; see Pending for Windows):
+  - *Grid layouts* per profile — Fit All Cameras (default), One Large Camera,
+    Custom Sizes. `GridLayout` (Core) is the port of `GridLayout.swift` with its
+    tests; the view model places tiles on a canvas (`MainViewModel.LayoutTiles`).
+    Profiles that mix sizes stay on Custom Sizes; the mode is settled once every
+    site has delivered its cameras.
+  - *Panel shape* — `PanelShape` (Core) and `MainWindow.Shape.cs`. The size the
+    user gave the panel is kept apart from the size it has, and only the former
+    is saved, so the panel doesn't shrink a little with every change.
+  - *Fullscreen grid* — F, Space or the header button; header and pointer hide
+    when idle; Esc goes back one step (`MainWindow.Fullscreen.cs`).
+  - *Auto quality by tile size* — `GridQuality` (Core). Switches wait 800 ms and
+    then take turns 250 ms apart. Where macOS has `StreamTiers`, the existing
+    `VideoStreamCoordinator` does the work: a quality the camera lacks is asked
+    for once, a superseded request releases the allocation it got, and a failed
+    switch is retried.
+  - *Wall monitor* — `WallMonitorController` and `MainWindow.WallMonitor.cs`.
+  - *Activity highlights* — `CameraActivity`/`ActivityFeed` (Core), one
+    `subscribe/events` socket per site through the same HTTP client, and with it
+    the same certificate pinning, as the API calls. Open only while a grid shows.
 
-- **Grid layouts** — Fit All Cameras (every camera visible, as large as the
-  panel allows), One Large Camera, and Custom Sizes (what the port has today:
-  S/M/L with scrolling). `GridLayout.swift` is pure geometry and portable.
-- **Panel shape** — the panel shrinks to the grid, so no black bars remain.
-- **Fullscreen grid** — F/Space with no camera focused; Esc goes back a step.
-- **Auto quality by tile size** — low/medium/high from the tile's pixels
-  (`GridQuality.swift`), instead of low for every grid tile.
-- **Wall monitor** — the fullscreen grid kept on a display of its own.
-- **Activity highlights** — motion, detections and doorbell rings from the
-  Integration API's `subscribe/events` socket (`CameraActivity.swift`).
+## Pending
+
+Nothing on Linux, though the camera overview has only been run on Hyprland;
+its GNOME and KDE paths (a window-manager resize, placing the wall monitor by
+position) are untried. It is shared code and compiles for Windows, but has not
+been run there either. Windows still needs:
+
+- **Wall monitor: keep the display awake** — `DisplaySleepInhibitor` only does
+  so on Linux; Windows wants `SetThreadExecutionState(ES_CONTINUOUS |
+  ES_DISPLAY_REQUIRED)` on a thread that stays.
+- **Wall monitor: display identity** — the setting stores Avalonia's
+  `Screen.DisplayName`. On Linux that is the connector; check what Windows
+  reports, whether it survives a reconnect, and that two equal monitors stay
+  apart (they are only numbered in the desktop's order).
+- **A run on real hardware** — filling a second display at another scale, going
+  fullscreen and back with the taskbar, the click-outside dismissal around
+  fullscreen and the wall monitor, and panel shaping after the system's own
+  edge resize (`BeginResizeDrag`).
 
 ## Intentional differences from macOS
 
@@ -231,6 +258,8 @@ port (`dotnet/`).
 | Per-display panel size | per-profile **and** per-display | per-profile | multi-monitor display identity is less stable off macOS; revisit if needed |
 | Cameras tab with several sites | one section per site | one list, each row labelled with its site | the list's ▲/▼ reorder works on the whole profile order; sections would split it |
 | Site connection change | refetch after typing settles (800 ms debounce) | refetch when the field loses focus | fields commit on focus loss here, as for every other setting |
+
+| Wall monitor's display | matched by its display UUID | matched by name (the connector on Linux) | the one name X11 and Hyprland share |
 
 ## Platform notes (Linux)
 
@@ -282,6 +311,27 @@ port (`dotnet/`).
     the edge grips run the drag themselves — pointer from Hyprland's
     `cursorpos`, frame applied as ordinary size/position requests (which it
     honors for floating windows). SUPER + right-drag works too.
+  - camera overview (verified on Hyprland 0.57 with two virtual displays of
+    different scale, 2026-12-25):
+    - Hyprland reads the position of a *new* X11 window as its own logical
+      coordinates, and puts the window back there when it leaves fullscreen.
+      Beside a display of another scale that is the wrong spot, so the panel
+      asks for its position once more (`MainWindow.ExpectPosition`).
+    - It converts later moves with the scale and origin of the display the
+      window is *on*, so an X11 client can't move itself to a display of
+      another scale. The wall monitor is moved over IPC
+      (`Hyprland.MoveToMonitor`), and Hyprland's own client list decides
+      whether it got there: a fullscreen request made before the window is
+      mapped is dropped without the window ever learning of it.
+    - A workspace switch closes the panel, but neither the fullscreen grid nor
+      the wall monitor: they keep their workspace and are there again when the
+      user comes back.
+    - Omarchy closes every window right before logout or shutdown. A wall
+      monitor closed by the window manager is therefore remembered for 20 s
+      before the mode ends, so it resumes at the next login while SUPER+W still
+      ends it.
+    - The wall monitor gets the keyboard once the pointer has been on it; it
+      doesn't take it from another display when it comes back.
   - global hotkey: Hyprland registers portal shortcuts but never assigns keys,
     so the app writes the bind itself (`Platform/HyprlandShortcutConfig.cs`):
     it owns `~/.config/hypr/quickprotect.lua` (`quickprotect.conf` for a
@@ -292,6 +342,9 @@ port (`dotnet/`).
   Omarchy's bar tucks new tray items behind its drawer chevron; pin the
   `QuickProtect` item (tray settings, or `"pinned": ["QuickProtect"]` on the
   `omarchy.tray` entry in `~/.config/omarchy/shell.json`) to keep it visible.
+- **Wall monitor, keeping the display awake**: `org.freedesktop.ScreenSaver.Inhibit`,
+  which GNOME, KDE, hypridle and Omarchy's shell provide. Without such a
+  service the log says so and the display may go to sleep.
 - Global hotkey (implemented 2026-08-10, verified on Ubuntu 26.04 GNOME
   Wayland): `PortalGlobalHotkey` binds through the XDG Desktop Portal
   `org.freedesktop.portal.GlobalShortcuts` interface (GNOME 45+ and KDE
