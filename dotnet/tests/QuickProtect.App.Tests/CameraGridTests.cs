@@ -299,15 +299,18 @@ public class CameraGridTests(ITestOutputHelper output)
     [Fact]
     public void The_camera_left_keeps_its_stream() => WithStreams(3, (h, vm, allocator) =>
     {
-        vm.Focus(Tile(vm, "cam1").Camera);
+        h.Settings.SetStreamQuality(StreamQuality.High, "cam3"); // enlarged or not
+        vm.Focus(Tile(vm, "cam3").Camera);
+        PumpUntil(() => allocator.Of("cam3").Contains("cam3 -low")); // the switch is through
         vm.PanelHidden();
         vm.StopAll();
         vm.PanelShown();
-        PumpFor(TimeSpan.FromMilliseconds(200));
-        var enlarged = vm.FocusTile!.Client;
-        Assert.NotNull(enlarged);
+        PumpUntil(() => allocator.Of("cam3").LastOrDefault() == "cam3 high");
+        var before = allocator.Of("cam3").ToList();
         vm.ExitFocus();
-        Assert.Same(enlarged, Tile(vm, "cam1").Client);
+        PumpUntil(() => vm.Tiles.All(t => t.IsStarted));
+        PumpFor(TimeSpan.FromMilliseconds(400));
+        Assert.Equal(before, allocator.Of("cam3"));
     });
 
     /// <summary>The console takes 10 requests a second.</summary>
