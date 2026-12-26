@@ -19,7 +19,8 @@ public partial class MainWindow
     private static readonly GridSize MinimumPanelSize = new(400, 300);
 
     /// <summary>Quiet time after the last change. A window manager's own resize
-    /// (GNOME, KDE) doesn't say when the drag ends, so it gets longer.</summary>
+    /// (GNOME, KDE) doesn't say when the drag ends, so it gets longer. Windows does
+    /// (<see cref="_sizeMove"/>).</summary>
     private static readonly TimeSpan ShapeDelay = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan ForeignResizeDelay = TimeSpan.FromMilliseconds(700);
 
@@ -35,6 +36,10 @@ public partial class MainWindow
     /// <summary>Where the overlay was centered; it recenters while it is still there.</summary>
     private PixelPoint? _centeredAt;
     private DispatcherTimer? _shapeTimer;
+    /// <summary>Windows only: a drag it runs itself. Nothing takes or saves a size meanwhile.</summary>
+    private readonly WindowsSizeMove _sizeMove = new();
+    /// <summary>Such a drag has ended since the last look at the size.</summary>
+    private bool _sizedByHand;
 
     private void InitializeShape()
     {
@@ -42,8 +47,16 @@ public partial class MainWindow
         _requested = AppSettings.Shared.PanelSize() is { } saved
             ? new GridSize(saved.Width, saved.Height) : DefaultSize();
         SetSize(_requested);
-        SizeChanged += (_, _) => ScheduleShape(IsOverlay ? ShapeDelay : ForeignResizeDelay);
+        SizeChanged += (_, _) => ScheduleShape(IsOverlay || _sizedByHand ? ShapeDelay : ForeignResizeDelay);
         Grips.ResizeEnded += (_, _) => ScheduleShape(ShapeDelay);
+        if (!OperatingSystem.IsWindows()) return;
+        _sizeMove.Watch(this);
+        _sizeMove.Ended += (_, _) =>
+        {
+            _sizedByHand = true;
+            ScheduleShape(ShapeDelay);
+            ScheduleGeometrySave();
+        };
     }
 
     /// <summary>For a panel nobody has sized yet: by the display it is about to open on.</summary>
@@ -75,7 +88,7 @@ public partial class MainWindow
     /// </summary>
     private void Shape()
     {
-        if (!IsVisible || WindowState != WindowState.Normal || Grips.IsResizing || PanelIsMoving || Vm is { IsWallMonitor: true }) return;
+        if (!IsVisible || WindowState != WindowState.Normal || UserIsResizing || PanelIsMoving || Vm is { IsWallMonitor: true }) return;
         var refused = TakeUserSize();
         var returning = _returningToNormal;
         _returningToNormal = false;
@@ -100,8 +113,10 @@ public partial class MainWindow
 
     private GridSize ShapedSize() => Vm?.ShapedPanelSize(_requested, _chromeHeight, MinimumPanelSize) ?? _requested;
 
-    private static bool Same(GridSize a, GridSize b)
-        => Math.Abs(a.Width - b.Width) <= 1 && Math.Abs(a.Height - b.Height) <= 1;
+    /// <summary>The button is still down, however long the pointer rests.</summary>
+    private bool UserIsResizing => Grips.IsResizing || _sizeMove.IsUnderWay;
+
+    private static bool Same(GridSize a, GridSize b) => PanelShape.Same(a, b);
 
     /// <summary>
     /// Takes over a size the user gave the window since the last one set here.
@@ -110,8 +125,14 @@ public partial class MainWindow
     private bool TakeUserSize()
     {
         var size = new GridSize(ClientSize.Width, ClientSize.Height);
-        if (_returningToNormal || Same(size, _applied)) return false;
-        if (Same(size, _requested)) return true;
+        var byHand = _sizedByHand;
+        _sizedByHand = false;
+        if (_returningToNormal) return false;
+        switch (PanelShape.Compare(size, _applied, _requested, byHand))
+        {
+            case PanelShape.SizeChange.None: return false;
+            case PanelShape.SizeChange.WentBack: return true;
+        }
         _requested = size;
         _applied = size;
         _centeredAt = null; // arranged by hand: it stays where it is
@@ -161,7 +182,7 @@ public partial class MainWindow
     {
         // Between displays the wall monitor has sizes and positions nobody chose;
         // so does a panel on its way to another shape.
-        var normal = WindowState == WindowState.Normal && !PanelIsMoving && !_returningToNormal && Vm is not { IsWallMonitor: true };
+        var normal = WindowState == WindowState.Normal && !PanelIsMoving && !_sizeMove.IsUnderWay && !_returningToNormal && Vm is not { IsWallMonitor: true };
         if (normal) TakeUserSize();
         AppSettings.Shared.SetPanelSize(_requested.Width, _requested.Height);
         if (KeepsOpen && normal) AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);

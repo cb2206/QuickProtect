@@ -47,6 +47,24 @@ public static class PanelShape
             Math.Min(requested.Height, Math.Max(minimum.Height, Math.Ceiling(layout.HuggingSize.Height + chromeHeight))));
     }
 
+    /// <summary>What a window's size says about who set it.</summary>
+    public enum SizeChange { None, Chosen, WentBack }
+
+    /// <summary>
+    /// A window has <paramref name="size"/>; the app last set <paramref name="applied"/>,
+    /// the user last chose <paramref name="requested"/>. Back at the latter, a window
+    /// manager may be refusing the shaped size (a tiled window), unless the user is
+    /// known to have dragged it there (<paramref name="byHand"/>).
+    /// </summary>
+    public static SizeChange Compare(GridSize size, GridSize applied, GridSize requested, bool byHand)
+        => Same(size, applied) ? SizeChange.None
+            : Same(size, requested) && !byHand ? SizeChange.WentBack
+            : SizeChange.Chosen;
+
+    /// <summary>Equal but for rounding.</summary>
+    public static bool Same(GridSize a, GridSize b)
+        => Math.Abs(a.Width - b.Width) <= 1 && Math.Abs(a.Height - b.Height) <= 1;
+
     /// <summary>
     /// The frame for a panel changing to <paramref name="size"/> in place: the
     /// top-left corner stays, unless that would push it off <paramref name="visible"/>.

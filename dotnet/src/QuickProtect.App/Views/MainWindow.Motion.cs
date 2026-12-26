@@ -139,7 +139,7 @@ public partial class MainWindow
         _panelClock ??= new FrameClock(this, elapsed =>
         {
             // The user takes over, or another state decides the size.
-            if (!IsVisible || Grips.IsResizing || WindowState != WindowState.Normal) return false;
+            if (!IsVisible || UserIsResizing || WindowState != WindowState.Normal) return false;
             var frame = Motion.Lerp(_panelFrom, _panelTo, Motion.EasePanel(elapsed));
             SetSize(new(Math.Round(frame.Width), Math.Round(frame.Height)));
             var position = new PixelPoint((int)Math.Round(frame.X), (int)Math.Round(frame.Y));

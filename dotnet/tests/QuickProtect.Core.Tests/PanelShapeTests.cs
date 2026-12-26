@@ -89,4 +89,20 @@ public class PanelShapeTests
         });
         Assert.Equal(4, calls);
     }
+
+    [Fact]
+    public void A_size_the_window_went_back_to_by_itself_is_not_the_users_choice()
+    {
+        GridSize requested = new(958, 700), shaped = new(808, 700);
+        PanelShape.SizeChange Compare(GridSize size, bool byHand) => PanelShape.Compare(size, shaped, requested, byHand);
+
+        Assert.Equal(PanelShape.SizeChange.None, Compare(new(809, 700), byHand: false));
+        Assert.Equal(PanelShape.SizeChange.Chosen, Compare(new(900, 700), byHand: false));
+        // A tiled window: asking for the shape again would go on forever.
+        Assert.Equal(PanelShape.SizeChange.WentBack, Compare(requested, byHand: false));
+        // The same drag as last time ends at the same size, and is shaped again.
+        Assert.Equal(PanelShape.SizeChange.Chosen, Compare(requested, byHand: true));
+        // Moved, not resized.
+        Assert.Equal(PanelShape.SizeChange.None, Compare(shaped, byHand: true));
+    }
 }
