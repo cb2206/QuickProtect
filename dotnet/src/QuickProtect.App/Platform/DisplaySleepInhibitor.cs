@@ -7,9 +7,8 @@ namespace QuickProtect.App.Platform;
 /// Keeps the displays awake while the wall monitor is up, the way video players
 /// do: <c>org.freedesktop.ScreenSaver.Inhibit</c>, which GNOME, KDE, hypridle
 /// and Omarchy's shell all answer. The desktop drops the request by itself
-/// when this process leaves the bus, however it ends.
-///
-/// Linux only so far; elsewhere this does nothing (see docs/PARITY.md).
+/// when this process leaves the bus, however it ends. On Windows see
+/// <see cref="WindowsDisplayRequest"/>.
 /// </summary>
 internal sealed class DisplaySleepInhibitor : IDisposable
 {
@@ -20,6 +19,7 @@ internal sealed class DisplaySleepInhibitor : IDisposable
     private readonly Action<string> _log;
     private readonly object _gate = new();
     private DBusConnection? _connection;
+    private readonly WindowsDisplayRequest? _windows;
 
     public DisplaySleepInhibitor() : this(null, Log.Line) { }
 
@@ -28,6 +28,7 @@ internal sealed class DisplaySleepInhibitor : IDisposable
     {
         _busAddress = busAddress;
         _log = log;
+        if (OperatingSystem.IsWindows()) _windows = new WindowsDisplayRequest(log);
     }
 
     /// <summary>The latest request, so tests can await it.</summary>
@@ -35,6 +36,7 @@ internal sealed class DisplaySleepInhibitor : IDisposable
 
     public void Start()
     {
+        _windows?.Start();
         if (!OperatingSystem.IsLinux()) return;
         if ((_busAddress ?? DBusAddress.Session) is not { } address)
         {
@@ -53,6 +55,7 @@ internal sealed class DisplaySleepInhibitor : IDisposable
 
     public void Stop()
     {
+        _windows?.Stop();
         lock (_gate)
         {
             _connection?.Dispose();

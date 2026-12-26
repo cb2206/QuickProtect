@@ -107,6 +107,41 @@ public class WallMonitorTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void The_display_request_is_taken_back_on_the_thread_that_made_it()
+    {
+        var calls = new ConcurrentQueue<(uint Flags, int Thread)>();
+        var log = new ConcurrentQueue<string>();
+        var request = new WindowsDisplayRequest(
+            flags => { calls.Enqueue((flags, Environment.CurrentManagedThreadId)); return 1; }, log.Enqueue);
+
+        request.Stop(); // nothing to take back
+        Assert.Empty(calls);
+        for (var round = 0; round < 2; round++)
+        {
+            calls.Clear();
+            request.Start();
+            request.Start(); // already asked
+            request.Stop();
+            request.Stop();
+            var made = calls.ToArray();
+            Assert.Equal(new[] { 0x80000002u, 0x80000000u }, made.Select(c => c.Flags));
+            Assert.Equal(made[0].Thread, made[1].Thread);
+            Assert.NotEqual(Environment.CurrentManagedThreadId, made[0].Thread);
+        }
+        Assert.All(log, line => Assert.Contains("keeping the display awake", line));
+    }
+
+    [Fact]
+    public void A_refused_display_request_is_logged()
+    {
+        var log = new ConcurrentQueue<string>();
+        var request = new WindowsDisplayRequest(_ => 0, log.Enqueue);
+        request.Start();
+        request.Stop();
+        Assert.Contains("refused", Assert.Single(log));
+    }
+
+    [Fact]
     public async Task The_display_is_kept_awake_while_it_is_up_also_by_a_restarted_service()
     {
         if (!OperatingSystem.IsLinux() || PrivateBus.FindDaemon() is not { } daemon)
