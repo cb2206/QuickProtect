@@ -361,6 +361,12 @@ public partial class MainWindow : Window
         return false;
     }
 
+    /// <summary>Off Hyprland: a kept-open panel where it was left, a popover near the tray.</summary>
+    private void PlaceAsWindow()
+    {
+        if (!KeepsOpen || !RestoreSavedPosition()) PositionNearTray();
+    }
+
     private Avalonia.Threading.DispatcherTimer? _geometrySave;
 
     /// <summary>
@@ -417,7 +423,7 @@ public partial class MainWindow : Window
                     ExpectPosition(Position);
                     if (!OpensQuietly) FocusOnceMapped();
                 }
-                else if (!KeepsOpen || !RestoreSavedPosition()) PositionNearTray();
+                else PlaceAsWindow();
                 vm.PanelShown();
                 // Shortcuts work at once, and not as text in the search field.
                 GridRoot.Focus();

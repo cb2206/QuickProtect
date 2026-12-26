@@ -32,6 +32,22 @@ public partial class MainWindow
         else if (WindowState == WindowState.FullScreen) WindowState = WindowState.Normal;
     }
 
+    /// <summary>
+    /// The panel always opens as a window. On Windows, one that was hidden while
+    /// fullscreen reports fullscreen once more as it shows, although it has its
+    /// normal size: the header would hide, the edges wouldn't resize, a click
+    /// outside wouldn't close it, and a wall monitor would believe it fills its display.
+    /// </summary>
+    internal void OpenedAsWindow()
+    {
+        if (!OperatingSystem.IsWindows() || WindowState != WindowState.FullScreen) return;
+        WindowState = WindowState.Normal;
+        // Windows put it back where it was before fullscreen, for a wall monitor
+        // on that display; and it wasn't shaped while it claimed to be fullscreen.
+        ShapeBeforeShowing();
+        PlaceAsWindow();
+    }
+
     private void OnWindowStateChanged(WindowState before, WindowState now)
     {
         if (Vm is not { } vm) return;

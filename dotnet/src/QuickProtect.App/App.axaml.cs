@@ -256,6 +256,7 @@ public partial class App : Application
         _mainWindow.OpensQuietly = quietly;
         _mainWindow.ShowActivated = !quietly;
         _mainWindow.Show();
+        _mainWindow.OpenedAsWindow();
         if (!quietly) _mainWindow.Activate();
         _ = Hub.FetchCamerasAsync();
         return _mainWindow;
