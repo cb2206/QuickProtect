@@ -48,7 +48,7 @@ public partial class MainWindow
             if (++attempts > 20)
             {
                 _wallTimer.Stop();
-                Log.Line($"[WallMonitor] the window manager didn't put the panel on {display.Id}");
+                Log.Line($"[WallMonitor] the window manager didn't put the panel on {display.Name}");
                 return;
             }
             // A request takes effect asynchronously: give it a few ticks.

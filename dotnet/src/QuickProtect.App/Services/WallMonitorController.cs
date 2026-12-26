@@ -16,8 +16,10 @@ namespace QuickProtect.App.Services;
 /// </summary>
 public sealed class WallMonitorController : IDisposable
 {
-    /// <param name="Id">Identifies the display across restarts: its connector
-    /// (<c>DP-1</c>), the one name both X11 and Hyprland know it by.</param>
+    /// <param name="Id">Identifies the display across restarts and reconnects. On
+    /// Linux its connector (<c>DP-1</c>), the one name both X11 and Hyprland know
+    /// it by; on Windows its device path (see <see cref="WindowsDisplays"/>).</param>
+    /// <param name="Name">What the menus call it.</param>
     public sealed record Display(string Id, string Name, PixelRect Bounds);
 
     /// <summary>What to do about the panel, given the setting and the connected displays.</summary>
@@ -40,6 +42,16 @@ public sealed class WallMonitorController : IDisposable
     /// shut down, which must not end the mode; SUPER+W must.
     /// </summary>
     private static readonly TimeSpan ClosedByWindowManagerGrace = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Windows couldn't identify a display, which can happen while displays
+    /// change, and the wall monitor's isn't among the others: it may be that one.
+    /// </summary>
+    internal static bool MayBeUnidentified(string? setting, IReadOnlyList<Display> displays)
+        => setting != null && displays.All(d => d.Id != setting) && displays.Any(d => d.Id == d.Name);
+
+    private const int MostLooks = 10;
+    private int _looks;
 
     private readonly AppSettings _settings;
     private readonly Func<MainWindow?> _panel;
@@ -86,19 +98,26 @@ public sealed class WallMonitorController : IDisposable
     public bool IsActiveOn(string display) => _active && _settings.WallMonitorDisplay == display;
 
     public IReadOnlyList<Display> Displays()
-        => Name(_probe.Screens.All.Select(s => (s.DisplayName, s.Bounds)));
+    {
+        var paths = OperatingSystem.IsWindows() ? WindowsDisplays.DevicePaths() : null;
+        return Name(_probe.Screens.All.Select(s => (s.DisplayName, s.Bounds,
+            paths != null && s.TryGetPlatformHandle() is { } monitor ? WindowsDisplays.DevicePath(monitor.Handle, paths) : null)));
+    }
 
-    /// <summary>Two displays of the same name get a number, in the desktop's order.</summary>
-    internal static IReadOnlyList<Display> Name(IEnumerable<(string? Name, PixelRect Bounds)> screens)
+    /// <summary>
+    /// Two displays of the same name get a number, in the desktop's order. The
+    /// name is also the id where there is no better one (<c>StableId</c> null).
+    /// </summary>
+    internal static IReadOnlyList<Display> Name(IEnumerable<(string? Name, PixelRect Bounds, string? StableId)> screens)
     {
         var seen = new Dictionary<string, int>();
         var result = new List<Display>();
-        foreach (var (name, bounds) in screens)
+        foreach (var (name, bounds, stableId) in screens)
         {
             var label = string.IsNullOrWhiteSpace(name) ? $"{bounds.Width} × {bounds.Height}" : name;
             seen[label] = seen.GetValueOrDefault(label) + 1;
             if (seen[label] > 1) label = $"{label} ({seen[label]})";
-            result.Add(new Display(label, label, bounds));
+            result.Add(new Display(stableId ?? label, label, bounds));
         }
         return result;
     }
@@ -223,7 +242,16 @@ public sealed class WallMonitorController : IDisposable
     private void Reconcile(bool asked = false)
     {
         if (_quitting || _forget != null || !_settings.HasCompletedOnboarding) return;
-        var (step, display) = Next(_settings.WallMonitorDisplay, Displays(), _active, _panel()?.WallMonitorBounds);
+        var displays = Displays();
+        if (OperatingSystem.IsWindows() && MayBeUnidentified(_settings.WallMonitorDisplay, displays) && _looks++ < MostLooks)
+        {
+            // No further change may announce itself: look again in a moment.
+            Log.Line("[WallMonitor] Windows can't identify every display yet; looking again");
+            ScheduleReconcile();
+            return;
+        }
+        _looks = 0;
+        var (step, display) = Next(_settings.WallMonitorDisplay, displays, _active, _panel()?.WallMonitorBounds);
         switch (step)
         {
             case Step.Suspend:
@@ -234,7 +262,7 @@ public sealed class WallMonitorController : IDisposable
                 _panel()?.FillDisplay(display!);
                 break;
             case Step.Open:
-                Log.Line($"[WallMonitor] showing the cameras on {display!.Id}");
+                Log.Line($"[WallMonitor] showing the cameras on {display!.Name}");
                 _panel()?.Hide(); // an open panel starts over on that display
                 _active = true;
                 var panel = _openPanel(!asked);

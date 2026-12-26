@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 using Avalonia;
 using QuickProtect.App.Platform;
 using QuickProtect.App.Services;
@@ -44,7 +45,65 @@ public class WallMonitorTests(ITestOutputHelper output)
     {
         var bounds = new PixelRect(0, 0, 1920, 1080);
         Assert.Equal(new[] { "DELL", "DELL (2)", "1920 × 1080" },
-            Name([("DELL", bounds), ("DELL", bounds), (null, bounds)]).Select(d => d.Id));
+            Name([("DELL", bounds, null), ("DELL", bounds, null), (null, bounds, null)]).Select(d => d.Id));
+    }
+
+    [Fact]
+    public void Equal_displays_stay_apart_when_one_is_unplugged()
+    {
+        const string left = @"\\?\DISPLAY#DEL1234#5&1&0&UID1#{x}", right = @"\\?\DISPLAY#DEL1234#5&1&0&UID2#{x}";
+        var both = Name([("DELL", One.Bounds, left), ("DELL", Two.Bounds, right)]);
+        Assert.Equal(new[] { "DELL", "DELL (2)" }, both.Select(d => d.Name));
+        Assert.Equal(new[] { left, right }, both.Select(d => d.Id));
+
+        // The other one is called "DELL" now, but the wall monitor waits.
+        var rest = Name([("DELL", Two.Bounds, right)]);
+        Assert.Equal("DELL", Assert.Single(rest).Name);
+        Assert.Equal((Step.Suspend, null), Next(left, rest, active: true, current: One.Bounds));
+        Assert.Equal((Step.Nothing, null), Next(left, rest, active: false, current: null));
+        // And comes back with it, whatever the order.
+        var back = Name([("DELL", Two.Bounds, right), ("DELL", One.Bounds, left)]);
+        Assert.Equal((Step.Open, back[1]), Next(left, back, active: false, current: null));
+    }
+
+    [Fact]
+    public void A_display_windows_cannot_identify_yet_is_looked_at_again()
+    {
+        const string path = @"\\?\DISPLAY#DEL1234#5&1&0&UID1#{x}";
+        var known = Name([("DELL", One.Bounds, path)]);
+        var unknown = Name([("DELL", One.Bounds, null)]);
+        var other = Name([("DELL", Two.Bounds, @"\\?\DISPLAY#DEL1234#5&1&0&UID2#{x}")]);
+        Assert.True(MayBeUnidentified(path, unknown));
+        Assert.False(MayBeUnidentified(path, known));
+        Assert.False(MayBeUnidentified(path, other)); // really gone: suspend
+        Assert.False(MayBeUnidentified(null, unknown));
+    }
+
+    [Fact]
+    public void The_display_structures_have_the_sizes_windows_expects()
+    {
+        Assert.Equal(72, Marshal.SizeOf<WindowsDisplays.PathInfo>());
+        Assert.Equal(64, Marshal.SizeOf<WindowsDisplays.ModeInfo>());
+        Assert.Equal(84, Marshal.SizeOf<WindowsDisplays.SourceName>());
+        Assert.Equal(420, Marshal.SizeOf<WindowsDisplays.TargetName>());
+        Assert.Equal(104, Marshal.SizeOf<WindowsDisplays.MonitorInfo>());
+    }
+
+    [Fact]
+    public void Windows_names_every_active_display_by_its_device_path()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            output.WriteLine("Skipped: needs Windows.");
+            return;
+        }
+        // Empty where there is no desktop (a service session); never a failure.
+        foreach (var (gdi, path) in WindowsDisplays.DevicePaths())
+        {
+            Assert.StartsWith(@"\\.\DISPLAY", gdi);
+            Assert.StartsWith(@"\\?\", path);
+        }
+        Assert.Null(WindowsDisplays.DevicePath(IntPtr.Zero, new Dictionary<string, string>()));
     }
 
     [Fact]
