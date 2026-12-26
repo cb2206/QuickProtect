@@ -207,7 +207,8 @@ port (`dotnet/`).
   already behaves this way, so the row is hidden there. Streams keep running
   for as long as the panel is open, which the setting's hint says.
 
-- **Camera overview** (built and tried on Linux; see Pending for Windows):
+- **Camera overview** (built and tried on Linux, and on Windows with one display;
+  see Pending for the rest):
   - *Grid layouts* per profile — Fit All Cameras (default), One Large Camera,
     Custom Sizes. `GridLayout` (Core) is the port of `GridLayout.swift` with its
     tests; the view model places tiles on a canvas (`MainViewModel.LayoutTiles`).
@@ -244,22 +245,15 @@ port (`dotnet/`).
 
 Nothing on Linux, though the camera overview has only been run on Hyprland;
 its GNOME and KDE paths (a window-manager resize, placing the wall monitor by
-position) are untried. There, as on Windows, nothing tells the app when a
-window-manager resize ends, so the panel may take the grid's shape during a
-pause of more than 0.7 s in the drag. It is shared code and compiles for Windows, but has not
-been run there either. Windows still needs:
+position) are untried. There nothing tells the app when a window-manager
+resize ends, so the panel may take the grid's shape during a pause of more than
+0.7 s in the drag. Windows still needs:
 
-- **Wall monitor: keep the display awake** — `DisplaySleepInhibitor` only does
-  so on Linux; Windows wants `SetThreadExecutionState(ES_CONTINUOUS |
-  ES_DISPLAY_REQUIRED)` on a thread that stays.
-- **Wall monitor: display identity** — the setting stores Avalonia's
-  `Screen.DisplayName`. On Linux that is the connector; check what Windows
-  reports, whether it survives a reconnect, and that two equal monitors stay
-  apart (they are only numbered in the desktop's order).
-- **A run on real hardware** — filling a second display at another scale, going
-  fullscreen and back with the taskbar, the click-outside dismissal around
-  fullscreen and the wall monitor, and panel shaping after the system's own
-  edge resize (`BeginResizeDrag`).
+- **Wall monitor with a second display** — verified on Windows with one display
+  only (2026-12-26). Untried: filling a second display, also at another scale;
+  suspending when it is unplugged and coming back with it; two equal monitors
+  side by side (told apart by device path, covered by tests only).
+- **Activity highlights on Windows** — not yet seen on real motion there.
 
 ## Intentional differences from macOS
 
@@ -273,7 +267,7 @@ been run there either. Windows still needs:
 | Cameras tab with several sites | one section per site | one list, each row labelled with its site | the list's ▲/▼ reorder works on the whole profile order; sections would split it |
 | Site connection change | refetch after typing settles (800 ms debounce) | refetch when the field loses focus | fields commit on focus loss here, as for every other setting |
 
-| Wall monitor's display | matched by its display UUID | matched by name (the connector on Linux) | the one name X11 and Hyprland share |
+| Wall monitor's display | matched by its display UUID | matched by its connector on Linux, by its monitor device path on Windows | the one name X11 and Hyprland share; Windows' own names are the same for equal monitors, or missing |
 
 ## Platform notes (Linux)
 
@@ -378,6 +372,27 @@ been run there either. Windows still needs:
 - Snapshot-to-clipboard shells out to `wl-copy` or `xclip` (best-effort).
 - Audio needs `libasound.so.2` (ALSA); when missing (or PipeWire/Pulse lacks the
   ALSA compat layer) streams play video-only with a logged notice.
+
+## Platform notes (Windows)
+
+Verified on Windows 11 with one display, 2026-12-26:
+
+- **Wall monitor, keeping the display awake**: `SetThreadExecutionState(ES_CONTINUOUS
+  | ES_DISPLAY_REQUIRED)` on a thread that lives as long as the request
+  (`WindowsDisplayRequest`). Checked by the system-wide
+  execution state while it is up, after it ends and after the app is killed;
+  `powercfg /requests` needs an elevated prompt and wasn't run.
+- **Display identity**: `Screen.DisplayName` can be empty, and doesn't
+  tell equal monitors apart. The setting stores the monitor's device path from
+  `QueryDisplayConfig` (`WindowsDisplays`), which names the model and the
+  connector; it stays the same through a change of resolution and a restart.
+  The menus still show the name.
+- **Resizing**: Windows runs the drag and reports its start and end
+  (`WM_ENTERSIZEMOVE`, `WM_EXITSIZEMOVE`; `WindowsSizeMove`). The panel is shaped
+  and saved only afterwards.
+- **Hidden while fullscreen**: such a window reports fullscreen again when it is
+  next shown, although it has its normal size (Avalonia 12.1.6). The panel
+  resets that (`MainWindow.OpenedAsWindow`).
 
 ## Distribution
 
