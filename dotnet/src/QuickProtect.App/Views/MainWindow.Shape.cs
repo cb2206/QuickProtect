@@ -28,6 +28,8 @@ public partial class MainWindow
     private GridSize _applied;
     /// <summary>The window is coming back from fullscreen or maximized: its size is nobody's choice.</summary>
     private bool _returningToNormal;
+    /// <summary>Another profile's panel size applies, even around an enlarged camera.</summary>
+    private bool _profileSwitched;
     /// <summary>Everything above the grid; a guess until the first layout pass.</summary>
     private double _chromeHeight = 53;
     /// <summary>Where the overlay was centered; it recenters while it is still there.</summary>
@@ -82,9 +84,10 @@ public partial class MainWindow
         {
             // Hyprland remembers an older size than the one before fullscreen.
             if (returning) SetSize(_applied);
-            return;
+            if (!_profileSwitched) return;
         }
-        var target = ShapedSize();
+        _profileSwitched = false;
+        var target = vm.IsFocusMode ? _requested : ShapedSize();
         // The window manager won't have this size (a tiled window): asking
         // again would go on forever.
         if (refused && Same(target, _applied)) return;
@@ -172,6 +175,7 @@ public partial class MainWindow
     {
         if (AppSettings.Shared.PanelSize() is { } saved) _requested = new GridSize(saved.Width, saved.Height);
         else AppSettings.Shared.SetPanelSize(_requested.Width, _requested.Height);
+        _profileSwitched = true;
         // Whatever the window has now belongs to the profile before it.
         if (WindowState == WindowState.Normal) _applied = new GridSize(ClientSize.Width, ClientSize.Height);
         ScheduleShape(ShapeDelay);

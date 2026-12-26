@@ -37,6 +37,12 @@ public partial class MainWindow
         if (Vm is not { } vm) return;
         if (now == WindowState.FullScreen)
         {
+            if (PanelIsMoving)
+            {
+                // By the window manager's shortcut: this is the size to go back to.
+                StopPanelMotion();
+                _applied = new GridSize(_panelTo.Width, _panelTo.Height);
+            }
             vm.FullscreenStartedFromGrid = !vm.IsFocusMode;
             vm.IsFullscreen = true;
             // Over the cameras from here on, and gone until the pointer moves.
@@ -250,7 +256,7 @@ public partial class MainWindow
     {
         if (Vm is not { IsGridMode: true }) return false;
         // Esc puts a dragged camera down, and does nothing else.
-        if (e.Key == Key.Escape && _dragging)
+        if (e.Key == Key.Escape && (_dragging || _dragCancelled))
         {
             EndDrag();
             _dragCancelled = true;

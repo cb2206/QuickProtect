@@ -236,11 +236,16 @@ public sealed class WallMonitorController : IDisposable
             case Step.Open:
                 Log.Line($"[WallMonitor] showing the cameras on {display!.Id}");
                 _panel()?.Hide(); // an open panel starts over on that display
-                // Back to the grid while nobody sees it, not shrinking on the new display.
-                if (_panel()?.DataContext is MainViewModel hidden) hidden.ExitFocus();
                 _active = true;
                 var panel = _openPanel(!asked);
-                if (panel.DataContext is MainViewModel vm) vm.IsWallMonitor = true;
+                if (panel.DataContext is MainViewModel vm)
+                {
+                    // Once the panel shows: a tile takes over the camera's stream.
+                    // It has nothing to shrink into on a display it is new to.
+                    vm.ExitFocus();
+                    panel.EndFocusMotion();
+                    vm.IsWallMonitor = true;
+                }
                 panel.FillDisplay(display, takeKeyboard: asked);
                 _awake.Start();
                 break;

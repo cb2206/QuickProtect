@@ -82,7 +82,7 @@ public partial class MainWindow
     }
 
     /// <summary>Also puts everything right when there was no motion.</summary>
-    private void EndFocusMotion()
+    internal void EndFocusMotion()
     {
         _focusClock?.Stop();
         _travelling = null;

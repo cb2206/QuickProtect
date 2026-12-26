@@ -429,6 +429,7 @@ public partial class MainWindow : Window
                 StopPanelMotion();
                 EndFocusMotion();
                 EndDrag();
+                _dragCancelled = false;
                 // The panel opens as a window again.
                 if (WindowState == WindowState.FullScreen) WindowState = WindowState.Normal;
                 App.Instance.PanelClosed(vm);
@@ -471,6 +472,7 @@ public partial class MainWindow : Window
 
     private void Tile_DragMoved(object? sender, PointerEventArgs e)
     {
+        if (_dragCancelled && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) _dragCancelled = false;
         if (_dragTile is not { } tile) return;
         // Let go where the window didn't hear of it.
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
@@ -705,7 +707,7 @@ public partial class MainWindow : Window
 
     private Point _focusPressPos;
     private bool _focusDragPanned;
-    /// <summary>The second click of a double-click isn't one for going back.</summary>
+    /// <summary>The further clicks of a double-click aren't for going back.</summary>
     private bool _focusDoubleClicked;
     private CancellationTokenSource? _pendingExit;
 
@@ -713,8 +715,8 @@ public partial class MainWindow : Window
     {
         _focusPressPos = e.GetPosition(FocusSurface);
         _focusDragPanned = false;
-        _focusDoubleClicked = e.ClickCount == 2;
-        if (_focusDoubleClicked)
+        _focusDoubleClicked = e.ClickCount >= 2;
+        if (e.ClickCount == 2)
         {
             // Double-click: open in Protect (cancels the pending single-click exit).
             _pendingExit?.Cancel();
