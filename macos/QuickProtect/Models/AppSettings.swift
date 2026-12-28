@@ -65,10 +65,17 @@ final class AppSettings: ObservableObject {
 
     /// Whether the camera panel stays open until closed explicitly (✕, the
     /// menu-bar icon, the hotkey) instead of closing on a click elsewhere or
-    /// an app switch. A kept-open panel floats above other windows, moves by
-    /// its header and reopens where it was left (`panelOrigin`). Default off.
+    /// an app switch. A kept-open panel moves by its header and reopens where
+    /// it was left (`panelOrigin`). Default off.
     @Published var keepPanelOpen: Bool {
         didSet { defaults.set(keepPanelOpen, forKey: Keys.keepPanelOpen) }
+    }
+
+    /// Whether a kept-open camera panel floats above other windows (`.floating`)
+    /// or behaves like a normal window (`.normal`) so other windows can cover it.
+    /// Only applies when `keepPanelOpen` is on. Default on.
+    @Published var panelAlwaysOnTop: Bool {
+        didSet { defaults.set(panelAlwaysOnTop, forKey: Keys.panelAlwaysOnTop) }
     }
 
     /// Bottom-left corner (screen coordinates) where a kept-open panel was last
@@ -217,6 +224,7 @@ final class AppSettings: ObservableObject {
         static let streamKeepAliveSeconds = "unifi.streamKeepAliveSeconds"
         static let pauseDecodeWhileClosed = "unifi.pauseDecodeWhileClosed"
         static let keepPanelOpen = "unifi.keepPanelOpen"
+        static let panelAlwaysOnTop = "unifi.panelAlwaysOnTop"
         static let panelOrigin = "unifi.panelOrigin"
         static let lastPromotedUpdateVersion = "unifi.lastPromotedUpdateVersion"
     }
@@ -264,6 +272,10 @@ final class AppSettings: ObservableObject {
             ? defaults.bool(forKey: Keys.pauseDecodeWhileClosed)
             : true
         keepPanelOpen = defaults.bool(forKey: Keys.keepPanelOpen)
+        let alwaysOnTop = defaults.object(forKey: Keys.panelAlwaysOnTop)
+        panelAlwaysOnTop = alwaysOnTop != nil
+            ? defaults.bool(forKey: Keys.panelAlwaysOnTop)
+            : true
         activeProfileID = defaults.string(forKey: Keys.activeProfileID) ?? Self.defaultProfileID
         migrateLayoutProfilesIfNeeded()
         sites = loadSites()

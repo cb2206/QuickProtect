@@ -48,11 +48,14 @@ final class AppSettingsTests: XCTestCase {
     func testKeepPanelOpenDefaultsOffAndPersists() {
         let s = makeSettings()
         XCTAssertFalse(s.keepPanelOpen)
+        XCTAssertTrue(s.panelAlwaysOnTop)
         XCTAssertNil(s.panelOrigin)
         s.keepPanelOpen = true
+        s.panelAlwaysOnTop = false
         s.panelOrigin = NSPoint(x: 120.5, y: 340)
         let reloaded = makeSettings()
         XCTAssertTrue(reloaded.keepPanelOpen)
+        XCTAssertFalse(reloaded.panelAlwaysOnTop)
         XCTAssertEqual(reloaded.panelOrigin, NSPoint(x: 120.5, y: 340))
         reloaded.panelOrigin = nil
         XCTAssertNil(makeSettings().panelOrigin)
