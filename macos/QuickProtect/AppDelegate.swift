@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var streamTeardownWork: DispatchWorkItem?
     private var clickMonitor: Any?
     private var appSwitchObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
     private var savedPanelFrame: NSRect?
     private var savedPanelLevel: NSWindow.Level?
     /// True while leaving fullscreen animates the panel back to its frame:
@@ -108,7 +109,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Instantiate before the first fetch so the manager's camera-list
         // subscription is in place to restore persisted pins when cameras load.
         appState.pinnedWindows = pinnedWindows
-        detectionPopUps = DetectionPopUpCoordinator(hub: service, windows: pinnedWindows)
+        detectionPopUps = DetectionPopUpCoordinator(
+            hub: service,
+            windows: pinnedWindows,
+            bringPanelToFront: { [weak self] camera in
+                self?.handleDetectionOnPanel(camera) ?? false
+            },
+            clearPanelAlert: { [weak self] cameraID in
+                self?.appState.alertingCameraIDs.remove(cameraID)
+            }
+        )
+        // Reconnect event WebSockets immediately on wake instead of waiting for
+        // the ping/pong watchdog to time out on a half-open socket.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                RTSPClient.log("[Wake] system woke from sleep — restarting event streams")
+                self?.service.restartEventStreams()
+            }
+        }
         let s = AppSettings.shared
         if s.sites.contains(where: \.isConfigured) {
             Task { await service.fetchCameras() }
@@ -548,10 +570,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Closed while in true fullscreen (hotkey, status item): the next panel
         // is built fresh, so the fullscreen state must not outlive this one.
         appState.isInTrueFullscreen = false
+        appState.alertingCameraIDs.removeAll()
         savedPanelFrame = nil
         savedPanelLevel = nil
         isRestoringPanelFrame = false
         updateSettingsWindowLevel()
+    }
+
+    /// Brings the open camera panel to the front and highlights `camera`'s tile
+    /// when a matching detection fires. Returns true if the panel handled the
+    /// alert and no separate floating pop-up is needed.
+    private func handleDetectionOnPanel(_ camera: Camera) -> Bool {
+        guard let panel, panel.isVisible, !AppSettings.shared.isHidden(camera.id) else {
+            return false
+        }
+        appState.alertingCameraIDs.insert(camera.id)
+        panel.orderFrontRegardless()
+        // If the camera also has a pinned window, still let the coordinator
+        // highlight that pinned window too.
+        return !pinnedWindows.isPinned(camera.id)
     }
 
     // MARK: - Stream keep-alive

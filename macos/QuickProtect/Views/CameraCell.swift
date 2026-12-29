@@ -2,7 +2,25 @@ import SwiftUI
 import AVFoundation
 import AppKit
 
-// MARK: - Camera cell
+// MARK: - Detection alert border
+
+/// Accent-coloured border drawn inside a grid cell while a matching detection
+/// is active. Isolated in its own view so observing `appState` never re-renders
+/// the surrounding `CameraCell` or video layer.
+private struct DetectionAlertBorder: View {
+    @ObservedObject var appState: AppState
+    let cameraId: String
+    let cornerRadius: CGFloat
+
+    var body: some View {
+        let alerting = appState.alertingCameraIDs.contains(cameraId)
+        RoundedRectangle(cornerRadius: cornerRadius)
+            .strokeBorder(Color.accentColor, lineWidth: 3)
+            .opacity(alerting ? 1 : 0)
+            .animation(.easeInOut(duration: 0.25), value: alerting)
+            .allowsHitTesting(false)
+    }
+}
 
 struct CameraCell: View {
     let camera: Camera
@@ -262,6 +280,9 @@ struct CameraCell: View {
         // layer's gravity handles fit/fill inside the fixed frame.
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: isFocused ? 0 : 4))
+        .overlay(
+            DetectionAlertBorder(appState: appState, cameraId: camera.id, cornerRadius: isFocused ? 0 : 4)
+        )
         .onAppear {
             if rtspClient.hasFrame {
                 mode = .playing

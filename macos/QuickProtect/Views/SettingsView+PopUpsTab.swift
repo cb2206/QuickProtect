@@ -14,6 +14,7 @@ extension SettingsView {
                 .fixedSize(horizontal: false, vertical: true)
             popUpPlacementSection
             popUpTimingSection
+            popUpBrowserSection
             popUpCamerasSection
         }
     }
@@ -73,6 +74,15 @@ extension SettingsView {
                 .onChange(of: settings.popUpSound) { NSSound(named: $0)?.play() }
             }
             AuroraSettingsRow(
+                String(localized: "Bring camera panel to front"),
+                hint: String(localized: "When the camera panel is open behind other windows, bring it to the front and highlight the camera instead of opening a separate pop-up."),
+                labelExpands: true
+            ) {
+                Toggle("", isOn: $settings.bringPanelToFrontOnDetection)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+            }
+            AuroraSettingsRow(
                 String(localized: "Pause pop-ups"),
                 hint: String(localized: "Stops every camera's pop-ups without changing the choices below."),
                 isLast: true,
@@ -81,6 +91,36 @@ extension SettingsView {
                 Toggle("", isOn: $settings.popUpsPaused)
                     .toggleStyle(.switch)
                     .labelsHidden()
+            }
+        }
+    }
+
+    private var popUpBrowserSection: some View {
+        AuroraSettingsSection(String(localized: "Browser playback")) {
+            AuroraSettingsRow(
+                String(localized: "Open camera links via"),
+                hint: String(localized: "Choose whether clicking an alert pop-up (or Open in Protect) opens your local controller address or the UniFi Cloud Portal."),
+                isLast: settings.browserTarget == .local,
+                labelExpands: true
+            ) {
+                AuroraSegmented(
+                    options: AppSettings.BrowserTarget.allCases.map { ($0.displayName, $0) },
+                    selection: $settings.browserTarget
+                )
+            }
+            if settings.browserTarget == .unifiPortal {
+                AuroraSettingsRow(
+                    String(localized: "UniFi console URL or ID"),
+                    hint: String(localized: "Optional: paste any unifi.ui.com/consoles/… link from your browser so clicks jump straight to that camera's timeline (leave blank to open unifi.ui.com)."),
+                    isLast: true,
+                    labelExpands: true
+                ) {
+                    PastableTextField(
+                        text: $settings.unifiPortalConsole,
+                        placeholder: "https://unifi.ui.com/consoles/…"
+                    )
+                    .frame(width: 240)
+                }
             }
         }
     }
@@ -106,6 +146,22 @@ extension SettingsView {
                         .foregroundColor(palette.subtext)
                 }
             } else {
+                let allEnabled = cams.allSatisfy { settings.popUpEnabled(for: $0.id) }
+                AuroraSettingsRow(
+                    String(localized: "All cameras"),
+                    hint: String(localized: "Quickly enable or disable detection alerts for every camera."),
+                    labelExpands: true
+                ) {
+                    AuroraSecondaryButton(
+                        title: allEnabled
+                            ? String(localized: "Disable All")
+                            : String(localized: "Enable All")
+                    ) {
+                        for cam in cams {
+                            settings.setPopUpEnabled(!allEnabled, for: cam.id)
+                        }
+                    }
+                }
                 ForEach(Array(cams.enumerated()), id: \.element.id) { idx, cam in
                     PopUpCameraRow(
                         camera: cam,

@@ -409,4 +409,36 @@ final class AppSettingsTests: XCTestCase {
         s.cacheVideoDimensions(CGSize(width: 1920, height: 1080), for: "cam")
         XCTAssertEqual(try XCTUnwrap(s.cachedAspectRatio(for: "cam")), 16.0 / 9.0, accuracy: 0.001)
     }
+
+    func testProtectBrowserURLSupportsLocalAndUnifiPortal() {
+        let s = makeSettings()
+        XCTAssertEqual(s.browserTarget, .local)
+        XCTAssertEqual(
+            s.protectBrowserURL(localAddress: "192.168.1.10", path: "protect/timelapse/cam123")?.absoluteString,
+            "https://192.168.1.10/protect/timelapse/cam123"
+        )
+
+        // Switching to unifi.ui.com with no console URL falls back to unifi.ui.com root.
+        s.browserTarget = .unifiPortal
+        XCTAssertEqual(
+            s.protectBrowserURL(localAddress: "192.168.1.10", path: "protect/timelapse/cam123")?.absoluteString,
+            "https://unifi.ui.com"
+        )
+
+        // Pasting a full browser URL extracts the console segment (including :site_id).
+        s.unifiPortalConsole = "https://unifi.ui.com/consoles/ABC123:98765/protect/dashboard/all"
+        XCTAssertEqual(
+            s.protectBrowserURL(localAddress: "192.168.1.10", path: "protect/timelapse/cam123")?.absoluteString,
+            "https://unifi.ui.com/consoles/ABC123:98765/protect/timelapse/cam123"
+        )
+
+        // Pasting a bare console ID also works and persists across reloads.
+        s.unifiPortalConsole = "b0dc2a0b-7f73-4217-9245-35b00a148971"
+        let reloaded = makeSettings()
+        XCTAssertEqual(reloaded.browserTarget, .unifiPortal)
+        XCTAssertEqual(
+            reloaded.protectBrowserURL(localAddress: "192.168.1.10", path: "protect/timelapse/cam123")?.absoluteString,
+            "https://unifi.ui.com/consoles/b0dc2a0b-7f73-4217-9245-35b00a148971/protect/timelapse/cam123"
+        )
+    }
 }

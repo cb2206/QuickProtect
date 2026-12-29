@@ -80,6 +80,12 @@ final class ProtectHub: ObservableObject {
         }
     }
 
+    /// Reconnects every site's event stream immediately (for example after macOS
+    /// wakes from sleep, instead of waiting for the ping/pong watchdog timeout).
+    func restartEventStreams() {
+        for stream in eventStreams.values { stream.restart() }
+    }
+
     // MARK: - Services per site
 
     func service(forSite id: String) -> ProtectService? { services[id] }

@@ -7,6 +7,8 @@ import SwiftUI
 @MainActor
 final class AppState: ObservableObject {
     @Published var isInTrueFullscreen = false
+    /// Cameras currently alerting for a detection in the main grid.
+    @Published var alertingCameraIDs: Set<String> = []
     /// Set by AppDelegate once the manager exists; nil in previews and tests.
     var pinnedWindows: PinnedWindowManager?
 }

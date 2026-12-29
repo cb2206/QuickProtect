@@ -40,6 +40,12 @@ final class DetectionPopUpCoordinator {
     private var announcedEvents = RecentIDs(capacity: 256)
     /// Plays the named alert sound.
     private let playSound: (String) -> Void
+    /// Called when a detection starts and `bringPanelToFrontOnDetection` is on.
+    /// Returns true when the main camera panel handled the alert (brought to
+    /// front + tile highlighted), suppressing a duplicate floating pop-up.
+    private let bringPanelToFront: (Camera) -> Bool
+    /// Clears any main-panel highlight for `cameraID` when the detection ends.
+    private let clearPanelAlert: (String) -> Void
     private var closeTasks: [String: Task<Void, Never>] = [:]
 
     /// Debug aid: launch with QUICKPROTECT_POPUP_SECONDARY_LENS=1 to show the
@@ -52,19 +58,25 @@ final class DetectionPopUpCoordinator {
     static let maxOpenSeconds = 300
 
     init(windows: any DetectionPopUpWindows, settings: AppSettings, camera: @escaping (String) -> Camera?,
-         playSound: @escaping (String) -> Void = { NSSound(named: $0)?.play() }) {
+         playSound: @escaping (String) -> Void = { NSSound(named: $0)?.play() },
+         bringPanelToFront: @escaping (Camera) -> Bool = { _ in false },
+         clearPanelAlert: @escaping (String) -> Void = { _ in }) {
         self.windows = windows
         self.settings = settings
         self.camera = camera
         self.playSound = playSound
+        self.bringPanelToFront = bringPanelToFront
+        self.clearPanelAlert = clearPanelAlert
         windows.onPopUpClosedByUser = { [weak self] cameraID in self?.userClosed(cameraID) }
     }
 
     /// Follows every site's event stream on `hub`.
-    convenience init(hub: ProtectHub, windows: any DetectionPopUpWindows, settings: AppSettings = .shared) {
-        self.init(windows: windows, settings: settings) { [weak hub] id in
+    convenience init(hub: ProtectHub, windows: any DetectionPopUpWindows, settings: AppSettings = .shared,
+                     bringPanelToFront: @escaping (Camera) -> Bool = { _ in false },
+                     clearPanelAlert: @escaping (String) -> Void = { _ in }) {
+        self.init(windows: windows, settings: settings, camera: { [weak hub] id in
             hub?.cameras.first { $0.id == id }
-        }
+        }, bringPanelToFront: bringPanelToFront, clearPanelAlert: clearPanelAlert)
         subscription = hub.eventMessages
             .receive(on: RunLoop.main)
             .sink { [weak self] message in self?.handle(message.data) }
@@ -98,8 +110,14 @@ final class DetectionPopUpCoordinator {
         if announcedEvents.insert(event.id), !settings.popUpSound.isEmpty {
             playSound(settings.popUpSound)
         }
-        // A package on the step is seen by the downward lens, not the main one.
-        windows.popUp(camera, showingSecondaryLens: event.triggers.contains(.package) || Self.alwaysShowSecondaryLens)
+        // When the main camera panel is open and showing this camera, bring it
+        // to the front and highlight the tile instead of spawning a duplicate
+        // floating pop-up.
+        let handledByPanel = settings.bringPanelToFrontOnDetection && bringPanelToFront(camera)
+        if !handledByPanel {
+            // A package on the step is seen by the downward lens, not the main one.
+            windows.popUp(camera, showingSecondaryLens: event.triggers.contains(.package) || Self.alwaysShowSecondaryLens)
+        }
         if event.isEnded {
             // Reported only once it was over: show it for the linger time,
             // unless another detection is keeping the window open.
@@ -127,12 +145,14 @@ final class DetectionPopUpCoordinator {
     private func close(_ cameraID: String) {
         closeTasks[cameraID] = nil
         activeEvents[cameraID] = nil
+        clearPanelAlert(cameraID)
         windows.dismissPopUp(cameraID)
     }
 
     /// The user dismissed the pop-up: the detections behind it stay dismissed.
     private func userClosed(_ cameraID: String) {
         closeTasks.removeValue(forKey: cameraID)?.cancel()
+        clearPanelAlert(cameraID)
         suppressedEvents.formUnion(activeEvents.removeValue(forKey: cameraID) ?? [])
     }
 }

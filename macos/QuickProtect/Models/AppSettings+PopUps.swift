@@ -32,4 +32,49 @@ extension AppSettings {
         defaults.set(dict, forKey: Keys.popUpTriggers)
         objectWillChange.send()
     }
+
+    // MARK: - Browser URL builder (Local address vs unifi.ui.com)
+
+    /// Builds the browser URL for a Protect web route (such as
+    /// `"protect/timelapse/<cameraId>"`), respecting `browserTarget`.
+    /// When `browserTarget == .unifiPortal`, accepts either a pasted
+    /// `https://unifi.ui.com/consoles/<id>/...` link or a raw `<id>`, falling
+    /// back to `https://unifi.ui.com` when `unifiPortalConsole` is empty.
+    func protectBrowserURL(localAddress: String?, path: String) -> URL? {
+        let cleanPath = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        switch browserTarget {
+        case .local:
+            guard let raw = localAddress, let addr = ControllerAddress.parse(raw) else { return nil }
+            return cleanPath.isEmpty
+                ? URL(string: addr.httpsBase)
+                : URL(string: "\(addr.httpsBase)/\(cleanPath)")
+        case .unifiPortal:
+            guard let consoleID = Self.extractUnifiConsoleSegment(from: unifiPortalConsole) else {
+                return URL(string: "https://unifi.ui.com")
+            }
+            return cleanPath.isEmpty
+                ? URL(string: "https://unifi.ui.com/consoles/\(consoleID)")
+                : URL(string: "https://unifi.ui.com/consoles/\(consoleID)/\(cleanPath)")
+        }
+    }
+
+    /// Extracts the `{console_id}` (or `{console_id}:{site_id}`) segment from
+    /// either a pasted `https://unifi.ui.com/consoles/...` URL or a bare ID.
+    nonisolated static func extractUnifiConsoleSegment(from raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let range = trimmed.range(of: "/consoles/", options: .caseInsensitive) {
+            let after = trimmed[range.upperBound...]
+            let segment = after.prefix { $0 != "/" && $0 != "?" && $0 != "#" }
+            return segment.isEmpty ? nil : String(segment)
+        }
+        // Bare console ID (ignore if they pasted just "https://unifi.ui.com" with no console path).
+        if trimmed.localizedCaseInsensitiveContains("unifi.ui.com") {
+            return nil
+        }
+        let segment = trimmed
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            .prefix { $0 != "/" && $0 != "?" && $0 != "#" && !$0.isWhitespace }
+        return segment.isEmpty ? nil : String(segment)
+    }
 }

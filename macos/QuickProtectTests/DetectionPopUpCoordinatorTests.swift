@@ -149,4 +149,30 @@ final class DetectionPopUpCoordinatorTests: XCTestCase {
         send("e1", ended: true)
         XCTAssertEqual(windows.open, ["cam"])
     }
+
+    func testBringPanelToFrontHandlesDetectionWithoutSpawningPopUp() throws {
+        var fronted: [String] = []
+        var cleared: [String] = []
+        var played: [String] = []
+        let cam = try JSONDecoder().decode(Camera.self, from: Data(#"{"id":"cam","name":"Cam","state":"CONNECTED"}"#.utf8))
+        settings.popUpSound = "Glass"
+        let panelCoordinator = DetectionPopUpCoordinator(
+            windows: windows,
+            settings: settings,
+            camera: { id in id == cam.id ? cam : nil },
+            playSound: { played.append($0) },
+            bringPanelToFront: { c in
+                fronted.append(c.id)
+                return true
+            },
+            clearPanelAlert: { cleared.append($0) }
+        )
+        let data = Data(#"{"type":"add","item":{"id":"e10","modelKey":"event","type":"smartDetectZone","start":1,"device":"cam","smartDetectTypes":["person"]}}"#.utf8)
+        panelCoordinator.handle(data)
+        XCTAssertEqual(fronted, ["cam"])
+        XCTAssertEqual(played, ["Glass"])
+        XCTAssertTrue(windows.open.isEmpty)
+        windows.userCloses("cam")
+        XCTAssertEqual(cleared, ["cam"])
+    }
 }

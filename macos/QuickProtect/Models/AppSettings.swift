@@ -111,6 +111,36 @@ final class AppSettings: ObservableObject {
     @Published var popUpSound: String {
         didSet { defaults.set(popUpSound, forKey: Keys.popUpSound) }
     }
+    /// Where clicking an alert pop-up (or Open in Protect) opens the camera
+    /// in the browser: the controller's local address or `unifi.ui.com`.
+    enum BrowserTarget: String, CaseIterable {
+        case local
+        case unifiPortal
+
+        var displayName: String {
+            switch self {
+            case .local:       return String(localized: "Local address")
+            case .unifiPortal: return "unifi.ui.com"
+            }
+        }
+    }
+
+    @Published var browserTarget: BrowserTarget {
+        didSet { defaults.set(browserTarget.rawValue, forKey: Keys.browserTarget) }
+    }
+
+    /// Optional `unifi.ui.com/consoles/<id>` URL or raw console ID used to
+    /// deep-link directly to a camera's playback timeline on `unifi.ui.com`.
+    @Published var unifiPortalConsole: String {
+        didSet { defaults.set(unifiPortalConsole, forKey: Keys.unifiPortalConsole) }
+    }
+
+    /// When true and the main camera panel is open (e.g. kept open behind
+    /// other windows), a matching detection brings the panel to the front and
+    /// highlights the camera tile instead of opening a separate pop-up window.
+    @Published var bringPanelToFrontOnDetection: Bool {
+        didSet { defaults.set(bringPanelToFrontOnDetection, forKey: Keys.bringPanelToFrontOnDetection) }
+    }
     /// The macOS alert sounds offered for detections.
     static let popUpSoundNames = ["Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero",
                                   "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"]
@@ -262,6 +292,9 @@ final class AppSettings: ObservableObject {
         static let popUpDirection = "unifi.popUpDirection"
         static let popUpDisplay = "unifi.popUpDisplay"
         static let popUpSound = "unifi.popUpSound"
+        static let bringPanelToFrontOnDetection = "unifi.bringPanelToFrontOnDetection"
+        static let browserTarget = "unifi.browserTarget"
+        static let unifiPortalConsole = "unifi.unifiPortalConsole"
         static let sites          = "unifi.sites"
         /// Sites whose cameras were already distributed over the existing
         /// layout profiles (see `seedSiteCamerasIfNeeded`).
@@ -331,6 +364,13 @@ final class AppSettings: ObservableObject {
             .flatMap(PopUpDirection.init(rawValue:)) ?? .vertical
         popUpDisplay = defaults.string(forKey: Keys.popUpDisplay) ?? ""
         popUpSound = defaults.string(forKey: Keys.popUpSound) ?? ""
+        let bringToFront = defaults.object(forKey: Keys.bringPanelToFrontOnDetection)
+        bringPanelToFrontOnDetection = bringToFront != nil
+            ? defaults.bool(forKey: Keys.bringPanelToFrontOnDetection)
+            : true
+        browserTarget = defaults.string(forKey: Keys.browserTarget)
+            .flatMap(BrowserTarget.init(rawValue:)) ?? .local
+        unifiPortalConsole = defaults.string(forKey: Keys.unifiPortalConsole) ?? ""
         activeProfileID = defaults.string(forKey: Keys.activeProfileID) ?? Self.defaultProfileID
         migrateLayoutProfilesIfNeeded()
         sites = loadSites()
