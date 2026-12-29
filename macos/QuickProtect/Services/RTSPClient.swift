@@ -424,25 +424,34 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// Mute or unmute audio output. Takes effect immediately; the renderer stays
-    /// alive so toggling never re-negotiates or re-buffers.
+    /// Mute or unmute audio output. Muting tears down the audio renderer so no
+    /// AAC decoding or CoreAudio synchronizer runs in the background (and so
+    /// sample-counted PTS never drifts behind the synchronizer clock while
+    /// muted); unmuting starts a fresh renderer on the next live RTP packet.
     func setMuted(_ muted: Bool) {
         DispatchQueue.main.async { self.isMuted = muted }
         queue.async { [self] in
+            guard audioMuted != muted else { return }
             audioMuted = muted
-            audioRenderer?.setMuted(muted)
+            if muted {
+                audioRenderer?.stop()
+                audioRenderer = nil
+                aacDepacketizer = nil
+            } else if audioActive && inRTPMode {
+                startAudioRenderer()
+            }
         }
     }
 
-    /// Create the audio renderer for the current track. Queue-only.
+    /// Create the audio renderer for the current track when active and unmuted. Queue-only.
     func startAudioRenderer() {
-        guard audioRenderer == nil, let audio = audioInfo else { return }
+        guard !audioMuted, audioRenderer == nil, let audio = audioInfo else { return }
         audioLoggedFirstAU = false
-        audioRenderer = AudioRenderer(audio: audio, muted: audioMuted)
+        audioRenderer = AudioRenderer(audio: audio, muted: false)
         aacDepacketizer = RTPParser.AACDepacketizer(
             sizeLength: audio.sizeLength, indexLength: audio.indexLength,
             indexDeltaLength: audio.indexDeltaLength)
-        self.dbg("[RTSP] audio renderer \(audioRenderer == nil ? "FAILED" : "started") muted=\(audioMuted)")
+        self.dbg("[RTSP] audio renderer \(audioRenderer == nil ? "FAILED" : "started")")
     }
 
     // MARK: - Internal disconnect (must be called on queue)

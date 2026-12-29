@@ -140,6 +140,7 @@ final class PinnedWindowManager: DetectionPopUpWindows {
         popUps.insert(camera.id)
         stack.append(camera.id)
         controller.show()
+        controller.setAlerting(true)
         if showingSecondaryLens { controller.showSecondaryLens() }
     }
 
@@ -310,6 +311,7 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
             defer: false
         )
         panel.isFloatingPanel = true
+        panel.becomesKeyOnlyIfNeeded = true
         // Sit one step above the popover (`.popUpMenu`) so a freshly pinned
         // window is never hidden behind the open grid.
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 1)
@@ -339,6 +341,7 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
         panel.contentViewController = host
         panel.setFrame(frame, display: false)
         panel.delegate = self
+        panel.onVideoClick = { [weak self] in self?.openPlaybackIfAlerting() }
 
         dimsCancellable = client.$videoDimensions
             .receive(on: RunLoop.main)
@@ -407,6 +410,19 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
     }
 
     private func requestClose() { onClose(cameraId) }
+
+    /// Clicking an alert pop-up (or an alerting pinned window) opens that
+    /// camera's Playback timeline in the UniFi Protect web UI (using either the
+    /// local controller address or `unifi.ui.com`, per Settings → Pop-ups).
+    private func openPlaybackIfAlerting() {
+        guard isPopUp || streamState.isAlerting else { return }
+        let localAddr = AppSettings.shared.site(id: siteID)?.ipAddress
+        let path = "protect/timelapse/\(ProtectService.pathSegment(cameraId))"
+        guard let url = AppSettings.shared.protectBrowserURL(localAddress: localAddr, path: path) else {
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
 
     /// Disconnect the stream, free the server-side allocation, and close the
     /// window. Persistence is the manager's responsibility (kept on quit,
@@ -746,8 +762,11 @@ struct PinnedCameraView: View {
         ZStack {
             Color.black
             ProtectStreamView(displayLayer: client.displayLayer, videoGravity: .resizeAspect)
-            // Drag anywhere outside the controls to move the window.
-            WindowDragArea()
+            // Drag anywhere outside the controls to move the window (disabled
+            // while the failure overlay is showing so its pill button takes clicks).
+            if client.hasFrame || !stream.isFailed {
+                WindowDragArea()
+            }
 
             if !client.hasFrame {
                 if stream.isFailed {
@@ -902,17 +921,20 @@ struct PinnedCameraView: View {
 
                 HStack(spacing: 1) {
                     if client.hasAudio {
-                        AuroraFocusIconButton(
+                        PinnedIconButton(
                             systemName: client.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                            help: client.isMuted ? String(localized: "Unmute (M)") : String(localized: "Mute (M)"),
+                            help: client.isMuted ? String(localized: "Unmute") : String(localized: "Mute"),
                             action: toggleMute)
+                            .frame(width: 24, height: 24)
                     }
-                    AuroraFocusIconButton(systemName: "camera",
-                                          help: String(localized: "Save snapshot"),
-                                          action: captureSnapshot)
-                    AuroraFocusIconButton(systemName: "xmark",
-                                          help: String(localized: "Unpin Floating Window"),
-                                          action: onClose)
+                    PinnedIconButton(systemName: "camera",
+                                     help: String(localized: "Save snapshot"),
+                                     action: captureSnapshot)
+                        .frame(width: 24, height: 24)
+                    PinnedIconButton(systemName: "xmark",
+                                     help: String(localized: "Close"),
+                                     action: onClose)
+                        .frame(width: 24, height: 24)
                 }
                 .padding(2)
                 .background(Color.black.opacity(0.6))
@@ -948,32 +970,168 @@ struct PinnedCameraView: View {
     }
 }
 
-// MARK: - Window drag
+// MARK: - Window drag & chrome buttons
 
-/// Borderless panel that moves when dragged by its video. The move starts here,
-/// before the event reaches SwiftUI: `isMovableByWindowBackground` gets no
-/// background drags through the hosting view on macOS 27, and a view's own
-/// `mouseDown` isn't reliable either — the hosting view swallowed about a
-/// third of the clicks that hit-tested to `WindowDragNSView`.
+/// AppKit-backed toolbar icon button for floating/pop-up windows.
+///
+/// Pure SwiftUI `.plain` buttons inside `NSHostingView` do not create `NSView`
+/// subviews, so `PinnedPanel.sendEvent`'s `contentView.hitTest(_:)` previously
+/// hit `WindowDragNSView` underneath them and swallowed every click into a
+/// window drag. Being a real `NSView` with `acceptsFirstMouse` = `true` ensures
+/// Unmute, Snapshot, and Close win hit-testing and fire on the first click even
+/// while QuickProtect is in the background.
+private struct PinnedIconButton: NSViewRepresentable {
+    let systemName: String
+    let help: String
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> PinnedIconButtonNSView {
+        let v = PinnedIconButtonNSView()
+        v.update(systemName: systemName, help: help, action: action)
+        return v
+    }
+
+    func updateNSView(_ nsView: PinnedIconButtonNSView, context: Context) {
+        nsView.update(systemName: systemName, help: help, action: action)
+    }
+}
+
+private final class PinnedIconButtonNSView: NSView {
+    private static let buttonSize: CGFloat = 24
+    private var systemName = ""
+    private var action: (() -> Void)?
+    private var isHovered = false
+    private var isPressed = false
+    private var trackingArea: NSTrackingArea?
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: Self.buttonSize, height: Self.buttonSize)
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func update(systemName: String, help: String, action: @escaping () -> Void) {
+        let iconChanged = self.systemName != systemName
+        self.systemName = systemName
+        self.action = action
+        self.toolTip = help
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(help)
+        if iconChanged { needsDisplay = true }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isPressed = false
+        needsDisplay = true
+        if inside { action?() }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if isPressed || isHovered {
+            let bgAlpha: CGFloat = isPressed ? 0.16 : 0.08
+            NSColor.white.withAlphaComponent(bgAlpha).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+        }
+        guard let base = NSImage(systemSymbolName: systemName, accessibilityDescription: nil) else { return }
+        let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
+        let img = base.withSymbolConfiguration(config) ?? base
+        let size = img.size
+        let rect = NSRect(
+            x: (bounds.width - size.width) / 2,
+            y: (bounds.height - size.height) / 2,
+            width: size.width,
+            height: size.height
+        )
+        let tinted = NSImage(size: size, flipped: false) { drawRect in
+            img.draw(in: drawRect)
+            NSColor.white.withAlphaComponent(self.isHovered || self.isPressed ? 1.0 : 0.75).setFill()
+            drawRect.fill(using: .sourceAtop)
+            return true
+        }
+        tinted.draw(in: rect)
+    }
+}
+
+/// Borderless panel that moves when dragged by its video and notifies
+/// `onVideoClick` when clicked without dragging. Separating click from drag
+/// via a 4pt threshold lets clicking an alert pop-up open camera playback while
+/// dragging anywhere on the video still moves the window smoothly.
 private final class PinnedPanel: NSPanel {
-    /// True from the mouse-down that started a move until its mouse-up.
+    private static let dragThreshold: CGFloat = 4
+    private var pendingDragDownEvent: NSEvent?
+    private var downScreenPoint: NSPoint = .zero
+    /// True once a drag has crossed `dragThreshold` until mouse-up.
     private var isMoving = false
+    /// Called when the user clicks (mouse-down + mouse-up under `dragThreshold`)
+    /// on `WindowDragNSView`.
+    var onVideoClick: (() -> Void)?
+
+    override var canBecomeKey: Bool { true }
 
     override func sendEvent(_ event: NSEvent) {
-        // A new gesture ends any move whose mouse-up the system drag consumed.
-        if event.type == .leftMouseDown { isMoving = false }
-        if event.type == .leftMouseDown, let content = contentView,
-           content.hitTest(content.convert(event.locationInWindow, from: nil)) is WindowDragNSView {
-            isMoving = true
-            performDrag(with: event)
-            return
-        }
-        // The move's mouse-down was never forwarded, so the rest of its
-        // gesture must not be either: AppKit would deliver it to the view
-        // that took the previous mouse-down (the resize grip, after a resize).
-        if isMoving {
-            if event.type == .leftMouseUp { isMoving = false; return }
-            if event.type == .leftMouseDragged { return }
+        switch event.type {
+        case .leftMouseDown:
+            isMoving = false
+            pendingDragDownEvent = nil
+            if let content = contentView,
+               content.hitTest(content.convert(event.locationInWindow, from: nil)) is WindowDragNSView {
+                pendingDragDownEvent = event
+                downScreenPoint = NSEvent.mouseLocation
+                return
+            }
+        case .leftMouseDragged:
+            if pendingDragDownEvent != nil {
+                let now = NSEvent.mouseLocation
+                if hypot(now.x - downScreenPoint.x, now.y - downScreenPoint.y) >= Self.dragThreshold {
+                    pendingDragDownEvent = nil
+                    isMoving = true
+                    performDrag(with: event)
+                }
+                return
+            }
+            if isMoving { return }
+        case .leftMouseUp:
+            if pendingDragDownEvent != nil {
+                pendingDragDownEvent = nil
+                onVideoClick?()
+                return
+            }
+            if isMoving {
+                isMoving = false
+                return
+            }
+        default:
+            break
         }
         super.sendEvent(event)
     }
