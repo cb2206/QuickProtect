@@ -234,6 +234,7 @@ final class AppSettings: ObservableObject {
         static let appStorePromoShown = "unifi.appStorePromoShown"
         static let streamKeepAliveSeconds = "unifi.streamKeepAliveSeconds"
         static let pauseDecodeWhileClosed = "unifi.pauseDecodeWhileClosed"
+        static let pinnedLastFrames = "unifi.pinnedLastFrames"
         static let keepPanelOpen = "unifi.keepPanelOpen"
         static let shapePanelToGrid = "unifi.shapePanelToGrid"
         static let highlightActivity = "unifi.highlightActivity"

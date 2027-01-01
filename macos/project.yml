@@ -138,6 +138,12 @@ targets:
       - path: QuickProtect/Services
       - path: QuickProtect/Models
       - path: QuickProtect/Views/AuroraDesign.swift
+      # The floating camera window, with the few views it is built from
+      # (PinnedWindowTests; the certificate alert is stubbed there).
+      - path: QuickProtect/Views/PinnedCameraWindow.swift
+      - path: QuickProtect/Views/ProtectStreamView.swift
+      - path: QuickProtect/Views/AuroraStates.swift
+      - path: QuickProtect/Views/AuroraFocusOverlay.swift
 
     settings:
       base:
