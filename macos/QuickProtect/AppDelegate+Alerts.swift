@@ -14,7 +14,7 @@ extension AppDelegate {
         let coordinator = AlertCoordinator(
             settings: .shared,
             camera: { [weak self] id in self?.service.cameras.first { $0.id == id } },
-            refreshCameras: { [weak self] in await self?.service.fetchCameras() },
+            refreshCameras: { [weak self] in await self?.service.fetchCamerasForAlert() },
             isInView: { [weak self] in self?.isTileInView($0) ?? false },
             present: { [weak self] in self?.present($0, as: $1) }
         )

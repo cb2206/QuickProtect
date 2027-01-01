@@ -465,13 +465,351 @@ final class ProtectHubTests: XCTestCase {
     /// tell a second hold from the first.
     func testAHoldWithoutSleepIsReleasedByHand() async throws {
         let (hub, site, _) = try await makeStreamingHub()
-        hub.holdStreams()
-        hub.holdStreams()
+        hub.holdStreams(editing: site.id)
+        hub.holdStreams(editing: site.id)
         XCTAssertEqual(hub.streamHolds[site.id], .init(isHeld: true, count: 1))
         hub.releaseStreams()
         XCTAssertEqual(hub.streamHolds[site.id], .init(isHeld: false, count: 1))
-        hub.holdStreams()
+        hub.holdStreams(editing: site.id)
         XCTAssertEqual(hub.streamHolds[site.id]?.count, 2)
+    }
+
+    // MARK: - Starting without a network
+
+    /// A hub whose only site has never answered.
+    private func makeUnreachedHub() throws -> (ProtectHub, ControllerSite, Waits) {
+        let site = settings.sites[0]
+        site.ipAddress = "10.0.0.1"
+        site.apiKey = "k"
+        let pins = CertificateTrust.Store(defaults: try XCTUnwrap(UserDefaults(suiteName: pinSuite)))
+        let hub = ProtectHub(settings: settings) {
+            ProtectService(settings: $0, siteID: $0.id, urlProtocolClasses: [HubStub.self], certificateStore: pins)
+        }
+        let waits = Waits()
+        hub.reconnectSleep = { try await waits.sleep($0) }
+        HubStub.replies = ["10.0.0.1": .offline]
+        return (hub, site, waits)
+    }
+
+    func testTheErrorCardClearsByItselfOnceTheNetworkIsUp() async throws {
+        let (hub, _, waits) = try makeUnreachedHub()
+        hub.isPopoverOpen = true
+        await hub.fetchCameras()
+        try await wait("first wait") { waits.delays.count == 1 }
+        guard case .error = hub.gridState else { return XCTFail("\(hub.gridState)") }
+
+        // The card must not blink with every attempt.
+        var loading: [Bool] = []
+        let sub = hub.$isLoading.dropFirst().sink { loading.append($0) }
+        defer { sub.cancel() }
+        for attempt in 2...6 {
+            waits.finish()
+            try await wait("attempt \(attempt)") { waits.delays.count == attempt }
+        }
+        XCTAssertEqual(waits.delays, [1, 2, 4, 8, 16, 30])
+        XCTAssertEqual(HubStub.requests.count, 6)
+        XCTAssertEqual(loading, [])
+
+        HubStub.replies = ["10.0.0.1": Self.list("i1")]
+        waits.finish()
+        try await wait("cameras") { hub.gridState == .cameras }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(waits.delays.count, 6, "reached: no more attempts")
+        XCTAssertEqual(HubStub.requests.count, 7)
+    }
+
+    /// However the quiet attempts end, the next fetch is the user's.
+    func testTheSpinnerIsBackAfterTheQuietAttempts() async throws {
+        for endsByHold in [false, true] {
+            let (hub, site, waits) = try makeUnreachedHub()
+            hub.isPopoverOpen = true
+            await hub.fetchCameras()
+            try await wait("first wait") { waits.delays.count == 1 }
+            HubStub.replies = ["10.0.0.1": .hang]
+            waits.finish()
+            try await wait("quiet attempt") { HubStub.requests.count == 2 }
+            XCTAssertFalse(hub.isLoading)
+
+            if endsByHold {
+                hub.holdStreams(editing: site.id)
+            } else {
+                hub.releaseStreams()
+            }
+            hub.recompute()
+            XCTAssertTrue(hub.isLoading, "by hold: \(endsByHold)")
+            hub.cancelFetch()
+            hub.isPopoverOpen = false
+            waits.finish()
+            HubStub.reset()
+        }
+    }
+
+    /// Retry joins the attempt under way, and has to show that it does
+    /// something: the one on the error card, and the one of a single site.
+    func testRetryDuringAQuietAttemptShowsTheSpinner() async throws {
+        for retriesOneSite in [false, true] {
+            let (hub, site, waits) = try makeUnreachedHub()
+            hub.isPopoverOpen = true
+            await hub.fetchCameras()
+            try await wait("first wait") { waits.delays.count == 1 }
+            HubStub.replies = ["10.0.0.1": .hang]
+            waits.finish()
+            try await wait("quiet attempt") { HubStub.requests.count == 2 }
+            XCTAssertFalse(hub.isLoading)
+
+            let retry = Task { await hub.fetchCameras(siteID: retriesOneSite ? site.id : nil, forced: true) }
+            try await wait("spinner") { hub.isLoading }
+            hub.isPopoverOpen = false
+            try await Task.sleep(for: .milliseconds(50))
+            hub.cancelFetch()
+            await retry.value
+            XCTAssertEqual(HubStub.requests.count, 2, "joined, not asked again")
+            HubStub.reset()
+        }
+    }
+
+    func testASitesOwnRetryLeavesTheOthersAlone() async throws {
+        let (hub, _, bc) = try makeHub()
+        HubStub.replies = ["10.0.0.1": Self.list("i1"), "10.0.0.2": Self.list("b1")]
+        await hub.fetchCameras(siteID: bc.id, forced: true)
+        XCTAssertEqual(hub.cameras.map(\.id), ["b1"])
+        XCTAssertEqual(HubStub.requests.compactMap { $0.url?.host }, ["10.0.0.2"])
+    }
+
+    func testOpeningThePanelDoesNotSitOutALongWait() async throws {
+        let (hub, _, waits) = try makeUnreachedHub()
+        hub.needsCamerasInBackground = { true }
+        await hub.fetchCameras()
+        for attempt in 1...4 {
+            try await wait("wait \(attempt)") { waits.delays.count == attempt }
+            if attempt < 4 { waits.finish() }
+        }
+        hub.isPopoverOpen = true
+        waits.finish()
+        try await wait("new wait") { waits.delays.count == 5 }
+        XCTAssertEqual(waits.delays, [1, 2, 4, 8, 1])
+        hub.needsCamerasInBackground = { false }
+        hub.isPopoverOpen = false
+        waits.finish()
+    }
+
+    func testWithThePanelClosedOnlyAMissingPinnedWindowKeepsAsking() async throws {
+        let (hub, _, waits) = try makeUnreachedHub()
+        await hub.fetchCameras()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(waits.delays, [], "nobody is waiting")
+
+        hub.needsCamerasInBackground = { true }
+        await hub.fetchCameras()
+        try await wait("first wait") { waits.delays.count == 1 }
+        HubStub.replies = ["10.0.0.1": Self.list("i1")]
+        waits.finish()
+        try await wait("cameras") { !hub.cameras.isEmpty }
+    }
+
+    /// The camera-list requests, without the event feed's.
+    private var listRequests: Int { HubStub.requests.filter { $0.url?.scheme == "https" }.count }
+
+    /// Started at login before Wi-Fi was up, and never opened.
+    func testAlertsGetTheirCamerasWithThePanelClosed() async throws {
+        let (hub, site, waits) = try makeUnreachedHub()
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        XCTAssertEqual(hub.followedSites, [site.id], "the feed tries on its own")
+        await hub.fetchCameras()
+        try await wait("first wait") { waits.delays.count == 1 }
+        waits.finish()
+        try await wait("second wait") { waits.delays.count == 2 }
+        XCTAssertEqual(listRequests, 2, "one series of attempts")
+
+        HubStub.replies = ["10.0.0.1": Self.list("i1")]
+        waits.finish()
+        try await wait("cameras") { !hub.cameras.isEmpty }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(waits.delays, [1, 2], "the site has answered")
+        XCTAssertEqual(hub.followedSites, [site.id])
+    }
+
+    func testWithoutAlertsNobodyAsksWithThePanelClosed() async throws {
+        let (hub, _, waits) = try makeUnreachedHub()
+        hub.watchActivity(highlights: false, alerts: [])
+        await hub.fetchCameras()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(waits.delays, [])
+        XCTAssertEqual(listRequests, 1)
+
+        // Switched on, then paused, while the console is still away.
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        try await wait("first wait") { waits.delays.count == 1 }
+        hub.watchActivity(highlights: false, alerts: [])
+        waits.finish()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(waits.delays.count, 1)
+        XCTAssertEqual(listRequests, 1)
+    }
+
+    /// Asleep before the console ever answered: waking asks at once.
+    func testAlertsGetTheirCamerasAfterWaking() async throws {
+        let (hub, site, waits) = try makeUnreachedHub()
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        await hub.fetchCameras()
+        try await wait("first wait") { waits.delays.count == 1 }
+        hub.suspendForSleep()
+        waits.finish()
+        HubStub.replies = ["10.0.0.1": Self.list("i1")]
+        try await outlastTheFetchThrottle()
+        XCTAssertEqual(listRequests, 1, "not while asleep")
+
+        hub.resumeAfterWake()
+        try await wait("cameras") { !hub.cameras.isEmpty }
+        XCTAssertEqual(waits.delays.count, 1, "without a wait")
+        XCTAssertFalse(hub.isHeld(site.id))
+    }
+
+    /// The feed is all alerts need then; the list is fetched with the panel.
+    func testWakingWithACameraListAsksForNoOther() async throws {
+        let (hub, site, waits) = try await makeStreamingHub()
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        hub.suspendForSleep()
+        HubStub.replies = ["10.0.0.1": .offline]
+        hub.resumeAfterWake()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(hub.followedSites, [site.id])
+        XCTAssertEqual(listRequests, 1, "the one before sleep")
+        XCTAssertEqual(waits.delays, [])
+    }
+
+    /// Two sites, of which only Home (10.0.0.1) answers.
+    private func makeHalfReachedHub() async throws -> (ProtectHub, home: ControllerSite, cabin: ControllerSite, Waits) {
+        let (hub, home, cabin) = try makeHub()
+        let waits = Waits()
+        hub.reconnectSleep = { try await waits.sleep($0) }
+        HubStub.replies = ["10.0.0.1": Self.list("i1"), "10.0.0.2": .offline]
+        await hub.fetchCameras(forced: true)
+        return (hub, home, cabin, waits)
+    }
+
+    private func listRequests(to host: String) -> Int {
+        HubStub.requests.filter { $0.url?.scheme == "https" && $0.url?.host == host }.count
+    }
+
+    /// Neither site answers, so whichever is released last shows whether it
+    /// kept its attempts.
+    func testEverySitesAttemptsGoOnAfterAnEdit() async throws {
+        let (hub, home, cabin) = try makeHub()
+        var waiting = 0
+        hub.reconnectSleep = { _ in
+            waiting += 1
+            try await Task.sleep(for: .seconds(60))
+        }
+        HubStub.replies = ["10.0.0.1": .offline, "10.0.0.2": .offline]
+        hub.isPopoverOpen = true
+        defer { hub.isPopoverOpen = false }
+        await hub.fetchCameras(forced: true)
+        try await wait("first waits") { waiting == 2 }
+
+        hub.holdStreams(editing: home.id)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(HubStub.requests.count, 2, "no site is asked during the edit")
+        hub.releaseStreams()
+        try await wait("both go on") { waiting == 4 }
+        XCTAssertFalse(hub.isHeld(home.id))
+        XCTAssertFalse(hub.isHeld(cabin.id))
+    }
+
+    func testASiteIsLeftAloneWhenAnotherHasTheAlertCameras() async throws {
+        let (hub, home, _, waits) = try await makeHalfReachedHub()
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(hub.followedSites, [home.id])
+        XCTAssertEqual(waits.delays, [])
+        XCTAssertEqual(listRequests(to: "10.0.0.2"), 1)
+    }
+
+    func testAnAlertsCameraSearchSkipsAnEditedAddress() async throws {
+        let (hub, home, _, _) = try await makeHalfReachedHub()
+        hub.holdStreams(editing: home.id)
+        try await outlastTheFetchThrottle()
+        await hub.fetchCamerasForAlert()
+        XCTAssertEqual(listRequests(to: "10.0.0.1"), 1)
+        XCTAssertEqual(listRequests(to: "10.0.0.2"), 2)
+    }
+
+    /// The edited site is gone before its edit ends.
+    func testRemovingASiteDuringItsEditLeavesNothingStuck() async throws {
+        let (hub, home, cabin, _) = try await makeHalfReachedHub()
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        hub.holdStreams(editing: cabin.id)
+        settings.removeSite(id: cabin.id)
+        hub.releaseStreams()
+        XCTAssertFalse(hub.isHeld(home.id))
+        XCTAssertEqual(hub.followedSites, [home.id])
+        XCTAssertEqual(hub.streamHolds.count, 1)
+    }
+
+    func testClosingThePanelEndsTheAttempts() async throws {
+        let (hub, _, waits) = try makeUnreachedHub()
+        hub.isPopoverOpen = true
+        await hub.fetchCameras()
+        try await wait("first wait") { waits.delays.count == 1 }
+        hub.isPopoverOpen = false
+        waits.finish()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(HubStub.requests.count, 1)
+        XCTAssertEqual(waits.delays.count, 1)
+    }
+
+    /// A wrong key stays wrong until the user changes it.
+    func testARejectionIsNotRepeated() async throws {
+        let (hub, _, waits) = try makeUnreachedHub()
+        HubStub.replies = ["10.0.0.1": .status(401)]
+        hub.isPopoverOpen = true
+        await hub.fetchCameras()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(waits.delays, [])
+        XCTAssertEqual(HubStub.requests.count, 1)
+    }
+
+    /// Nothing is sent to an address that is still being typed.
+    func testNoAttemptsWhileTheConnectionIsEdited() async throws {
+        let (hub, site, waits) = try makeUnreachedHub()
+        hub.isPopoverOpen = true
+        await hub.fetchCameras()
+        try await wait("first wait") { waits.delays.count == 1 }
+
+        hub.holdStreams(editing: site.id)
+        waits.finish()
+        hub.isPopoverOpen = false
+        hub.isPopoverOpen = true
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(HubStub.requests.count, 1)
+
+        hub.releaseStreams()
+        try await wait("attempts go on") { waits.delays.count == 2 }
+        hub.isPopoverOpen = false
+        waits.finish()
+    }
+
+    /// The other site's tiles and the notice stay as they are meanwhile.
+    func testOneSiteIsTriedAgainWhileTheOtherPlays() async throws {
+        let (hub, _, bc) = try makeHub()
+        let waits = Waits()
+        hub.reconnectSleep = { try await waits.sleep($0) }
+        HubStub.replies = ["10.0.0.1": Self.list("i1"), "10.0.0.2": .offline]
+        hub.isPopoverOpen = true
+        await hub.fetchCameras()
+        try await wait("first wait") { waits.delays.count == 1 }
+        XCTAssertEqual(hub.cameras.map(\.id), ["i1"])
+        XCTAssertEqual(hub.siteIssues.map(\.siteID), [bc.id])
+
+        HubStub.replies["10.0.0.2"] = Self.list("b1")
+        waits.finish()
+        try await wait("both") { hub.cameras.map(\.id) == ["i1", "b1"] }
+        XCTAssertEqual(HubStub.requests.filter { $0.url?.host == "10.0.0.1" }.count, 1)
     }
 
     /// Outside a hold an unreachable site still drops out, as it always did.
@@ -484,7 +822,8 @@ final class ProtectHubTests: XCTestCase {
     }
 
     func testReconnectDelaysAreCapped() {
-        XCTAssertEqual((1...8).map(ProtectHub.reconnectDelay(afterFailures:)), [1, 2, 4, 8, 10, 10, 10, 10])
+        XCTAssertEqual((1...6).map { ProtectHub.reconnectDelay(afterFailures: $0, longest: 10) }, [1, 2, 4, 8, 10, 10])
+        XCTAssertEqual((1...8).map { ProtectHub.reconnectDelay(afterFailures: $0, longest: 60) }, [1, 2, 4, 8, 16, 32, 60, 60])
     }
 
     func testConnectionChangeIsAnnouncedPerSite() throws {
@@ -549,6 +888,7 @@ private final class HubStub: URLProtocol {
         case ok(Data)
         case status(Int)
         case offline
+        case hang
     }
 
     private static let lock = NSLock()
@@ -582,6 +922,8 @@ private final class HubStub: URLProtocol {
         case .offline?:
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
+        case .hang?:
+            return  // until the request is cancelled
         case .ok(let data)?:      (status, body) = (200, data)
         case .status(let code)?:  (status, body) = (code, Data())
         case nil:                 (status, body) = (404, Data())
