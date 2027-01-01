@@ -17,6 +17,9 @@ build ships (since 1.3.1) as self-contained tarballs on the same releases — x6
 plus arm64 from 1.4
 (see [`PARITY.md`](../docs/PARITY.md) → Distribution for the channel details).
 
+> This page describes the development version. What isn't in the downloads yet is
+> listed under [Coming in the next release](../README.md#coming-in-the-next-release).
+
 ## Why this stack
 
 | Concern | macOS (Swift) | This port |
@@ -235,8 +238,8 @@ onboarding, global hotkey, notify-only update checks,
 TOFU certificate pinning end-to-end (API + video), theming with accent colors,
 audio playback (WASAPI/ALSA), and 7-language localization.
 
-The camera overview has been run on Linux only so far; `PARITY.md` lists what
-Windows still needs.
+The camera overview runs on Linux and Windows; `PARITY.md` lists what is still
+untried on Windows.
 
 See [`PARITY.md`](../docs/PARITY.md) for the detailed feature-by-feature status
 and the remaining polish items.

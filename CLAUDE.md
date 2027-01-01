@@ -12,6 +12,43 @@ change, a release or dependency upgrade. Trivial edits and lookups are exempt.
 - Fold confirmed findings into the result, and say which findings were rejected
   and why. Don't present the plan as reviewed until the review has come back.
 
+## Pull requests
+
+`dev` is the default branch and where work goes; `main` only receives releases
+(`docs/RELEASING.md`). Features and larger fixes go through a pull request:
+
+1. Branch off `origin/dev` and open the PR against `dev`, one topic per PR.
+2. Get the "PR gate" check green and the independent review (above) done. Post
+   the review's result on the PR: what was fixed, what was rejected and why.
+3. Give the owner a test build and a short test list in plain language: what to
+   click, what should happen. The owner's part is testing the build and saying
+   "merge"; never ask for git or GitHub steps.
+   Mac build: `scripts/macos/run.sh`. Windows and Linux builds:
+   `gh workflow run release.yml --ref <branch>`, then hand over the file, not
+   the run.
+4. Merge only after the owner says "merge" for that PR, and only while "PR gate"
+   is green on its latest commit. Check that yourself and never use `--admin`:
+   the owner's account may bypass the rule, so GitHub might not stop you. GitHub
+   deletes the merged branch.
+
+If "PR gate" never appears, no run was started: the PR has a merge conflict, its
+base branch was changed (close and reopen it), or an outside contributor's run
+waits for approval.
+
+Docs, version bumps and tiny fixes may go straight to `dev`; GitHub's "bypassed
+rule violations" message is expected there. When in doubt, open a PR. A branch
+without a PR gets no automatic CI; start it with
+`gh workflow run ci-dotnet.yml --ref <branch>` (or `ci-macos.yml`).
+
+Outside contributions follow the same steps. Read the whole diff before running
+any of it or approving its CI run, `.github/` and build scripts first: a PR that
+changes the workflows can turn its own gate green. `release.yml` only builds
+branches of this repo and can use its signing secrets, so push a contributor's
+commit to a branch here only after that reading.
+
+"Fixes #N" closes the issue as soon as the PR lands in `dev`, before the fix is
+released. Write "Refs #N" if the issue should stay open until the release.
+
 ## Website (quickprotect.app)
 
 Served by GitHub Pages from the public repo `cb2206/quickprotect-support`, checked out at `~/dev/quickprotect-support` (next to this repo's main checkout). The pages are hand-written HTML. This app repo is **public** too.
