@@ -105,6 +105,9 @@ final class StreamRequestTests: XCTestCase {
         await settle()
         XCTAssertEqual(log.entries, ["old: url, running: true"])
         XCTAssertTrue(request.isRunning)
+        controller.answer("new", "url")
+        await settle()
+        XCTAssertEqual(log.entries.last, "new: url, running: false")
     }
 
     func testAQualitySwitchIsSettledEvenWhenCancelled() async {

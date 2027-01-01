@@ -40,6 +40,18 @@ final class TileStreamRulesTests: XCTestCase {
         }
     }
 
+    /// What is on screen or under way outranks a closed panel and a hold, which
+    /// end streams in their own time.
+    func testAClosedPanelOrAHoldDoesNotContradictWhatIsThere() {
+        for rules in [Rules(isPanelOpen: false), Rules(isHeld: true)] {
+            var playing = rules
+            playing.mainLensPlays = true
+            XCTAssertEqual(start(playing, .view), .keepPlaying)
+            XCTAssertEqual(start(playing, .view, isAsking: true), .keepPlaying)
+            XCTAssertEqual(start(rules, .view, isAsking: true), .alreadyAsking)
+        }
+    }
+
     /// The list may be old, so it only decides how eagerly the app asks.
     func testACameraListedAsOfflineTakesTurnsUnlessTheUserAsks() {
         let rules = Rules(isOnline: false)
