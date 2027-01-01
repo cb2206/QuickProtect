@@ -4,7 +4,7 @@ import Combine
 /// One UniFi console (a "site") QuickProtect streams from: its address, the
 /// Integration API key and the optional classic-API login used for PTZ.
 ///
-/// The site list itself (id, name, address) lives in UserDefaults; the three
+/// The site list itself (id, name, address, console ID) lives in UserDefaults; the three
 /// secrets live in the Keychain under per-site accounts. The site migrated from
 /// the pre-multi-site configuration keeps the original account names
 /// (`unifi.apiKey` …) so upgrading never re-reads or re-writes the Keychain.
@@ -21,6 +21,13 @@ final class ControllerSite: ObservableObject, Identifiable {
 
     @Published var ipAddress: String {
         didSet { if ipAddress != oldValue { onListChange?() } }
+    }
+
+    /// This console's unifi.ui.com link (or bare console ID) as the user
+    /// entered it. Only the ID found in it is stored, and shown as a link
+    /// again after a restart; not a secret.
+    @Published var consoleLink: String {
+        didSet { if consoleLink != oldValue { onListChange?() } }
     }
 
     /// Integration API key. Sensitive — Keychain only.
@@ -42,14 +49,16 @@ final class ControllerSite: ObservableObject, Identifiable {
     nonisolated static let legacyID = "default"
 
     private let secrets: any SecretStoring
-    /// Set by `AppSettings` to persist the list when the name or address changes.
+    /// Set by `AppSettings` to persist the list when the name, address or
+    /// console link changes.
     var onListChange: (() -> Void)?
 
-    init(id: String, name: String, ipAddress: String, secrets: any SecretStoring,
+    init(id: String, name: String, ipAddress: String, consoleLink: String = "", secrets: any SecretStoring,
          apiKey: String, username: String, password: String) {
         self.id = id
         self.name = name
         self.ipAddress = ipAddress
+        self.consoleLink = consoleLink
         self.secrets = secrets
         self.apiKey = apiKey
         self.username = username
@@ -57,8 +66,9 @@ final class ControllerSite: ObservableObject, Identifiable {
     }
 
     /// Loads a stored site, reading its secrets from the store.
-    convenience init(id: String, name: String, ipAddress: String, secrets: any SecretStoring) {
-        self.init(id: id, name: name, ipAddress: ipAddress, secrets: secrets,
+    convenience init(id: String, name: String, ipAddress: String, consoleLink: String = "",
+                     secrets: any SecretStoring) {
+        self.init(id: id, name: name, ipAddress: ipAddress, consoleLink: consoleLink, secrets: secrets,
                   apiKey: secrets.get(Self.account(AppSettings.Keys.apiKey, siteID: id)) ?? "",
                   username: secrets.get(Self.account(AppSettings.Keys.username, siteID: id)) ?? "",
                   password: secrets.get(Self.account(AppSettings.Keys.password, siteID: id)) ?? "")
@@ -96,8 +106,22 @@ final class ControllerSite: ObservableObject, Identifiable {
             .eraseToAnyPublisher()
     }
 
-    /// UserDefaults storage form of the site-list entry (no secrets).
-    var listEntry: [String: String] { ["id": id, "name": name, "address": ipAddress] }
+    /// The console ID that unifi.ui.com links need; nil without a usable link.
+    var consoleID: String? { UnifiPortal.consoleID(from: consoleLink) }
+
+    /// Something was entered as the console link, but it holds no console ID.
+    var hasUnusableConsoleLink: Bool {
+        consoleID == nil && !consoleLink.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// UserDefaults storage form of the site-list entry (no secrets). Strings
+    /// only: versions before the console ID read the list as `[[String: String]]`
+    /// and would drop every site over another value type.
+    var listEntry: [String: String] {
+        var entry = ["id": id, "name": name, "address": ipAddress]
+        entry["consoleID"] = consoleID
+        return entry
+    }
 }
 
 extension ControllerSite: ProtectCredentialSource {}
