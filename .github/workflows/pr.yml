@@ -44,7 +44,7 @@ jobs:
             esac
           }
           macos="$(touched macos .github/workflows/ci-macos.yml .github/actions/macos-tools)"
-          dotnet="$(touched dotnet .github/workflows/ci-dotnet.yml)"
+          dotnet="$(touched dotnet LICENSE .github/workflows/ci-dotnet.yml)"
           printf 'macos=%s\ndotnet=%s\n' "$macos" "$dotnet" | tee -a "$GITHUB_OUTPUT"
 
   macos:

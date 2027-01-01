@@ -27,15 +27,24 @@ change, a release or dependency upgrade. Trivial edits and lookups are exempt.
    `gh workflow run release.yml --ref <branch>`, then hand over the file, not
    the run.
 4. Merge only after the owner says "merge" for that PR, and only while "PR gate"
-   is green on its latest commit. Never bypass it: the owner's account is
-   allowed to, so GitHub will not stop you. GitHub deletes the merged branch.
+   is green on its latest commit. Check that yourself and never use `--admin`:
+   the owner's account may bypass the rule, so GitHub might not stop you. GitHub
+   deletes the merged branch.
 
-Docs, version bumps and tiny fixes may go straight to `dev`. When in doubt, open
-a PR. A branch without a PR gets no automatic CI; start it with
+If "PR gate" never appears, no run was started: the PR has a merge conflict, its
+base branch was changed (close and reopen it), or an outside contributor's run
+waits for approval.
+
+Docs, version bumps and tiny fixes may go straight to `dev`; GitHub's "bypassed
+rule violations" message is expected there. When in doubt, open a PR. A branch
+without a PR gets no automatic CI; start it with
 `gh workflow run ci-dotnet.yml --ref <branch>` (or `ci-macos.yml`).
 
 Outside contributions follow the same steps. Read the whole diff before running
-any of it or approving its CI run, `.github/` and build scripts first.
+any of it or approving its CI run, `.github/` and build scripts first: a PR that
+changes the workflows can turn its own gate green. `release.yml` only builds
+branches of this repo and can use its signing secrets, so push a contributor's
+commit to a branch here only after that reading.
 
 "Fixes #N" closes the issue as soon as the PR lands in `dev`, before the fix is
 released. Write "Refs #N" if the issue should stay open until the release.
