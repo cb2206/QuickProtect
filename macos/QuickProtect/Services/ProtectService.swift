@@ -1264,9 +1264,12 @@ final class PinningSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked
         }
     }
 
-    /// Follows redirects over HTTPS only. App Transport Security is off for the
-    /// controller's sake (see project.yml), so nothing else would stop one to
-    /// plain HTTP, which would carry the API key along unencrypted.
+    /// Follows redirects within the console only: over HTTPS, to the same host
+    /// and port. A followed redirect repeats the request's headers, so any other
+    /// target would be sent the API key or the session cookie. App Transport
+    /// Security is off for the controller's sake (see project.yml), so nothing
+    /// else would stop one to plain HTTP. A refused redirect ends the request
+    /// with the 3xx reply, which is reported like any other unexpected one.
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
@@ -1274,7 +1277,14 @@ final class PinningSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        completionHandler(request.url?.scheme?.lowercased() == "https" ? request : nil)
+        completionHandler(Self.staysOnConsole(from: task.originalRequest?.url, to: request.url) ? request : nil)
+    }
+
+    private static func staysOnConsole(from origin: URL?, to target: URL?) -> Bool {
+        guard let origin, let target, target.scheme?.lowercased() == "https",
+              let host = origin.host?.lowercased(), !host.isEmpty else { return false }
+        // 443 is the default of both schemes in use, https and wss.
+        return target.host?.lowercased() == host && (target.port ?? 443) == (origin.port ?? 443)
     }
 }
 
