@@ -131,6 +131,7 @@ final class ProtectService: NSObject, ObservableObject {
     private var _camerasConnection: Connection?
     private var _lastFetchSucceededAt: Date?
     private var _lastPtzEnrich: ControllerRequestPolicy.PtzEnrichRecord?
+    private var alertImagePacer = ControllerRequestPolicy.Pacer(interval: ControllerRequestPolicy.alertImageInterval)
 
     /// How the last camera-list request ended, for the reconnect after sleep.
     enum FetchOutcome: Equatable {
@@ -843,10 +844,54 @@ final class ProtectService: NSObject, ObservableObject {
     /// asks for tiles still dark after the panel-open burst, and a 429 here
     /// must not cost the stream requests their limiter budget.
     func fetchCameraSnapshot(for camera: Camera) async -> CGImage? {
+        guard let data = await requestCameraSnapshot(for: camera, timeout: 5) else { return nil }
+        guard let image = NSBitmapImageRep(data: data)?.cgImage else {
+            RTSPClient.log("[Snapshot] camera snapshot undecodable (\(data.count) bytes)")
+            return nil
+        }
+        RTSPClient.log("[Snapshot] camera snapshot \(image.width)x\(image.height) for \(camera.name)")
+        return image
+    }
+
+    /// The JPEG that goes with an alert: one request, in turn with those of
+    /// other alerts, and nil rather than late.
+    func fetchAlertImage(for camera: Camera) async -> Data? {
+        let limit = ControllerRequestPolicy.alertImageTimeout
+        guard let wait = alertImagePacer.reserve(now: Date()) else {
+            RTSPClient.log("[Snapshot] too many alerts at once, none for \(camera.name)")
+            return nil
+        }
+        // A race, because a request's own timeout starts over with every byte.
+        return await withTaskGroup(of: Data?.self) { group in
+            group.addTask {
+                guard await Self.pause(wait) else { return nil }
+                return await self.requestCameraSnapshot(for: camera, timeout: limit)
+            }
+            group.addTask {
+                if await Self.pause(limit) { RTSPClient.log("[Snapshot] too slow for the alert") }
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// False when cancelled meanwhile.
+    private nonisolated static func pause(_ seconds: TimeInterval) async -> Bool {
+        do {
+            try await Task.sleep(for: .seconds(seconds))
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func requestCameraSnapshot(for camera: Camera, timeout: TimeInterval) async -> Data? {
         guard let url = makeURL(
             path: "proxy/protect/integration/v1/cameras/\(Self.pathSegment(camera.id))/snapshot"
         ) else { return nil }
-        var request = URLRequest(url: url, timeoutInterval: 5)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue(apiKeyHeader, forHTTPHeaderField: "X-API-Key")
         request.setValue("image/jpeg", forHTTPHeaderField: "Accept")
         let data: Data
@@ -863,12 +908,7 @@ final class ProtectService: NSObject, ObservableObject {
             RTSPClient.log("[Snapshot] camera snapshot HTTP \(status) for \(camera.name)")
             return nil
         }
-        guard let image = NSBitmapImageRep(data: data)?.cgImage else {
-            RTSPClient.log("[Snapshot] camera snapshot undecodable (\(data.count) bytes)")
-            return nil
-        }
-        RTSPClient.log("[Snapshot] camera snapshot \(image.width)x\(image.height) for \(camera.name)")
-        return image
+        return data
     }
 
     // MARK: - PTZ control (classic API — continuous velocity moves)

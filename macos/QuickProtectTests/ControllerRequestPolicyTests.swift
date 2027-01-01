@@ -78,4 +78,15 @@ final class ControllerRequestPolicyTests: XCTestCase {
     func testKeepAliveDefaultIsInRange() {
         XCTAssertTrue(AppSettings.streamKeepAliveRange.contains(AppSettings.streamKeepAliveDefault))
     }
+
+    // MARK: - Alert images
+
+    func testABurstOfAlertImagesIsSpreadOutAndCapped() {
+        var pacer = ControllerRequestPolicy.Pacer(interval: 0.25)
+        let now = Date(timeIntervalSince1970: 1_000)
+        let waits = (0..<15).map { _ in pacer.reserve(now: now) }
+        XCTAssertEqual(waits.prefix(3), [0, 0.25, 0.5])
+        XCTAssertEqual(waits.compactMap { $0 }.count, 12, "later ones would miss the alert")
+        XCTAssertEqual(pacer.reserve(now: now.addingTimeInterval(60)), 0)
+    }
 }

@@ -248,9 +248,9 @@ final class ProtectHubTests: XCTestCase {
     }
 
     /// A hub with one configured site whose camera is on screen.
-    private func makeStreamingHub() async throws -> (ProtectHub, ControllerSite, Waits) {
+    private func makeStreamingHub(address: String = "10.0.0.1") async throws -> (ProtectHub, ControllerSite, Waits) {
         let site = settings.sites[0]
-        site.ipAddress = "10.0.0.1"
+        site.ipAddress = address
         site.apiKey = "k"
         let pins = CertificateTrust.Store(defaults: try XCTUnwrap(UserDefaults(suiteName: pinSuite)))
         let hub = ProtectHub(settings: settings) {
@@ -258,7 +258,7 @@ final class ProtectHubTests: XCTestCase {
         }
         let waits = Waits()
         hub.reconnectSleep = { try await waits.sleep($0) }
-        HubStub.replies = ["10.0.0.1": Self.list("i1")]
+        HubStub.replies = ["10.0.0.1": Self.list("i1"), "127.0.0.1": Self.list("i1")]
         await hub.fetchCameras(forced: true)
         XCTAssertEqual(hub.cameras.map(\.id), ["i1"])
         return (hub, site, waits)
@@ -384,16 +384,93 @@ final class ProtectHubTests: XCTestCase {
         XCTAssertEqual(HubStub.requests.count, before)
     }
 
+    /// Streams wait for somebody to open the panel; alerts can't.
+    func testAlertsResumeOnWakingWithThePanelClosed() async throws {
+        // Nothing listens there, in case an event socket bypasses the stub.
+        let (hub, site, _) = try await makeStreamingHub(address: "127.0.0.1:9")
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        XCTAssertEqual(hub.followedSites, [site.id])
+        hub.suspendForSleep()
+        XCTAssertEqual(hub.followedSites, [])
+
+        // None of this wakes the feed: a new list, alerts switched off and on,
+        // another site, an address edit that ends.
+        hub.recompute()
+        hub.watchActivity(highlights: false, alerts: [])
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        let added = settings.addSite(name: "Cabin")
+        hub.holdStreams(editing: site.id)
+        hub.releaseStreams()
+        XCTAssertEqual(hub.followedSites, [], "not while asleep")
+        settings.removeSite(id: added.id)
+
+        hub.resumeAfterWake()
+        XCTAssertEqual(hub.followedSites, [site.id])
+        XCTAssertTrue(hub.isHeld(site.id))
+    }
+
+    /// A half-typed address gets no connection; the other sites' alerts go on.
+    func testEditingASitePausesOnlyItsAlerts() async throws {
+        let (hub, home, bc) = try makeHub()
+        home.ipAddress = "127.0.0.1:9"
+        bc.ipAddress = "localhost:9"
+        HubStub.replies = ["127.0.0.1": Self.list("i1"), "localhost": Self.list("b1")]
+        await hub.fetchCameras(forced: true)
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1", "b1"])
+        hub.holdStreams(editing: home.id)
+        hub.recompute()
+        XCTAssertEqual(hub.followedSites, [bc.id])
+        XCTAssertTrue(hub.isHeld(bc.id), "streams all wait")
+        hub.releaseStreams()
+        XCTAssertEqual(hub.followedSites, [home.id, bc.id])
+    }
+
+    /// Nobody is told anything, so nothing is asked: as without alerts at all.
+    func testSitesWithoutAlertsStayQuietAfterWaking() async throws {
+        let (hub, home, bc) = try makeHub()
+        home.ipAddress = "127.0.0.1:9"
+        bc.ipAddress = "localhost:9"
+        HubStub.replies = ["127.0.0.1": Self.list("i1"), "localhost": Self.list("b1")]
+        await hub.fetchCameras(forced: true)
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+
+        for (alerts, followed) in [([], []), (["b1"], [bc.id])] as [(Set<String>, Set<String>)] {
+            hub.watchActivity(highlights: false, alerts: alerts)
+            hub.suspendForSleep()
+            let before = HubStub.requests.count
+            hub.resumeAfterWake()
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(hub.followedSites, followed)
+            let opened = Set(HubStub.requests.dropFirst(before).compactMap { $0.url }.map { "\($0.scheme ?? "")://\($0.host ?? "")" })
+            XCTAssertEqual(opened, alerts.isEmpty ? [] : ["wss://localhost"], "nothing but the event feed")
+            XCTAssertTrue(hub.isHeld(home.id))
+            XCTAssertTrue(hub.isHeld(bc.id), "no streams either")
+        }
+    }
+
+    func testHighlightsWaitForTheHoldToEnd() async throws {
+        let (hub, site, _) = try await makeStreamingHub(address: "127.0.0.1:9")
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: true, alerts: [])
+        hub.suspendForSleep()
+        hub.resumeAfterWake()
+        XCTAssertEqual(hub.followedSites, [])
+        hub.releaseStreams()
+        XCTAssertEqual(hub.followedSites, [site.id])
+    }
+
     /// An edited address: the hold ends when the app says so, and a tile can
     /// tell a second hold from the first.
     func testAHoldWithoutSleepIsReleasedByHand() async throws {
         let (hub, site, _) = try await makeStreamingHub()
-        hub.holdStreams()
-        hub.holdStreams()
+        hub.holdStreams(editing: site.id)
+        hub.holdStreams(editing: site.id)
         XCTAssertEqual(hub.streamHolds[site.id], .init(isHeld: true, count: 1))
         hub.releaseStreams()
         XCTAssertEqual(hub.streamHolds[site.id], .init(isHeld: false, count: 1))
-        hub.holdStreams()
+        hub.holdStreams(editing: site.id)
         XCTAssertEqual(hub.streamHolds[site.id]?.count, 2)
     }
 
@@ -444,7 +521,7 @@ final class ProtectHubTests: XCTestCase {
     /// However the quiet attempts end, the next fetch is the user's.
     func testTheSpinnerIsBackAfterTheQuietAttempts() async throws {
         for endsByHold in [false, true] {
-            let (hub, _, waits) = try makeUnreachedHub()
+            let (hub, site, waits) = try makeUnreachedHub()
             hub.isPopoverOpen = true
             await hub.fetchCameras()
             try await wait("first wait") { waits.delays.count == 1 }
@@ -454,7 +531,7 @@ final class ProtectHubTests: XCTestCase {
             XCTAssertFalse(hub.isLoading)
 
             if endsByHold {
-                hub.holdStreams()
+                hub.holdStreams(editing: site.id)
             } else {
                 hub.releaseStreams()
             }
@@ -530,6 +607,150 @@ final class ProtectHubTests: XCTestCase {
         try await wait("cameras") { !hub.cameras.isEmpty }
     }
 
+    /// The camera-list requests, without the event feed's.
+    private var listRequests: Int { HubStub.requests.filter { $0.url?.scheme == "https" }.count }
+
+    /// Started at login before Wi-Fi was up, and never opened.
+    func testAlertsGetTheirCamerasWithThePanelClosed() async throws {
+        let (hub, site, waits) = try makeUnreachedHub()
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        XCTAssertEqual(hub.followedSites, [site.id], "the feed tries on its own")
+        await hub.fetchCameras()
+        try await wait("first wait") { waits.delays.count == 1 }
+        waits.finish()
+        try await wait("second wait") { waits.delays.count == 2 }
+        XCTAssertEqual(listRequests, 2, "one series of attempts")
+
+        HubStub.replies = ["10.0.0.1": Self.list("i1")]
+        waits.finish()
+        try await wait("cameras") { !hub.cameras.isEmpty }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(waits.delays, [1, 2], "the site has answered")
+        XCTAssertEqual(hub.followedSites, [site.id])
+    }
+
+    func testWithoutAlertsNobodyAsksWithThePanelClosed() async throws {
+        let (hub, _, waits) = try makeUnreachedHub()
+        hub.watchActivity(highlights: false, alerts: [])
+        await hub.fetchCameras()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(waits.delays, [])
+        XCTAssertEqual(listRequests, 1)
+
+        // Switched on, then paused, while the console is still away.
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        try await wait("first wait") { waits.delays.count == 1 }
+        hub.watchActivity(highlights: false, alerts: [])
+        waits.finish()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(waits.delays.count, 1)
+        XCTAssertEqual(listRequests, 1)
+    }
+
+    /// Asleep before the console ever answered: waking asks at once.
+    func testAlertsGetTheirCamerasAfterWaking() async throws {
+        let (hub, site, waits) = try makeUnreachedHub()
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        await hub.fetchCameras()
+        try await wait("first wait") { waits.delays.count == 1 }
+        hub.suspendForSleep()
+        waits.finish()
+        HubStub.replies = ["10.0.0.1": Self.list("i1")]
+        try await outlastTheFetchThrottle()
+        XCTAssertEqual(listRequests, 1, "not while asleep")
+
+        hub.resumeAfterWake()
+        try await wait("cameras") { !hub.cameras.isEmpty }
+        XCTAssertEqual(waits.delays.count, 1, "without a wait")
+        XCTAssertFalse(hub.isHeld(site.id))
+    }
+
+    /// The feed is all alerts need then; the list is fetched with the panel.
+    func testWakingWithACameraListAsksForNoOther() async throws {
+        let (hub, site, waits) = try await makeStreamingHub()
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        hub.suspendForSleep()
+        HubStub.replies = ["10.0.0.1": .offline]
+        hub.resumeAfterWake()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(hub.followedSites, [site.id])
+        XCTAssertEqual(listRequests, 1, "the one before sleep")
+        XCTAssertEqual(waits.delays, [])
+    }
+
+    /// Two sites, of which only Home (10.0.0.1) answers.
+    private func makeHalfReachedHub() async throws -> (ProtectHub, home: ControllerSite, cabin: ControllerSite, Waits) {
+        let (hub, home, cabin) = try makeHub()
+        let waits = Waits()
+        hub.reconnectSleep = { try await waits.sleep($0) }
+        HubStub.replies = ["10.0.0.1": Self.list("i1"), "10.0.0.2": .offline]
+        await hub.fetchCameras(forced: true)
+        return (hub, home, cabin, waits)
+    }
+
+    private func listRequests(to host: String) -> Int {
+        HubStub.requests.filter { $0.url?.scheme == "https" && $0.url?.host == host }.count
+    }
+
+    /// Neither site answers, so whichever is released last shows whether it
+    /// kept its attempts.
+    func testEverySitesAttemptsGoOnAfterAnEdit() async throws {
+        let (hub, home, cabin) = try makeHub()
+        var waiting = 0
+        hub.reconnectSleep = { _ in
+            waiting += 1
+            try await Task.sleep(for: .seconds(60))
+        }
+        HubStub.replies = ["10.0.0.1": .offline, "10.0.0.2": .offline]
+        hub.isPopoverOpen = true
+        defer { hub.isPopoverOpen = false }
+        await hub.fetchCameras(forced: true)
+        try await wait("first waits") { waiting == 2 }
+
+        hub.holdStreams(editing: home.id)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(HubStub.requests.count, 2, "no site is asked during the edit")
+        hub.releaseStreams()
+        try await wait("both go on") { waiting == 4 }
+        XCTAssertFalse(hub.isHeld(home.id))
+        XCTAssertFalse(hub.isHeld(cabin.id))
+    }
+
+    func testASiteIsLeftAloneWhenAnotherHasTheAlertCameras() async throws {
+        let (hub, home, _, waits) = try await makeHalfReachedHub()
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(hub.followedSites, [home.id])
+        XCTAssertEqual(waits.delays, [])
+        XCTAssertEqual(listRequests(to: "10.0.0.2"), 1)
+    }
+
+    func testAnAlertsCameraSearchSkipsAnEditedAddress() async throws {
+        let (hub, home, _, _) = try await makeHalfReachedHub()
+        hub.holdStreams(editing: home.id)
+        try await outlastTheFetchThrottle()
+        await hub.fetchCamerasForAlert()
+        XCTAssertEqual(listRequests(to: "10.0.0.1"), 1)
+        XCTAssertEqual(listRequests(to: "10.0.0.2"), 2)
+    }
+
+    /// The edited site is gone before its edit ends.
+    func testRemovingASiteDuringItsEditLeavesNothingStuck() async throws {
+        let (hub, home, cabin, _) = try await makeHalfReachedHub()
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        hub.holdStreams(editing: cabin.id)
+        settings.removeSite(id: cabin.id)
+        hub.releaseStreams()
+        XCTAssertFalse(hub.isHeld(home.id))
+        XCTAssertEqual(hub.followedSites, [home.id])
+        XCTAssertEqual(hub.streamHolds.count, 1)
+    }
+
     func testClosingThePanelEndsTheAttempts() async throws {
         let (hub, _, waits) = try makeUnreachedHub()
         hub.isPopoverOpen = true
@@ -555,12 +776,12 @@ final class ProtectHubTests: XCTestCase {
 
     /// Nothing is sent to an address that is still being typed.
     func testNoAttemptsWhileTheConnectionIsEdited() async throws {
-        let (hub, _, waits) = try makeUnreachedHub()
+        let (hub, site, waits) = try makeUnreachedHub()
         hub.isPopoverOpen = true
         await hub.fetchCameras()
         try await wait("first wait") { waits.delays.count == 1 }
 
-        hub.holdStreams()
+        hub.holdStreams(editing: site.id)
         waits.finish()
         hub.isPopoverOpen = false
         hub.isPopoverOpen = true
@@ -613,6 +834,49 @@ final class ProtectHubTests: XCTestCase {
         bc.name = "BC 285"
         sub.cancel()
         XCTAssertEqual(changed, [bc.id])
+    }
+
+    // MARK: - Event feeds
+
+    /// While the panel is closed only a site with an alerting camera is followed.
+    func testFeedsRunOnlyWhereTheyAreNeeded() async throws {
+        let (hub, home, bc) = try makeHub()
+        // Nothing listens there, in case an event socket bypasses the stub.
+        home.ipAddress = "127.0.0.1:9"
+        bc.ipAddress = "localhost:9"
+        HubStub.replies = ["127.0.0.1": Self.list("i1"), "localhost": Self.list("b1")]
+        XCTAssertEqual(hub.followedSites, [])
+
+        // Before the lists are there, either site may have the camera.
+        hub.watchActivity(highlights: false, alerts: ["b1"])
+        XCTAssertEqual(hub.followedSites, [home.id, bc.id])
+        await hub.fetchCameras(forced: true)
+        XCTAssertEqual(hub.followedSites, [bc.id])
+
+        hub.watchActivity(highlights: true, alerts: ["b1"])
+        XCTAssertEqual(hub.followedSites, [home.id, bc.id])
+        hub.watchActivity(highlights: false, alerts: [])
+        XCTAssertEqual(hub.followedSites, [])
+        // A camera of a removed site keeps no feed open.
+        hub.watchActivity(highlights: false, alerts: ["gone"])
+        XCTAssertEqual(hub.followedSites, [])
+    }
+
+    func testARemovedSiteTakesItsAlertChoicesAlong() async throws {
+        let (hub, _, bc) = try makeHub()
+        HubStub.replies = ["10.0.0.1": Self.list("a1", "shared"), "10.0.0.2": Self.list("b1", "shared")]
+        await hub.fetchCameras(forced: true)
+        settings.setAlertMode(.notification, for: ["a1", "b1", "shared"])
+        settings.noteRing("b1")
+        settings.removeSite(id: bc.id)
+        XCTAssertEqual(settings.alertingCameraIDs, ["a1", "shared"])
+        XCTAssertFalse(settings.hasRung("b1"))
+    }
+
+    func testAClickedAlertIsForgottenAfterAWhile() {
+        let request = ProtectHub.FocusRequest(cameraID: "a", madeAt: Date(timeIntervalSince1970: 100))
+        XCTAssertTrue(request.isCurrent(at: Date(timeIntervalSince1970: 115)))
+        XCTAssertFalse(request.isCurrent(at: Date(timeIntervalSince1970: 131)))
     }
 }
 

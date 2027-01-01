@@ -472,4 +472,49 @@ final class AppSettingsTests: XCTestCase {
         s.cacheVideoDimensions(CGSize(width: 1920, height: 1080), for: "cam")
         XCTAssertEqual(try XCTUnwrap(s.cachedAspectRatio(for: "cam")), 16.0 / 9.0, accuracy: 0.001)
     }
+
+    // MARK: - Alerts
+
+    func testAlertChoicesPersistAndSurviveBeingTurnedOff() throws {
+        let cams = try cameras("a", "b")
+        let settings = makeSettings()
+        XCTAssertEqual(settings.alertMode(for: "a"), .off)
+        XCTAssertEqual(settings.alertingCameraIDs, [])
+        XCTAssertFalse(settings.alertsPaused)
+        XCTAssertTrue(settings.alertSound)
+
+        settings.setAlertMode(.notification, for: ["a", "b"])
+        settings.setAlertKinds([.sound, .vehicle], for: "a")
+        settings.setAlertMode(.off, for: ["b"])
+        settings.alertsPaused = true
+        settings.alertSound = false
+
+        let reloaded = makeSettings()
+        XCTAssertEqual(reloaded.alertingCameraIDs, ["a"])
+        XCTAssertEqual(reloaded.alertKinds(for: cams[0]), [.sound, .vehicle])
+        XCTAssertTrue(reloaded.alertsPaused)
+        XCTAssertFalse(reloaded.alertSound)
+        reloaded.setAlertMode(.off, for: ["a"])
+        XCTAssertEqual(reloaded.alertKinds(for: cams[0]), [.sound, .vehicle])
+    }
+
+    /// A choice made by a newer version counts as off, not as a notification.
+    func testAnUnknownAlertModeIsOff() {
+        defaults.set(["a": "somethingNew"], forKey: "unifi.alertModes")
+        XCTAssertEqual(makeSettings().alertMode(for: "a"), .off)
+        XCTAssertEqual(makeSettings().alertingCameraIDs, [])
+    }
+
+    func testDefaultAlertTypesSuitTheCamera() throws {
+        func camera(_ flags: String) throws -> Camera {
+            try JSONDecoder().decode(Camera.self, from: Data(#"{"id":"c","name":"C","featureFlags":\#(flags)}"#.utf8))
+        }
+        let settings = makeSettings()
+        XCTAssertEqual(settings.alertKinds(for: try camera(#"{"smartDetectTypes":["person"]}"#)), [.person, .ring])
+        XCTAssertEqual(settings.alertKinds(for: try camera(#"{"smartDetectTypes":["person","vehicle","package"]}"#)),
+                       [.person, .package, .ring])
+        XCTAssertEqual(settings.alertKinds(for: try camera(#"{"smartDetectTypes":["vehicle"]}"#)), [.vehicle, .ring])
+        XCTAssertEqual(settings.alertKinds(for: try camera(#"{"smartDetectTypes":[]}"#)), [.motion, .ring])
+        XCTAssertEqual(settings.alertKinds(for: try camera("{}")), [.person, .package, .ring], "unknown capabilities")
+    }
 }

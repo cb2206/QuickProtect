@@ -1,6 +1,6 @@
 # Privacy Policy for QuickProtect
 
-_Last updated: November 7, 2026_
+_Last updated: January 1, 2027_
 
 QuickProtect ("the app") is a menu-bar (macOS) and system-tray (Windows, Linux)
 application for viewing live camera feeds from your own UniFi Protect
@@ -34,7 +34,10 @@ None of it is ever sent to the developer or any third party:
 
 QuickProtect connects **only to the UniFi Protect controllers you specify**, over
 HTTPS and RTSP/RTSPS, to list cameras, stream video, and fetch the still images a tile shows
-while its stream starts (held in memory only, never saved). This connection is made
+while its stream starts (held in memory only, never saved). If you turn on
+alerts for a camera (Mac only), the app also listens for that controller's detections
+while its panel is closed and fetches one still image per alert. It hands that
+image to macOS, which keeps it with the notification on your Mac. This connection is made
 on your local network (or through a VPN you set up yourself). The app does not
 connect to any developer-operated servers and does not transmit your data
 anywhere else.

@@ -56,10 +56,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// the user's choice and aren't saved.
     private var panelAdjustments = 0
     private var gridShapeSubscription: AnyCancellable?
-    private var sleepMonitor: SleepWakeMonitor?
+    private(set) var sleepMonitor: SleepWakeMonitor?
     private var siteReconnectedSubscription: AnyCancellable?
     /// Keeps the wall monitor's display awake.
     var wallMonitorActivity: NSObjectProtocol?
+    let alertNotifications = AlertNotifications()
+    var alertSubscription: AnyCancellable?
+    /// Keeps App Nap away while an event feed runs for alerts.
+    var alertActivity: NSObjectProtocol?
     /// State shared with the SwiftUI views (fullscreen flag, pinned windows).
     let appState = AppState()
     var isInTrueFullscreen: Bool { appState.isInTrueFullscreen }
@@ -133,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.updateActivityWatch()
             }
         setupWallMonitor()
+        setupAlerts()
         #if DEBUG
         // Testing affordance: pretend the controller's certificate changed by
         // pinning a key it can't present, so the next connection is rejected
@@ -171,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.pendingConnectionChanges.insert(siteID)
                 // An open panel's tiles wait for the refetch below, rather than
                 // retry against an address that is still being typed.
-                self?.service.holdStreams()
+                self?.service.holdStreams(editing: siteID)
                 self?.teardownStreamsNow(keepingClients: self?.panel != nil)
                 self?.pinnedWindows.suspendForConnectionChange(siteID: siteID)
             }
@@ -344,6 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menu = NSMenu()
 
         menu.addItem(makeWallMonitorMenuItem())
+        menu.addItem(makePauseAlertsMenuItem())
         menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(title: String(localized: "Settings…"), action: #selector(openSettingsFromMenu), keyEquivalent: ",")
@@ -644,11 +650,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panelAdjustments -= 1
     }
 
-    /// Highlights need the event feeds only while a grid is on screen.
-    private func updateActivityWatch() {
-        service.watchActivity(service.isPopoverOpen && AppSettings.shared.highlightActivity)
-    }
-
     /// `endingWallMonitor` false keeps that mode on for later (quitting the
     /// app, its display unplugged).
     func closePanel(endingWallMonitor: Bool = true) {
@@ -665,6 +666,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             for sheet in p.sheets { p.endSheet(sheet) }
         }
         service.isPopoverOpen = false
+        service.focusRequest = nil
         updateActivityWatch()
         // Tear streams down explicitly (after the keep-alive grace): the hosting
         // controller is destroyed below in the same runloop turn, so a SwiftUI
@@ -1004,7 +1006,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             exitPanelFullscreen()
         }
         if settingsWindow == nil {
-            let view = SettingsView(service: service, updateChecker: updateChecker)
+            let view = SettingsView(service: service, updateChecker: updateChecker, notifications: alertNotifications)
             let win = NSWindow(contentViewController: NSHostingController(rootView: view))
             win.title = String(localized: "QuickProtect – Settings")
             win.styleMask = [.titled, .closable]

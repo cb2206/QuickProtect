@@ -90,6 +90,16 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(highlightActivity, forKey: Keys.highlightActivity) }
     }
 
+    /// Silences every camera's alerts without changing the choices.
+    @Published var alertsPaused: Bool {
+        didSet { defaults.set(alertsPaused, forKey: Keys.alertsPaused) }
+    }
+
+    /// Whether an alert plays the system's notification sound. Default on.
+    @Published var alertSound: Bool {
+        didSet { defaults.set(alertSound, forKey: Keys.alertSound) }
+    }
+
     /// The display showing the grid as a wall monitor (a display UUID, stable
     /// across restarts), or nil when that mode is off. Resumed at launch.
     @Published var wallMonitorDisplay: String? {
@@ -252,6 +262,11 @@ final class AppSettings: ObservableObject {
         static let panelAlwaysOnTop = "unifi.panelAlwaysOnTop"
         static let shapePanelToGrid = "unifi.shapePanelToGrid"
         static let highlightActivity = "unifi.highlightActivity"
+        static let alertModes = "unifi.alertModes"
+        static let alertKinds = "unifi.alertKinds"
+        static let alertsPaused = "unifi.alertsPaused"
+        static let alertSound = "unifi.alertSound"
+        static let rungCameras = "unifi.rungCameras"
         static let wallMonitorDisplay = "unifi.wallMonitorDisplay"
         static let panelOrigin = "unifi.panelOrigin"
         static let browserTarget = "unifi.browserTarget"
@@ -304,6 +319,8 @@ final class AppSettings: ObservableObject {
         panelAlwaysOnTop = defaults.object(forKey: Keys.panelAlwaysOnTop) as? Bool ?? true
         shapePanelToGrid = defaults.object(forKey: Keys.shapePanelToGrid) as? Bool ?? true
         highlightActivity = defaults.object(forKey: Keys.highlightActivity) as? Bool ?? true
+        alertsPaused = defaults.bool(forKey: Keys.alertsPaused)
+        alertSound = defaults.object(forKey: Keys.alertSound) as? Bool ?? true
         wallMonitorDisplay = defaults.string(forKey: Keys.wallMonitorDisplay)
         browserTarget = BrowserTarget(rawValue: defaults.string(forKey: Keys.browserTarget) ?? "") ?? .local
         activeProfileID = defaults.string(forKey: Keys.activeProfileID) ?? Self.defaultProfileID

@@ -8,6 +8,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case connection = "Connection"
     case ptz        = "PTZ"
     case cameras    = "Cameras"
+    case alerts     = "Alerts"
     case shortcuts  = "Shortcuts"
     case updates    = "Updates"
     case about      = "About"
@@ -26,6 +27,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .connection: return "link"
         case .ptz:        return "scope"
         case .cameras:    return "square.grid.2x2"
+        case .alerts:     return "bell"
         case .shortcuts:  return "keyboard"
         case .updates:    return "arrow.down.circle"
         case .about:      return "info.circle"
@@ -40,6 +42,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .connection: return String(localized: "Connection")
         case .ptz:        return String(localized: "PTZ")
         case .cameras:    return String(localized: "Cameras")
+        case .alerts:     return String(localized: "Alerts")
         case .shortcuts:  return String(localized: "Shortcuts")
         case .updates:    return String(localized: "Updates")
         case .about:      return String(localized: "About")
@@ -53,6 +56,7 @@ struct SettingsView: View {
     @ObservedObject var settings = AppSettings.shared
     @ObservedObject var service: ProtectHub
     @ObservedObject var updateChecker: UpdateChecker
+    let notifications: AlertNotifications
 
     /// Last tab the user viewed, remembered for the lifetime of the app process.
     /// Resets to General on relaunch (it is not persisted), so the first open
@@ -141,6 +145,7 @@ struct SettingsView: View {
                     case .connection: connectionTab
                     case .ptz:        ptzTab
                     case .cameras:    camerasTab
+                    case .alerts:     alertsTab
                     case .shortcuts:  shortcutsTab
                     case .updates:    updatesTab
                     case .about:      aboutTab

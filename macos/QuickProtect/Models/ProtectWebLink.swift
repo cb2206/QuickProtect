@@ -9,13 +9,17 @@ enum ProtectWebPage {
     case dashboard
     /// This camera's recording timeline. It opens on the live picture, with
     /// the detections below it, so it is the page for "this camera" too.
-    case timeline(cameraID: String)
+    /// `start` asks for a moment in the past; the page ignoring it would show
+    /// the live picture.
+    case timeline(cameraID: String, start: Date? = nil)
 
     @MainActor
     var path: String {
         switch self {
-        case .dashboard:        return "protect"
-        case .timeline(let id): return "protect/timelapse/\(ProtectService.pathSegment(id))"
+        case .dashboard: return "protect"
+        case .timeline(let id, let start):
+            let query = start.map { "?start=\(Int($0.timeIntervalSince1970 * 1000))" } ?? ""
+            return "protect/timelapse/\(ProtectService.pathSegment(id))\(query)"
         }
     }
 }

@@ -118,6 +118,18 @@ final class ProtectWebLinkTests: XCTestCase {
                        "https://unifi.ui.com/consoles/ABCDEF0123456789:2/protect/timelapse/cam2")
     }
 
+    /// An alert's recording button.
+    func testATimelineLinkCanCarryAStartTime() {
+        let (settings, home, _) = makeTwoSites()
+        home.consoleLink = "https://unifi.ui.com/consoles/HOME1:1"
+        let page = ProtectWebPage.timeline(cameraID: "cam1", start: Date(timeIntervalSince1970: 1_700_000_000.25))
+        XCTAssertEqual(settings.protectURL(page, on: home)?.absoluteString,
+                       "https://10.0.0.1/protect/timelapse/cam1?start=1700000000250")
+        settings.browserTarget = .unifiPortal
+        XCTAssertEqual(settings.protectURL(page, on: home)?.absoluteString,
+                       "https://unifi.ui.com/consoles/HOME1:1/protect/timelapse/cam1?start=1700000000250")
+    }
+
     func testASiteWithoutAUsableConsoleLinkOpensLocally() {
         let (settings, home, cabin) = makeTwoSites()
         settings.browserTarget = .unifiPortal
