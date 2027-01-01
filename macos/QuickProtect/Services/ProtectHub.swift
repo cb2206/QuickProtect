@@ -11,7 +11,8 @@ import CoreGraphics
 /// out of the merged list and is reported in `siteIssues`; the grid only
 /// gives way to a full-screen state card when no site is usable. The exception
 /// is the time right after sleep, when the network is often not up yet: see
-/// "Stream holds".
+/// "Stream holds". A site that can't be reached is tried again by itself: see
+/// "Reconnecting".
 @MainActor
 final class ProtectHub: ObservableObject {
 
@@ -80,8 +81,15 @@ final class ProtectHub: ObservableObject {
     /// A site answered after sleep; whatever plays from it can connect.
     let siteReconnected = PassthroughSubject<String, Never>()
     private var isAsleep = false
+    private var isEditingConnection = false
+    /// Whether something other than the panel waits for cameras a site hasn't
+    /// listed yet, such as a pinned window to restore. Set by AppDelegate.
+    var needsCamerasInBackground: () -> Bool = { false }
     private var reconnects: [String: Task<Void, Never>] = [:]
-    /// Failed attempts per site since waking.
+    /// Sites whose current request is an automatic one behind an error that is
+    /// already on screen, which shouldn't blink with every attempt.
+    private var quietFetches: Set<String> = []
+    /// Failed attempts per site since waking, or since it was last reached.
     private var failedReconnects: [String: Int] = [:]
     /// Waits between attempts to reach a site. Replaced by tests.
     var reconnectSleep: @MainActor (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
@@ -135,6 +143,7 @@ final class ProtectHub: ObservableObject {
             feeds.removeValue(forKey: id)?.stop()
             reconnects.removeValue(forKey: id)?.cancel()
             failedReconnects[id] = nil
+            quietFetches.remove(id)
             streamHolds[id] = nil
             services[id] = nil
             subscriptions[id] = nil
@@ -214,13 +223,16 @@ final class ProtectHub: ObservableObject {
         var map: [String: String] = [:]
         var issues: [SiteIssue] = []
         var toSeed: [(siteID: String, ids: [String])] = []
+        var anyFetching = false
         var anyLoading = false
         var allLoading = !sites.isEmpty
 
         for site in sites {
             guard let service = services[site.id] else { continue }
-            anyLoading = anyLoading || service.isLoading
-            allLoading = allLoading && service.isLoading
+            let showsLoading = service.isLoading && !quietFetches.contains(site.id)
+            anyFetching = anyFetching || service.isLoading
+            anyLoading = anyLoading || showsLoading
+            allLoading = allLoading && showsLoading
             for cam in service.cameras where map[cam.id] == nil { map[cam.id] = site.id }
 
             if service.certificateChange != nil {
@@ -246,7 +258,7 @@ final class ProtectHub: ObservableObject {
         }
         // Only once every site has finished loading, so camera ownership is
         // settled (the next completion recomputes again).
-        if !anyLoading {
+        if !anyFetching {
             for (siteID, ids) in toSeed { settings.seedSiteCamerasIfNeeded(siteID: siteID, cameraIDs: ids) }
             // A site that is down leaves its cameras out, and a layout judged
             // without them could settle on the wrong mode.
@@ -262,6 +274,7 @@ final class ProtectHub: ObservableObject {
         // Any fetch may be the one the console answers, such as the Retry
         // button's; the tiles shouldn't sit out the wait for the next attempt.
         for siteID in Array(reconnects.keys) where hasAnswered(siteID) { release(siteID) }
+        updateReconnects()
     }
 
     /// Camera has no Equatable (its channel list doesn't need one); compare
@@ -368,15 +381,6 @@ final class ProtectHub: ObservableObject {
     // console has answered, so the tiles wait for the network instead of each
     // failing at it, and a single request per site does the trying.
 
-    /// Failed attempts that are normal while Wi-Fi comes up, and not worth a
-    /// notice above the grid.
-    static let quietReconnects = 3
-
-    /// Seconds to wait after the given number of failed attempts.
-    static func reconnectDelay(afterFailures count: Int) -> TimeInterval {
-        min(10, TimeInterval(1 << min(max(count - 1, 0), 4)))
-    }
-
     func isHeld(_ siteID: String) -> Bool { streamHolds[siteID]?.isHeld == true }
 
     func streamHold(for camera: Camera) -> StreamHold {
@@ -386,7 +390,7 @@ final class ProtectHub: ObservableObject {
     /// The Mac is about to sleep.
     func suspendForSleep() {
         isAsleep = true
-        holdStreams()
+        hold()
     }
 
     /// The Mac is awake and so is a display.
@@ -395,9 +399,14 @@ final class ProtectHub: ObservableObject {
         updateReconnects()
     }
 
-    /// Makes every site's streams wait. Also used while a console's address is
-    /// being edited, which ends all streams.
+    /// A console's address is being edited, which ends all streams. Until
+    /// `releaseStreams`, nothing is asked of a half-typed one.
     func holdStreams() {
+        isEditingConnection = true
+        hold()
+    }
+
+    private func hold() {
         reconnects.values.forEach { $0.cancel() }
         reconnects.removeAll()
         failedReconnects.removeAll()
@@ -411,6 +420,7 @@ final class ProtectHub: ObservableObject {
 
     /// Ends a hold that isn't about sleep.
     func releaseStreams() {
+        isEditingConnection = false
         guard !isAsleep else { return }
         for siteID in services.keys { release(siteID) }
     }
@@ -418,7 +428,7 @@ final class ProtectHub: ObservableObject {
     private func release(_ siteID: String) {
         reconnects.removeValue(forKey: siteID)?.cancel()
         failedReconnects[siteID] = nil
-        guard isHeld(siteID) else { return }
+        guard isHeld(siteID) else { return recompute() }
         // First the fresh camera list, so the tiles that start know their state.
         streamHolds[siteID]?.isHeld = false
         recompute()
@@ -433,42 +443,85 @@ final class ProtectHub: ObservableObject {
         return service.lastFetchOutcome == .unreachable || service.lastFetchOutcome == .cancelled
     }
 
-    /// Tries to reach the held sites while the panel is open. Closed, nobody
-    /// waits for them; they stay held and are tried when it opens.
+    // MARK: - Reconnecting
+    //
+    // A site that can't be reached is asked for its cameras again and again:
+    // after sleep (see above), and also when the app started before the network
+    // was up or the console was away for a while.
+
+    /// Failed attempts that are normal while Wi-Fi comes up, and not worth a
+    /// notice above the grid.
+    static let quietReconnects = 3
+
+    /// Seconds to wait after the given number of failed attempts.
+    static func reconnectDelay(afterFailures count: Int, longest: TimeInterval) -> TimeInterval {
+        min(longest, TimeInterval(1 << min(max(count - 1, 0), 6)))
+    }
+
+    /// Short while tiles on screen wait for the network after sleep, longer for
+    /// a console that may be away for good, longest with the panel closed.
+    private func longestReconnectDelay(_ siteID: String) -> TimeInterval {
+        guard isPopoverOpen else { return 60 }
+        return isHeld(siteID) ? 10 : 30
+    }
+
+    /// Whether to keep asking a site for its cameras: it hasn't answered, and
+    /// someone is waiting. Nobody is while the panel is closed, unless a pinned
+    /// window can't be restored before the site lists its camera.
+    private func needsReconnect(_ siteID: String) -> Bool {
+        guard !isAsleep, !isEditingConnection, let service = services[siteID] else { return false }
+        let outcome = service.lastFetchOutcome
+        guard isHeld(siteID) || outcome == .unreachable || outcome == .cancelled else { return false }
+        return isPopoverOpen || (service.cameras.isEmpty && needsCamerasInBackground())
+    }
+
     private func updateReconnects() {
-        guard isPopoverOpen, !isAsleep else {
-            reconnects.values.forEach { $0.cancel() }
-            reconnects.removeAll()
-            return
-        }
-        for (siteID, service) in services where isHeld(siteID) && reconnects[siteID] == nil {
-            service.forgetFetchOutcome()
-            reconnects[siteID] = Task { [weak self] in await self?.reconnect(siteID) }
+        for (siteID, service) in services {
+            let isNeeded = needsReconnect(siteID)
+            if isNeeded, reconnects[siteID] == nil {
+                if isHeld(siteID) { service.forgetFetchOutcome() }
+                reconnects[siteID] = Task { [weak self] in await self?.reconnect(siteID) }
+            } else if !isNeeded, let running = reconnects.removeValue(forKey: siteID) {
+                running.cancel()
+                quietFetches.remove(siteID)
+                if !isHeld(siteID) { failedReconnects[siteID] = nil }
+            }
         }
     }
 
-    /// Whether the console answered a request made since waking, for better or worse.
+    /// Whether the console answered since the attempts began, for better or worse.
     private func hasAnswered(_ siteID: String) -> Bool {
         guard let service = services[siteID], !service.isLoading else { return false }
         return service.lastFetchOutcome == .succeeded || service.lastFetchOutcome == .rejected
     }
 
     private func reconnect(_ siteID: String) async {
-        while !Task.isCancelled, isHeld(siteID), let service = services[siteID] {
+        // A site that isn't held has just failed to answer, so that one waits first.
+        var hasFailed = !isHeld(siteID)
+        while !Task.isCancelled, let service = services[siteID] {
+            if hasFailed {
+                let failures = failedReconnects[siteID, default: 0] + 1
+                failedReconnects[siteID] = failures
+                recompute()
+                do {
+                    let longest = longestReconnectDelay(siteID)
+                    try await reconnectSleep(Self.reconnectDelay(afterFailures: failures, longest: longest))
+                } catch {
+                    return  // cancelled: no longer needed, or released
+                }
+                guard !Task.isCancelled else { return }
+            }
+            // One the user is waiting for keeps its spinner.
+            if !isHeld(siteID), !service.isLoading { quietFetches.insert(siteID) }
             await service.fetchCameras()
+            // Whoever cancelled this took it off the books already.
             guard !Task.isCancelled else { return }
+            quietFetches.remove(siteID)
             if hasAnswered(siteID) {
                 release(siteID)
                 return
             }
-            let failures = failedReconnects[siteID, default: 0] + 1
-            failedReconnects[siteID] = failures
-            recompute()
-            do {
-                try await reconnectSleep(Self.reconnectDelay(afterFailures: failures))
-            } catch {
-                return  // cancelled: panel closed, asleep again, or released
-            }
+            hasFailed = true
         }
     }
 
