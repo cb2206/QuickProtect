@@ -27,7 +27,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var streamTeardownWork: DispatchWorkItem?
     private var clickMonitor: Any?
     private var appSwitchObserver: NSObjectProtocol?
+    private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
+    private var screenWakeObserver: NSObjectProtocol?
+    private var wakeWorkItem: DispatchWorkItem?
+    private var didSystemSleep = false
     private var savedPanelFrame: NSRect?
     private var savedPanelLevel: NSWindow.Level?
     /// True while leaving fullscreen animates the panel back to its frame:
@@ -119,18 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.appState.alertingCameraIDs.remove(cameraID)
             }
         )
-        // Reconnect event WebSockets immediately on wake instead of waiting for
-        // the ping/pong watchdog to time out on a half-open socket.
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                RTSPClient.log("[Wake] system woke from sleep — restarting event streams")
-                self?.service.restartEventStreams()
-            }
-        }
+        installSleepWakeObservers()
         let s = AppSettings.shared
         if s.sites.contains(where: \.isConfigured) {
             Task { await service.fetchCameras() }
@@ -589,6 +582,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // If the camera also has a pinned window, still let the coordinator
         // highlight that pinned window too.
         return !pinnedWindows.isPinned(camera.id)
+    }
+
+    /// Cleanly suspends video streams before system sleep and reconnects live
+    /// streams + event WebSockets once the Mac and display wake up (ignoring
+    /// brief overnight DarkWake maintenance wakes while the display stays off).
+    private func installSleepWakeObservers() {
+        let nc = NSWorkspace.shared.notificationCenter
+        sleepObserver = nc.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleSystemWillSleep() }
+        }
+        wakeObserver = nc.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleWakeReconnect() }
+        }
+        screenWakeObserver = nc.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleWakeReconnect() }
+        }
+    }
+
+    private func handleSystemWillSleep() {
+        RTSPClient.log("[Sleep] system entering sleep — suspending active streams")
+        didSystemSleep = true
+        wakeWorkItem?.cancel()
+        wakeWorkItem = nil
+        teardownStreamsNow()
+        pinnedWindows.suspendAllForSleep()
+    }
+
+    private func scheduleWakeReconnect() {
+        wakeWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.handleWakeIfDisplayActive() }
+        }
+        wakeWorkItem = work
+        // Wait 1.5 s so didWake + screensDidWake coalesce and Ethernet/Wi-Fi
+        // link negotiation settles before requesting fresh RTSP URLs.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    private func handleWakeIfDisplayActive() {
+        wakeWorkItem = nil
+        // Ignore overnight DarkWake maintenance wakes while the display is off;
+        // preserve `didSystemSleep` until `screensDidWakeNotification` arrives.
+        guard CGDisplayIsAsleep(CGMainDisplayID()) == 0 else {
+            RTSPClient.log("[Wake] DarkWake with display asleep — deferring stream reconnect")
+            return
+        }
+        let wasSystemSleep = didSystemSleep
+        didSystemSleep = false
+        RTSPClient.log("[Wake] display active (wasSystemSleep=\(wasSystemSleep)) — reconnecting streams")
+        service.restartEventStreams()
+        if wasSystemSleep {
+            pinnedWindows.resumeAllAfterWake()
+        }
+        if panel?.isVisible == true {
+            Task { await service.fetchCameras(forced: true) }
+            NotificationCenter.default.post(
+                name: .reconnectActiveStreams,
+                object: nil,
+                userInfo: ["forceAll": wasSystemSleep]
+            )
+        }
     }
 
     // MARK: - Stream keep-alive

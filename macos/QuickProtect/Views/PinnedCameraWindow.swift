@@ -219,6 +219,21 @@ final class PinnedWindowManager: DetectionPopUpWindows {
         }
     }
 
+    /// Cleanly disconnects all floating-window streams before system sleep so
+    /// dead sockets and server allocations aren't held overnight.
+    func suspendAllForSleep() {
+        for controller in controllers.values {
+            controller.suspendForConnectionChange()
+        }
+    }
+
+    /// Reconnects all floating-window streams after waking from system sleep.
+    func resumeAllAfterWake() {
+        for controller in controllers.values {
+            controller.resumeAfterConnectionChange()
+        }
+    }
+
     /// Tear down every window (app termination). Persistence is left intact so
     /// the windows reopen on next launch; the server-side allocations are freed.
     func closeAll() {

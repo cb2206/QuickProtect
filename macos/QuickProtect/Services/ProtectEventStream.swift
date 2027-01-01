@@ -55,7 +55,7 @@ final class ProtectEventStream {
                 } catch {
                     RTSPClient.log("[Events] socket closed: \(error.localizedDescription)")
                 }
-                socket.cancel(with: .goingAway, reason: nil)
+                (socket as URLSessionTask).cancel()
             }
             do {
                 try await Task.sleep(for: .seconds(backoff))
@@ -69,9 +69,10 @@ final class ProtectEventStream {
     static let pingInterval: Double = 30
     static let pongTimeout: Double = 10
 
-    /// Pings until cancelled; closes the socket when a pong doesn't come
-    /// back in time, which makes the pending `receive` throw and the stream
-    /// reconnect.
+    /// Pings until cancelled; aborts the underlying `URLSessionTask` when a
+    /// pong doesn't come back in time, which immediately terminates any
+    /// half-open post-sleep TCP socket and makes the pending `receive` throw
+    /// so the stream reconnects.
     private nonisolated static func keepAlive(_ socket: URLSessionWebSocketTask) async {
         while !Task.isCancelled {
             do {
@@ -79,23 +80,23 @@ final class ProtectEventStream {
             } catch {
                 return
             }
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask {
-                    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-                        // Also called, with an error, once the socket is closed.
-                        socket.sendPing { _ in done.resume() }
-                    }
+            let timeout = Task {
+                try? await Task.sleep(for: .seconds(pongTimeout))
+                if !Task.isCancelled {
+                    (socket as URLSessionTask).cancel()
                 }
-                group.addTask {
-                    do {
-                        try await Task.sleep(for: .seconds(pongTimeout))
-                    } catch {
-                        return // the pong arrived first
-                    }
-                    socket.cancel(with: .abnormalClosure, reason: nil)
+            }
+            let pingError: (any Error)? = await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    socket.sendPing { error in continuation.resume(returning: error) }
                 }
-                await group.next()
-                group.cancelAll()
+            } onCancel: {
+                (socket as URLSessionTask).cancel()
+            }
+            timeout.cancel()
+            if pingError != nil {
+                (socket as URLSessionTask).cancel()
+                return
             }
         }
     }

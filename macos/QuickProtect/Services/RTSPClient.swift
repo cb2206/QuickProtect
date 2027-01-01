@@ -115,6 +115,10 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
     var firstVideoRTPLogged = false // queue-only: one-shot startup-timing log line
     var nalsDroppedBeforeFormat = 0 // queue-only: startup-timing diagnostics
     var keyframesDroppedBeforeFormat = 0
+    var lastActivityTime: ContinuousClock.Instant = .now // queue-only: RTP inactivity watchdog
+    var watchdogTimer: DispatchSourceTimer?              // queue-only
+    static let inactivityTimeout: Duration = .seconds(15)
+    static let watchdogInterval: TimeInterval = 5
 
     /// Identifies this client's lines in the debug log (camera name, plus the
     /// lens for a secondary stream), so concurrent startups can be told apart.
@@ -298,6 +302,7 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
             pausedGOP        = PausedGOPBuffer()
             awaitingKeyframeAfterResume = false
             certificateRejected = false
+            lastActivityTime = .now
 
             guard let host = url.host,
                   let rawPort = url.port,
@@ -338,6 +343,7 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
 
             // Start on our queue — all callbacks fire here, no Task overhead
             conn.start(queue: queue)
+            if handoverOwner == nil { startWatchdogOnQueue() }
             scheduleReceive(conn: conn)
         }
     }
@@ -456,7 +462,27 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
 
     // MARK: - Internal disconnect (must be called on queue)
 
+    func startWatchdogOnQueue() {
+        watchdogTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + Self.watchdogInterval, repeating: Self.watchdogInterval)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.connection != nil else { return }
+            if self.renderPaused {
+                self.lastActivityTime = .now
+                return
+            }
+            if ContinuousClock.now - self.lastActivityTime > Self.inactivityTimeout {
+                self.failConnection("Stream timed out")
+            }
+        }
+        watchdogTimer = timer
+        timer.resume()
+    }
+
     func disconnectOnQueue(flushDisplay: Bool = true) {
+        watchdogTimer?.cancel()
+        watchdogTimer = nil
         cancelHandoverOnQueue() // a warm-up child must not outlive its owner's session
         retireCurrentSessionOnQueue()
         audioRenderer?.stop()
@@ -508,6 +534,7 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
             // Already on self.queue (NWConnection dispatches callbacks there)
             if let bytes = data, !bytes.isEmpty {
                 StreamTraffic.shared.add(bytes.count)
+                (self.adoptedBy ?? self).lastActivityTime = .now
                 self.buffer.append(contentsOf: bytes)
                 guard self.bufferCount <= self.maxControlBuffer else {
                     self.failConnection("RTSP buffer exceeded \(self.maxControlBuffer) bytes")
@@ -523,11 +550,13 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
                 self.readyToAdopt = false
                 owner.completeHandover(adopting: self)
             }
+            let active = self.adoptedBy ?? self
             if let e = err {
-                self.dbg("[RTSP] Receive error: \(e.localizedDescription)")
-                DispatchQueue.main.async { self.error = e.localizedDescription }
-            } else if !isComplete {
-                (self.adoptedBy ?? self).scheduleReceive(conn: conn)
+                active.failConnection(e.localizedDescription)
+            } else if isComplete {
+                active.failConnection("Stream connection closed")
+            } else {
+                active.scheduleReceive(conn: conn)
             }
         }
     }
@@ -554,10 +583,13 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
     /// Tear down the connection with an error. Must be called on `queue`.
     func failConnection(_ message: String) {
         self.dbg("[RTSP] failConnection: \(message)")
+        let keepCertificateError = certificateRejected
         // Disconnect first: its main-queue hop clears `error`, and the message
         // must land after that so the user actually sees why the stream ended.
-        disconnectOnQueue()
-        DispatchQueue.main.async { self.error = message }
+        disconnectOnQueue(flushDisplay: handoverOwner == nil)
+        if !keepCertificateError {
+            DispatchQueue.main.async { self.error = message }
+        }
     }
 
 }
