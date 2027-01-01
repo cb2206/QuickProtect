@@ -6,12 +6,14 @@ final class PanelPlacementTests: XCTestCase {
     private let right = NSRect(x: 1440, y: -200, width: 1920, height: 1055)
     private let size = NSSize(width: 640, height: 400)
 
-    func testLevelFollowsKeepOpen() {
-        XCTAssertEqual(PanelPlacement.level(keepOpen: false), .popUpMenu)
-        XCTAssertEqual(PanelPlacement.level(keepOpen: true), .floating)
+    func testLevelFollowsKeepOpenAndAlwaysOnTop() {
+        XCTAssertEqual(PanelPlacement.level(keepOpen: true, alwaysOnTop: true), .floating)
+        XCTAssertEqual(PanelPlacement.level(keepOpen: true, alwaysOnTop: false), .normal)
+        // A popover always sits with the menus, whatever the switch says.
+        XCTAssertEqual(PanelPlacement.level(keepOpen: false, alwaysOnTop: true), .popUpMenu)
+        XCTAssertEqual(PanelPlacement.level(keepOpen: false, alwaysOnTop: false), .popUpMenu)
         // Pinned windows (`.popUpMenu + 1`) must stay above the panel either way.
-        XCTAssertLessThan(PanelPlacement.level(keepOpen: true).rawValue, NSWindow.Level.popUpMenu.rawValue + 1)
-        XCTAssertLessThan(PanelPlacement.level(keepOpen: false).rawValue, NSWindow.Level.popUpMenu.rawValue + 1)
+        XCTAssertLessThan(PanelPlacement.level(keepOpen: false, alwaysOnTop: true).rawValue, NSWindow.Level.popUpMenu.rawValue + 1)
     }
 
     func testOriginOnScreenIsKept() {
