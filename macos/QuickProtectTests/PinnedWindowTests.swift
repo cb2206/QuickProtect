@@ -92,6 +92,26 @@ final class PinnedWindowTests: XCTestCase {
         XCTAssertEqual(second.panel.frame, moved)
     }
 
+    // MARK: - Waiting for the console
+
+    /// Decides whether the app asks for cameras with the panel closed.
+    func testAPinnedCameraWithoutAWindowIsMissing() {
+        let hub = ProtectHub(settings: settings)
+        let manager = PinnedWindowManager(hub: hub, settings: settings)
+        XCTAssertFalse(manager.hasMissingWindows)
+
+        settings.setPinned(camera.id)
+        XCTAssertTrue(manager.hasMissingWindows, "pinned earlier, its site hasn't answered")
+
+        var listed = camera
+        listed.siteID = settings.sites[0].id
+        manager.pin(listed)
+        XCTAssertFalse(manager.hasMissingWindows)
+
+        manager.unpin(camera.id)
+        XCTAssertFalse(manager.hasMissingWindows)
+    }
+
     // MARK: - Clicks
 
     private static let windowSize = NSSize(width: 640, height: 360)
