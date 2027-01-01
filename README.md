@@ -53,6 +53,7 @@ Already in the development version, not in the downloads yet:
 
 - **Fit all cameras** — every camera visible at once, as large as the panel allows, in a window or fullscreen, or kept on a separate display as a wall monitor
 - **Activity highlights** — cameras with motion, a detection or a doorbell ring stand out in the grid
+- **Camera links to unifi.ui.com** (macOS) — “Open in Protect” can open the UniFi cloud portal instead of the console's local address, with a link for each site, and now lands on the camera's timeline: live picture, recordings and detections on one page
 - **Streams that recover** *(macOS; Windows and Linux already retry)* — a camera whose stream drops or freezes reconnects by itself, and after sleep the cameras come back shortly after the network does; on macOS also when the app starts before the network is up
 - **Fix** — no more PTZ controls on third-party cameras that can't move
 
