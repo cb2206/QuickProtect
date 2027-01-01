@@ -2,7 +2,29 @@ import SwiftUI
 import AVFoundation
 import AppKit
 
-// MARK: - Camera cell
+extension Notification.Name {
+    static let reconnectActiveStreams = Notification.Name("qp.reconnectActiveStreams")
+}
+
+// MARK: - Detection alert border
+
+/// Accent-coloured border drawn inside a grid cell while a matching detection
+/// is active. Isolated in its own view so observing `appState` never re-renders
+/// the surrounding `CameraCell` or video layer.
+private struct DetectionAlertBorder: View {
+    @ObservedObject var appState: AppState
+    let cameraId: String
+    let cornerRadius: CGFloat
+
+    var body: some View {
+        let alerting = appState.alertingCameraIDs.contains(cameraId)
+        RoundedRectangle(cornerRadius: cornerRadius)
+            .strokeBorder(Color.accentColor, lineWidth: 3)
+            .opacity(alerting ? 1 : 0)
+            .animation(.easeInOut(duration: 0.25), value: alerting)
+            .allowsHitTesting(false)
+    }
+}
 
 struct CameraCell: View {
     let camera: Camera
@@ -18,6 +40,8 @@ struct CameraCell: View {
     @ObservedObject var secondaryClient: RTSPClient
     @State var mode: Mode = .connecting
     @State var streamTask: Task<Void, Never>?
+    @State var retryTask: Task<Void, Never>?
+    @State var recovery = StreamRecoveryBackoff()
     @State var secondaryStreamTask: Task<Void, Never>?
     @State var packageSnapshotTask: Task<Void, Never>?
     /// Deferred main-lens snapshot shown while the stream waits for its first
@@ -262,6 +286,9 @@ struct CameraCell: View {
         // layer's gravity handles fit/fill inside the fixed frame.
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: isFocused ? 0 : 4))
+        .overlay(
+            DetectionAlertBorder(appState: appState, cameraId: camera.id, cornerRadius: isFocused ? 0 : 4)
+        )
         .onAppear {
             if rtspClient.hasFrame {
                 mode = .playing
@@ -281,6 +308,9 @@ struct CameraCell: View {
             startSecondaryStream()
         }
         .onDisappear {
+            retryTask?.cancel()
+            retryTask = nil
+            recovery.recovered()
             streamTask?.cancel()
             streamTask = nil
             streamPlaceholderTask?.cancel()
@@ -297,9 +327,13 @@ struct CameraCell: View {
         }
         .onChange(of: service.isPopoverOpen) { open in
             if open {
+                recovery.recovered()
                 startStream()
                 startSecondaryStream()
             } else {
+                retryTask?.cancel()
+                retryTask = nil
+                recovery.recovered()
                 streamTask?.cancel()
                 streamTask = nil
                 streamPlaceholderTask?.cancel()
@@ -315,6 +349,9 @@ struct CameraCell: View {
             // Reveal the picture only once a real frame exists, fading the
             // connecting overlay out so video doesn't pop in over black.
             if ready {
+                recovery.recovered()
+                retryTask?.cancel()
+                retryTask = nil
                 withAnimation(.easeOut(duration: 0.25)) { mode = .playing }
                 // Live video replaced it; a later reconnect must not flash
                 // this (by then stale) still.
@@ -327,8 +364,34 @@ struct CameraCell: View {
         }
         .onChange(of: rtspClient.error) { err in
             // Stop preserving so a genuine failure surfaces its overlay instead of
-            // leaving a stale frame on screen.
-            if err != nil { mode = .failed; preservingFrame = false }
+            // leaving a stale frame on screen, and schedule automatic recovery.
+            if let err {
+                mode = .failed
+                preservingFrame = false
+                scheduleStreamRecovery(reason: err)
+            }
+        }
+        .onChange(of: secondaryClient.error) { err in
+            if err != nil, wantsSecondaryStream, service.isPopoverOpen {
+                stopSecondaryStream()
+                DispatchQueue.main.asyncAfter(deadline: .now() + StreamRecoveryBackoff.initialDelay) {
+                    if service.isPopoverOpen, wantsSecondaryStream {
+                        startSecondaryStream()
+                    }
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .reconnectActiveStreams)) { note in
+            guard service.isPopoverOpen else { return }
+            let forceAll = (note.userInfo?["forceAll"] as? Bool) ?? true
+            if forceAll || !rtspClient.isConnected || rtspClient.error != nil || mode == .failed {
+                recovery.recovered()
+                reconnectStreamNow(keepLastFrame: rtspClient.hasFrame)
+            }
+            if wantsSecondaryStream, (forceAll || !secondaryClient.isConnected || secondaryClient.error != nil) {
+                stopSecondaryStream()
+                startSecondaryStream()
+            }
         }
         .onChange(of: rtspClient.videoDimensions) { dims in
             if dims.width > 0 && dims.height > 0 {

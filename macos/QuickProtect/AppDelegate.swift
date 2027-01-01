@@ -21,11 +21,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var pendingConnectionChanges: Set<String> = []
     private var appearanceSubscription: AnyCancellable?
     private var keepPanelOpenSubscription: AnyCancellable?
+    private var panelAlwaysOnTopSubscription: AnyCancellable?
     /// Pending deferred stream teardown while the keep-alive grace period runs
     /// (see `scheduleStreamTeardown`). Cancelled when the panel reopens in time.
     private var streamTeardownWork: DispatchWorkItem?
     private var clickMonitor: Any?
     private var appSwitchObserver: NSObjectProtocol?
+    private var sleepObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
+    private var screenWakeObserver: NSObjectProtocol?
+    private var wakeWorkItem: DispatchWorkItem?
+    private var didSystemSleep = false
     private var savedPanelFrame: NSRect?
     private var savedPanelLevel: NSWindow.Level?
     /// True while leaving fullscreen animates the panel back to its frame:
@@ -44,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Owns pinned always-on-top camera windows. Their streams are independent
     /// of the popover's, so they keep running while the popover is closed.
     private(set) lazy var pinnedWindows = PinnedWindowManager(hub: service)
+    /// Opens and closes pinned windows on the detections the user chose.
+    private var detectionPopUps: DetectionPopUpCoordinator?
 
     // MARK: - Lifecycle
 
@@ -70,6 +78,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .removeDuplicates()
             .dropFirst()
             .sink { [weak self] keepOpen in self?.applyKeepPanelOpen(keepOpen) }
+        panelAlwaysOnTopSubscription = AppSettings.shared.$panelAlwaysOnTop
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] alwaysOnTop in self?.applyPanelAlwaysOnTop(alwaysOnTop) }
         setupStatusBar()
         setupGlobalHotkey()
         // Observers are delivered on the main queue (`queue: .main`), which the
@@ -101,6 +113,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Instantiate before the first fetch so the manager's camera-list
         // subscription is in place to restore persisted pins when cameras load.
         appState.pinnedWindows = pinnedWindows
+        detectionPopUps = DetectionPopUpCoordinator(
+            hub: service,
+            windows: pinnedWindows,
+            bringPanelToFront: { [weak self] camera in
+                self?.handleDetectionOnPanel(camera) ?? false
+            },
+            clearPanelAlert: { [weak self] cameraID in
+                self?.appState.alertingCameraIDs.remove(cameraID)
+            }
+        )
+        installSleepWakeObservers()
         let s = AppSettings.shared
         if s.sites.contains(where: \.isConfigured) {
             Task { await service.fetchCameras() }
@@ -282,6 +305,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settingsItem.target = self
         menu.addItem(settingsItem)
 
+        let pauseItem = NSMenuItem(title: String(localized: "Pause Detection Pop-ups"),
+                                   action: #selector(togglePopUpsPaused), keyEquivalent: "")
+        pauseItem.target = self
+        pauseItem.state = AppSettings.shared.popUpsPaused ? .on : .off
+        menu.addItem(pauseItem)
+
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(title: String(localized: "Quit QuickProtect"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -290,6 +319,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusItem?.menu = menu
         statusItem?.button?.performClick(nil)
         statusItem?.menu = nil
+    }
+
+    @objc private func togglePopUpsPaused() {
+        AppSettings.shared.popUpsPaused.toggle()
     }
 
     @objc private func openSettingsFromMenu() {
@@ -327,7 +360,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             p.titlebarAppearsTransparent = true
             p.titleVisibility = .hidden
             p.isMovableByWindowBackground = false
-            p.level = PanelPlacement.level(keepOpen: AppSettings.shared.keepPanelOpen)
+            p.hidesOnDeactivate = false
+            p.level = PanelPlacement.level(
+                keepOpen: AppSettings.shared.keepPanelOpen,
+                alwaysOnTop: AppSettings.shared.panelAlwaysOnTop
+            )
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             p.isOpaque = false
             p.backgroundColor = NSColor(white: 0.07, alpha: 0.98)
@@ -405,14 +442,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Settings sits at the kept-open panel's level while that panel is up, so
     /// ordering it front puts it above the panel; otherwise it is an ordinary
     /// window. Re-evaluated whenever the panel shows, closes or changes mode.
-    private func updateSettingsWindowLevel(keepOpen: Bool = AppSettings.shared.keepPanelOpen) {
+    private func updateSettingsWindowLevel(
+        keepOpen: Bool = AppSettings.shared.keepPanelOpen,
+        alwaysOnTop: Bool = AppSettings.shared.panelAlwaysOnTop
+    ) {
         let panelUp = panel?.isVisible == true && keepOpen
-        settingsWindow?.level = panelUp ? PanelPlacement.level(keepOpen: true) : .normal
+        settingsWindow?.level = panelUp
+            ? PanelPlacement.level(keepOpen: true, alwaysOnTop: alwaysOnTop)
+            : .normal
     }
 
     /// Switches an open panel between popover and kept-open behavior.
     private func applyKeepPanelOpen(_ keepOpen: Bool) {
-        updateSettingsWindowLevel(keepOpen: keepOpen)
+        let alwaysOnTop = AppSettings.shared.panelAlwaysOnTop
+        updateSettingsWindowLevel(keepOpen: keepOpen, alwaysOnTop: alwaysOnTop)
         guard let panel, panel.isVisible else { return }
         // Back to popover mode while Settings is up: the popover would sit
         // above Settings (where the toggle was just flipped), and clicks in
@@ -421,11 +464,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             closePanel()
             return
         }
-        let level = PanelPlacement.level(keepOpen: keepOpen)
+        let level = PanelPlacement.level(keepOpen: keepOpen, alwaysOnTop: alwaysOnTop)
         // In fullscreen the level is .screenSaver until exit restores this.
         if isInTrueFullscreen { savedPanelLevel = level } else { panel.level = level }
         updateDismissalMonitors(keepOpen: keepOpen)
         if keepOpen, !isInTrueFullscreen { AppSettings.shared.panelOrigin = panel.frame.origin }
+    }
+
+    /// Updates a kept-open panel's window level when "Always on top" changes.
+    private func applyPanelAlwaysOnTop(_ alwaysOnTop: Bool) {
+        let keepOpen = AppSettings.shared.keepPanelOpen
+        updateSettingsWindowLevel(keepOpen: keepOpen, alwaysOnTop: alwaysOnTop)
+        guard let panel, panel.isVisible, keepOpen else { return }
+        let level = PanelPlacement.level(keepOpen: true, alwaysOnTop: alwaysOnTop)
+        if isInTrueFullscreen { savedPanelLevel = level } else { panel.level = level }
     }
 
     /// A kept-open panel reopens where it was left (pulled back onto a display
@@ -511,10 +563,98 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Closed while in true fullscreen (hotkey, status item): the next panel
         // is built fresh, so the fullscreen state must not outlive this one.
         appState.isInTrueFullscreen = false
+        appState.alertingCameraIDs.removeAll()
         savedPanelFrame = nil
         savedPanelLevel = nil
         isRestoringPanelFrame = false
         updateSettingsWindowLevel()
+    }
+
+    /// Brings the open camera panel to the front and highlights `camera`'s tile
+    /// when a matching detection fires. Returns true if the panel handled the
+    /// alert and no separate floating pop-up is needed.
+    private func handleDetectionOnPanel(_ camera: Camera) -> Bool {
+        guard let panel, panel.isVisible, !AppSettings.shared.isHidden(camera.id) else {
+            return false
+        }
+        appState.alertingCameraIDs.insert(camera.id)
+        panel.orderFrontRegardless()
+        // If the camera also has a pinned window, still let the coordinator
+        // highlight that pinned window too.
+        return !pinnedWindows.isPinned(camera.id)
+    }
+
+    /// Cleanly suspends video streams before system sleep and reconnects live
+    /// streams + event WebSockets once the Mac and display wake up (ignoring
+    /// brief overnight DarkWake maintenance wakes while the display stays off).
+    private func installSleepWakeObservers() {
+        let nc = NSWorkspace.shared.notificationCenter
+        sleepObserver = nc.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleSystemWillSleep() }
+        }
+        wakeObserver = nc.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleWakeReconnect() }
+        }
+        screenWakeObserver = nc.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleWakeReconnect() }
+        }
+    }
+
+    private func handleSystemWillSleep() {
+        RTSPClient.log("[Sleep] system entering sleep — suspending active streams")
+        didSystemSleep = true
+        wakeWorkItem?.cancel()
+        wakeWorkItem = nil
+        teardownStreamsNow()
+        pinnedWindows.suspendAllForSleep()
+    }
+
+    private func scheduleWakeReconnect() {
+        wakeWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.handleWakeIfDisplayActive() }
+        }
+        wakeWorkItem = work
+        // Wait 1.5 s so didWake + screensDidWake coalesce and Ethernet/Wi-Fi
+        // link negotiation settles before requesting fresh RTSP URLs.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    private func handleWakeIfDisplayActive() {
+        wakeWorkItem = nil
+        // Ignore overnight DarkWake maintenance wakes while the display is off;
+        // preserve `didSystemSleep` until `screensDidWakeNotification` arrives.
+        guard CGDisplayIsAsleep(CGMainDisplayID()) == 0 else {
+            RTSPClient.log("[Wake] DarkWake with display asleep — deferring stream reconnect")
+            return
+        }
+        let wasSystemSleep = didSystemSleep
+        didSystemSleep = false
+        RTSPClient.log("[Wake] display active (wasSystemSleep=\(wasSystemSleep)) — reconnecting streams")
+        service.restartEventStreams()
+        if wasSystemSleep {
+            pinnedWindows.resumeAllAfterWake()
+        }
+        if panel?.isVisible == true {
+            Task { await service.fetchCameras(forced: true) }
+            NotificationCenter.default.post(
+                name: .reconnectActiveStreams,
+                object: nil,
+                userInfo: ["forceAll": wasSystemSleep]
+            )
+        }
     }
 
     // MARK: - Stream keep-alive
@@ -627,7 +767,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         // Restore original panel style
         panel.styleMask = [.titled, .closable, .resizable, .nonactivatingPanel, .fullSizeContentView]
-        panel.level = savedPanelLevel ?? PanelPlacement.level(keepOpen: AppSettings.shared.keepPanelOpen)
+        panel.level = savedPanelLevel ?? PanelPlacement.level(
+            keepOpen: AppSettings.shared.keepPanelOpen,
+            alwaysOnTop: AppSettings.shared.panelAlwaysOnTop
+        )
         panel.hasShadow = true
         if let frame = savedPanelFrame {
             isRestoringPanelFrame = true

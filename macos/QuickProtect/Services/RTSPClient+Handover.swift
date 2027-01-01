@@ -70,9 +70,11 @@ extension RTSPClient {
         aacDepacketizer = nil
         if audioActive, inRTPMode { startAudioRenderer() }
 
-        // The new session anchors its own pause/replay state.
+        // The new session anchors its own pause/replay state and watchdog.
         pausedGOP = PausedGOPBuffer()
         awaitingKeyframeAfterResume = false
+        lastActivityTime = .now
+        startWatchdogOnQueue()
 
         let dims: CGSize? = formatDescription.map {
             let d = CMVideoFormatDescriptionGetDimensions($0)

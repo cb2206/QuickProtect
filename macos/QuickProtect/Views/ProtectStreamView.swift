@@ -26,6 +26,8 @@ struct ProtectStreamView: NSViewRepresentable {
         view.onKeyPress = onKeyPress
         view.onKeyUp = onKeyUp
         displayLayer.videoGravity = videoGravity
+        displayLayer.minificationFilter = .trilinear
+        displayLayer.magnificationFilter = .linear
         // Hand the host view a reference so it can re-attach the layer on every
         // layout pass — see DisplayLayerHostView.layout().
         view.managedLayer = displayLayer
@@ -55,6 +57,7 @@ struct ProtectStreamView: NSViewRepresentable {
         // resize moved/dropped it from the layer tree).
         nsView.managedLayer = displayLayer
         nsView.reattachManagedLayerIfNeeded()
+        nsView.syncBackingScale()
         displayLayer.frame = nsView.bounds
 
         // Become first responder when focused (needed for keyDown)
@@ -87,6 +90,27 @@ final class DisplayLayerHostView: NSView {
         guard let dl = managedLayer, dl.superlayer !== layer else { return }
         layer?.addSublayer(dl)
         dl.frame = bounds
+        syncBackingScale()
+    }
+
+    /// Keep the display layer's backing scale matched to the screen (Retina 2x)
+    /// and use trilinear filtering so high-res ultra-wide (180°) streams don't
+    /// shimmer/alias when heavily downscaled into a grid tile.
+    func syncBackingScale() {
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        layer?.contentsScale = scale
+        managedLayer?.contentsScale = scale
+        managedLayer?.minificationFilter = .trilinear
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncBackingScale()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        syncBackingScale()
     }
 
     /// Resize sublayers to `frame` with implicit animations disabled. During an

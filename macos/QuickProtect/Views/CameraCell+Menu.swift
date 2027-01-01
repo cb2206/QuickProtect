@@ -119,9 +119,9 @@ extension CameraCell {
 
     func openInProtect() {
         // The console this camera belongs to.
-        let ip = service.site(for: camera)?.ipAddress ?? ""
-        guard !ip.isEmpty,
-              let url = URL(string: "https://\(ip)/protect/dashboard/all/sidepanel/device/\(camera.id)") else { return }
+        let ip = service.site(for: camera)?.ipAddress
+        let path = "protect/dashboard/all/sidepanel/device/\(ProtectService.pathSegment(camera.id))"
+        guard let url = AppSettings.shared.protectBrowserURL(localAddress: ip, path: path) else { return }
         NotificationCenter.default.post(name: .closeCameraPanel, object: nil)
         NSWorkspace.shared.open(url)
     }
@@ -196,7 +196,10 @@ extension CameraCell {
             Text("Stream unavailable")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(.white)
-            Button("Reconnect") { startStream() }
+            Button("Reconnect") {
+                recovery.recovered()
+                reconnectStreamNow()
+            }
                 .buttonStyle(AuroraStatePillButtonStyle(primary: true))
             // The client's own reason when it has one (certificate change,
             // controller not sending video, RTSP status), else the generic tag.

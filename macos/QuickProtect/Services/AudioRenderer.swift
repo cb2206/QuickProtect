@@ -71,9 +71,16 @@ final class AudioRenderer {
     /// Decode-and-play one AAC access unit. Starts the synchronizer on first call.
     func enqueue(_ accessUnit: [UInt8]) {
         guard renderer.status != .failed else { return }
-        // Back-pressure: if output stopped draining, drop rather than queue
-        // without bound (a glitch on resume beats unbounded growth).
-        guard renderer.isReadyForMoreMediaData else { return }
+        // Back-pressure: if output stopped draining, flush and reset the
+        // sample timeline so synchronizer.currentTime() doesn't outrun
+        // nextSamplePTS and cause future packets to be dropped as late.
+        if !renderer.isReadyForMoreMediaData {
+            renderer.flush()
+            synchronizer.setRate(0, time: .invalid)
+            nextSamplePTS = 0
+            started = false
+            guard renderer.isReadyForMoreMediaData else { return }
+        }
         guard let sample = makeSampleBuffer(accessUnit) else { return }
         renderer.enqueue(sample)
         if !started {

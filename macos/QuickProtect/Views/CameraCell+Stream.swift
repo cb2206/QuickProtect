@@ -15,6 +15,8 @@ extension CameraCell {
     /// `keepLastFrame` holds the current frame on the display layer through the
     /// reconnect (a quality switch) instead of flashing grey.
     func startStream(force: Bool = false, keepLastFrame: Bool = false) {
+        retryTask?.cancel()
+        retryTask = nil
         if !force, rtspClient.hasFrame { mode = .playing; return }
         guard streamTask == nil else { preservingFrame = false; return }
         guard service.isPopoverOpen, camera.isOnline else {
@@ -40,7 +42,9 @@ extension CameraCell {
             guard let stream = await service.createRtspStreamURL(for: camera, quality: quality.apiValue) else {
                 mode = .failed
                 preservingFrame = false
+                primaryQuality = nil
                 streamTask = nil
+                scheduleStreamRecovery(reason: nil)
                 return
             }
             guard !Task.isCancelled else { streamTask = nil; return }
@@ -53,7 +57,49 @@ extension CameraCell {
         }
     }
 
+    /// Releases any existing allocation, tears down the current socket, and
+    /// immediately starts a fresh stream URL request.
+    func reconnectStreamNow(keepLastFrame: Bool = false) {
+        retryTask?.cancel()
+        retryTask = nil
+        streamTask?.cancel()
+        streamTask = nil
+        if let previous = primaryQuality {
+            primaryQuality = nil
+            service.releaseStream(for: camera.id, quality: previous.apiValue)
+        }
+        if keepLastFrame { preservingFrame = true }
+        rtspClient.disconnect(clearingPicture: false)
+        startStream(force: true, keepLastFrame: keepLastFrame)
+    }
+
+    /// Schedules an automatic fresh-URL retry with exponential backoff (5 s →
+    /// 60 s cap) so a kept-open panel self-heals after sleep, controller
+    /// restarts, or transient network drops without manual intervention.
+    func scheduleStreamRecovery(reason: String?) {
+        if let previous = primaryQuality {
+            primaryQuality = nil
+            service.releaseStream(for: camera.id, quality: previous.apiValue)
+        }
+        guard service.isPopoverOpen, retryTask == nil, streamTask == nil,
+              let delay = recovery.failed() else { return }
+        RTSPClient.log("[Grid] \(camera.name): stream failed (\(reason ?? "no stream URL")); retry in \(Int(delay))s")
+        retryTask = Task {
+            do {
+                try await Task.sleep(for: .seconds(delay))
+            } catch {
+                return
+            }
+            retryTask = nil
+            guard service.isPopoverOpen else { return }
+            startStream(force: true)
+        }
+    }
+
     func stopStream() {
+        retryTask?.cancel()
+        retryTask = nil
+        recovery.recovered()
         streamTask?.cancel()
         streamTask = nil
         streamPlaceholderTask?.cancel()

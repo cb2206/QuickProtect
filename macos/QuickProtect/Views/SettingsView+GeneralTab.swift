@@ -42,12 +42,24 @@ extension SettingsView {
                     // The catalog key is the full English sentence.
                     // swiftlint:disable:next line_length
                     hint: String(localized: "Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open."),
-                    isLast: true,
+                    isLast: !settings.keepPanelOpen,
                     labelExpands: true
                 ) {
                     Toggle("", isOn: $settings.keepPanelOpen)
                         .toggleStyle(.switch)
                         .labelsHidden()
+                }
+                if settings.keepPanelOpen {
+                    AuroraSettingsRow(
+                        String(localized: "Always on top"),
+                        hint: String(localized: "Keep the camera panel floating above other windows. Turn off to allow other windows on top of it."),
+                        isLast: true,
+                        labelExpands: true
+                    ) {
+                        Toggle("", isOn: $settings.panelAlwaysOnTop)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                    }
                 }
             }
 

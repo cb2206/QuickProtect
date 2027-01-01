@@ -48,11 +48,14 @@ final class AppSettingsTests: XCTestCase {
     func testKeepPanelOpenDefaultsOffAndPersists() {
         let s = makeSettings()
         XCTAssertFalse(s.keepPanelOpen)
+        XCTAssertTrue(s.panelAlwaysOnTop)
         XCTAssertNil(s.panelOrigin)
         s.keepPanelOpen = true
+        s.panelAlwaysOnTop = false
         s.panelOrigin = NSPoint(x: 120.5, y: 340)
         let reloaded = makeSettings()
         XCTAssertTrue(reloaded.keepPanelOpen)
+        XCTAssertFalse(reloaded.panelAlwaysOnTop)
         XCTAssertEqual(reloaded.panelOrigin, NSPoint(x: 120.5, y: 340))
         reloaded.panelOrigin = nil
         XCTAssertNil(makeSettings().panelOrigin)
@@ -351,6 +354,40 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(s.effectiveStreamQuality(for: "cam"), .low)
     }
 
+    func testPopUpChoicesPerCamera() {
+        let s = makeSettings()
+        XCTAssertFalse(s.popUpEnabled(for: "cam"))
+        XCTAssertEqual(s.popUpTriggers(for: "cam"), DetectionTrigger.defaults)
+
+        s.setPopUpEnabled(true, for: "cam")
+        s.setPopUpTriggers([.person, .vehicle], for: "cam")
+        // Switching a camera off keeps its triggers for when it is switched back on.
+        s.setPopUpEnabled(false, for: "cam")
+        let reloaded = makeSettings()
+        XCTAssertFalse(reloaded.popUpEnabled(for: "cam"))
+        XCTAssertEqual(reloaded.popUpTriggers(for: "cam"), [.person, .vehicle])
+        XCTAssertFalse(reloaded.popUpEnabled(for: "other"))
+
+        // An explicitly empty choice stays empty rather than reverting to the defaults.
+        s.setPopUpTriggers([], for: "cam")
+        XCTAssertEqual(s.popUpTriggers(for: "cam"), [])
+        XCTAssertEqual(s.popUpLingerSeconds, AppSettings.defaultPopUpLingerSeconds)
+    }
+
+    func testPinnedFrameSurvivesUnpin() {
+        let s = makeSettings()
+        s.setPinned("cam")
+        let frame = NSRect(x: 40, y: 60, width: 480, height: 270)
+        s.setPinnedFrame(frame, for: "cam")
+        s.removePinned("cam")
+        XCTAssertEqual(s.lastPinnedFrame(for: "cam"), frame)
+
+        // Pinning again reopens at the remembered frame; other cameras don't inherit it.
+        s.setPinned("cam")
+        XCTAssertEqual(s.pinnedCameras().first?.frame, frame)
+        XCTAssertNil(s.lastPinnedFrame(for: "other"))
+    }
+
     func testPinnedCameraStateRoundTrip() {
         let s = makeSettings()
         s.setPinned("cam")
@@ -371,5 +408,37 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertNil(s.cachedAspectRatio(for: "cam"))
         s.cacheVideoDimensions(CGSize(width: 1920, height: 1080), for: "cam")
         XCTAssertEqual(try XCTUnwrap(s.cachedAspectRatio(for: "cam")), 16.0 / 9.0, accuracy: 0.001)
+    }
+
+    func testProtectBrowserURLSupportsLocalAndUnifiPortal() {
+        let s = makeSettings()
+        XCTAssertEqual(s.browserTarget, .local)
+        XCTAssertEqual(
+            s.protectBrowserURL(localAddress: "192.168.1.10", path: "protect/timelapse/cam123")?.absoluteString,
+            "https://192.168.1.10/protect/timelapse/cam123"
+        )
+
+        // Switching to unifi.ui.com with no console URL falls back to unifi.ui.com root.
+        s.browserTarget = .unifiPortal
+        XCTAssertEqual(
+            s.protectBrowserURL(localAddress: "192.168.1.10", path: "protect/timelapse/cam123")?.absoluteString,
+            "https://unifi.ui.com"
+        )
+
+        // Pasting a full browser URL extracts the console segment (including :site_id).
+        s.unifiPortalConsole = "https://unifi.ui.com/consoles/ABC123:98765/protect/dashboard/all"
+        XCTAssertEqual(
+            s.protectBrowserURL(localAddress: "192.168.1.10", path: "protect/timelapse/cam123")?.absoluteString,
+            "https://unifi.ui.com/consoles/ABC123:98765/protect/timelapse/cam123"
+        )
+
+        // Pasting a bare console ID also works and persists across reloads.
+        s.unifiPortalConsole = "b0dc2a0b-7f73-4217-9245-35b00a148971"
+        let reloaded = makeSettings()
+        XCTAssertEqual(reloaded.browserTarget, .unifiPortal)
+        XCTAssertEqual(
+            reloaded.protectBrowserURL(localAddress: "192.168.1.10", path: "protect/timelapse/cam123")?.absoluteString,
+            "https://unifi.ui.com/consoles/b0dc2a0b-7f73-4217-9245-35b00a148971/protect/timelapse/cam123"
+        )
     }
 }
