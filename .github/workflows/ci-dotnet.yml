@@ -1,15 +1,14 @@
 name: dotnet
 
+# Pull requests run this through pr.yml, which has its own copy of the paths.
+# For a branch without a pull request, start it by hand (workflow_dispatch).
 on:
   push:
-    branches: [main, dev, "feat/**", "fix/**"]
+    branches: [main, dev]
     paths:
       - "dotnet/**"
       - ".github/workflows/ci-dotnet.yml"
-  pull_request:
-    paths:
-      - "dotnet/**"
-      - ".github/workflows/ci-dotnet.yml"
+  workflow_call:
   workflow_dispatch:
 
 # Actions are pinned to commit SHAs (Dependabot keeps them current); the
