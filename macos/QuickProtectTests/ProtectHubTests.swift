@@ -228,6 +228,49 @@ final class ProtectHubTests: XCTestCase {
         sub.cancel()
         XCTAssertEqual(changed, [bc.id])
     }
+
+    // MARK: - Event feeds
+
+    /// While the panel is closed only a site with an alerting camera is followed.
+    func testFeedsRunOnlyWhereTheyAreNeeded() async throws {
+        let (hub, home, bc) = try makeHub()
+        // Sockets bypass the stub: nothing listens there, so they just fail.
+        home.ipAddress = "127.0.0.1:9"
+        bc.ipAddress = "localhost:9"
+        HubStub.replies = ["127.0.0.1": Self.list("i1"), "localhost": Self.list("b1")]
+        XCTAssertEqual(hub.followedSites, [])
+
+        // Before the lists are there, either site may have the camera.
+        hub.watchActivity(highlights: false, alerts: ["b1"])
+        XCTAssertEqual(hub.followedSites, [home.id, bc.id])
+        await hub.fetchCameras(forced: true)
+        XCTAssertEqual(hub.followedSites, [bc.id])
+
+        hub.watchActivity(highlights: true, alerts: ["b1"])
+        XCTAssertEqual(hub.followedSites, [home.id, bc.id])
+        hub.watchActivity(highlights: false, alerts: [])
+        XCTAssertEqual(hub.followedSites, [])
+        // A camera of a removed site keeps no feed open.
+        hub.watchActivity(highlights: false, alerts: ["gone"])
+        XCTAssertEqual(hub.followedSites, [])
+    }
+
+    func testARemovedSiteTakesItsAlertChoicesAlong() async throws {
+        let (hub, _, bc) = try makeHub()
+        HubStub.replies = ["10.0.0.1": Self.list("a1", "shared"), "10.0.0.2": Self.list("b1", "shared")]
+        await hub.fetchCameras(forced: true)
+        settings.setAlertMode(.notification, for: ["a1", "b1", "shared"])
+        settings.noteRing("b1")
+        settings.removeSite(id: bc.id)
+        XCTAssertEqual(settings.alertingCameraIDs, ["a1", "shared"])
+        XCTAssertFalse(settings.hasRung("b1"))
+    }
+
+    func testAClickedAlertIsForgottenAfterAWhile() {
+        let request = ProtectHub.FocusRequest(cameraID: "a", madeAt: Date(timeIntervalSince1970: 100))
+        XCTAssertTrue(request.isCurrent(at: Date(timeIntervalSince1970: 115)))
+        XCTAssertFalse(request.isCurrent(at: Date(timeIntervalSince1970: 131)))
+    }
 }
 
 // MARK: - Stub consoles

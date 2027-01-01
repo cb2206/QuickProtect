@@ -23,6 +23,29 @@ enum ControllerRequestPolicy {
         return now.timeIntervalSince(lastSuccess) < interval
     }
 
+    /// An alert waits this long for its still image, then goes out without it.
+    static let alertImageTimeout: TimeInterval = 3
+    /// Keeps a burst of alerts at 4 requests per second, leaving the rest of
+    /// the limiter's budget to streams and the camera list.
+    static let alertImageInterval: TimeInterval = 0.25
+
+    /// Hands out request times at least `interval` apart.
+    struct Pacer {
+        let interval: TimeInterval
+        private var nextFree = Date.distantPast
+
+        init(interval: TimeInterval) { self.interval = interval }
+
+        /// How long to wait for the reserved turn; nil, reserving nothing,
+        /// when that would be longer than `alertImageTimeout`.
+        mutating func reserve(now: Date) -> TimeInterval? {
+            let wait = max(0, nextFree.timeIntervalSince(now))
+            guard wait < ControllerRequestPolicy.alertImageTimeout else { return nil }
+            nextFree = now.addingTimeInterval(wait + interval)
+            return wait
+        }
+    }
+
     /// When and with which credentials PTZ flags were last enriched.
     struct PtzEnrichRecord {
         let at: Date

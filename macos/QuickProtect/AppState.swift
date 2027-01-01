@@ -15,6 +15,10 @@ final class AppState: ObservableObject {
     /// Height of everything above the grid (title bar, header, site notices),
     /// reported by the grid; AppDelegate shapes the panel with it.
     var gridChromeHeight: CGFloat?
+    /// What the grid shows and how far it is scrolled, reported by the grid;
+    /// AppDelegate tells from it whether an alert's camera is already in view.
+    var gridViewport: GridViewport?
+    var gridScrollOffset: CGFloat = 0
     /// Set by AppDelegate once the manager exists; nil in previews and tests.
     var pinnedWindows: PinnedWindowManager?
 }

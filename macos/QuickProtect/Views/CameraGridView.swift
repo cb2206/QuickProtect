@@ -20,6 +20,9 @@ struct CameraGridView: View {
     var onOpenSettings: () -> Void = {}
     @State var dragCameraId: String?
     @State var focusedCameraId: String?
+    /// A camera the layout or the search hides, in the grid for as long as an
+    /// alert has it enlarged.
+    @State private var revealedCameraId: String?
     @State var lastRetryAt: Date?
     /// The focused camera, and after focus ends still the last one: it has to
     /// stay above its neighbours while it shrinks back into the grid.
@@ -36,6 +39,16 @@ struct CameraGridView: View {
            orderedCameras.contains(where: { $0.id == saved }) {
             focusedCameraId = saved
         }
+    }
+
+    /// Enlarges the camera of a clicked alert once its site has delivered it.
+    private func honorFocusRequest() {
+        guard let request = service.focusRequest, request.isCurrent(),
+              service.cameras.contains(where: { $0.id == request.cameraID }) else { return }
+        let id = request.cameraID
+        service.focusRequest = nil
+        if !orderedCameras.contains(where: { $0.id == id }) { revealedCameraId = id }
+        focusedCameraId = id
     }
 
     @Environment(\.colorScheme) var colorScheme
@@ -152,6 +165,14 @@ struct CameraGridView: View {
     // MARK: - Grid
 
     var orderedCameras: [Camera] {
+        let found = foundCameras
+        guard let id = revealedCameraId, !found.contains(where: { $0.id == id }),
+              let revealed = service.cameras.first(where: { $0.id == id }) else { return found }
+        return found + [revealed]
+    }
+
+    /// What the layout and the search let through, in the user's order.
+    private var foundCameras: [Camera] {
         let visible = AppSettings.shared.visibleCameras(service.cameras)
         let ordered = AppSettings.shared.orderedCameras(visible)
         let q = searchQuery.trimmingCharacters(in: .whitespaces)
@@ -168,6 +189,8 @@ struct CameraGridView: View {
             let hasFocus = focusedCameraId != nil
             let topInset = cameraHousingInset(geo)
             let layout = currentLayout(cameras, viewport: CGSize(width: geo.size.width, height: geo.size.height - topInset))
+            let viewport = GridViewport(frames: layout.frames.mapValues { $0.offsetBy(dx: 0, dy: topInset) },
+                                        size: geo.size, focusedCameraID: focusedCameraId)
             let contentHeight = hasFocus ? geo.size.height : layout.contentSize.height + topInset
 
             // Every tile sits at an absolute frame under its camera's id and is
@@ -184,13 +207,20 @@ struct CameraGridView: View {
                 .frame(width: geo.size.width, height: contentHeight, alignment: .topLeading)
                 .clipped()
                 .animation(.easeInOut(duration: 0.25), value: arrangement(of: cameras))
+                .background(scrollReporter)
             }
+            .coordinateSpace(name: Self.scrollSpace)
             .scrollDisabled(hasFocus || !layout.scrolls)
-            .onAppear { reportChrome(geo) }
+            .onAppear {
+                reportChrome(geo)
+                appState.gridViewport = viewport
+            }
+            .onChange(of: viewport) { appState.gridViewport = $0 }
             .onChange(of: geo.frame(in: .global).minY) { _ in reportChrome(geo) }
         }
         .onAppear {
             restoreFocus()
+            honorFocusRequest()
             service.isFocusMode = focusedCameraId != nil
             installKeyMonitor()
         }
@@ -202,8 +232,23 @@ struct CameraGridView: View {
         }
         .onChange(of: focusedCameraId) { newId in
             if let newId { raisedCameraId = newId }
+            if newId != revealedCameraId { revealedCameraId = nil }
             service.lastFocusedCameraId = newId
             service.isFocusMode = newId != nil
+        }
+        .onChange(of: service.focusRequest) { _ in honorFocusRequest() }
+        .onChange(of: service.cameras.map(\.id)) { _ in honorFocusRequest() }
+    }
+
+    private static let scrollSpace = "cameraGrid"
+
+    /// Keeps `appState.gridScrollOffset` current without redrawing the grid.
+    private var scrollReporter: some View {
+        GeometryReader { content in
+            let top = content.frame(in: .named(Self.scrollSpace)).minY
+            Color.clear
+                .onAppear { appState.gridScrollOffset = -top }
+                .onChange(of: top) { appState.gridScrollOffset = -$0 }
         }
     }
 

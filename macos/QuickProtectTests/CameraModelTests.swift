@@ -342,4 +342,21 @@ final class CameraModelTests: XCTestCase {
         // A raw .auto that escapes resolution falls back to medium, never "auto".
         XCTAssertEqual(StreamQuality.auto.apiValue, "medium")
     }
+
+    // MARK: - Detection capabilities (Integration API)
+
+    func testOfferedDetectionsFollowTheCamerasCapabilities() throws {
+        func camera(_ rest: String) throws -> Camera {
+            try JSONDecoder().decode(Camera.self, from: Data(#"{"id":"c","name":"Cam"\#(rest)}"#.utf8))
+        }
+        let doorbell = try camera(#","featureFlags":{"smartDetectTypes":["person","vehicle","animal","package"],"smartDetectAudioTypes":["alrmSpeak"]}"#)
+        XCTAssertEqual(doorbell.supportedActivity(), ActivityKind.allCases)
+
+        let basic = try camera(#","featureFlags":{"smartDetectTypes":[],"smartDetectAudioTypes":[]}"#)
+        XCTAssertEqual(basic.supportedActivity(), [.motion])
+        XCTAssertEqual(basic.supportedActivity(hasRung: true), [.ring, .motion])
+
+        // Nothing said about capabilities: offer everything.
+        XCTAssertEqual(try camera("").supportedActivity(), ActivityKind.allCases)
+    }
 }

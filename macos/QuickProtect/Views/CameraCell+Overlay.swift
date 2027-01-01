@@ -310,27 +310,3 @@ extension CameraCell {
         }
     }
 }
-
-extension ActivityKind {
-    var symbolName: String {
-        switch self {
-        case .ring:    return "bell.fill"
-        case .person:  return "person.fill"
-        case .vehicle: return "car.fill"
-        case .animal:  return "pawprint.fill"
-        case .package: return "shippingbox.fill"
-        case .motion:  return "figure.walk.motion"
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .ring:    return String(localized: "Doorbell ring")
-        case .person:  return String(localized: "Person detected")
-        case .vehicle: return String(localized: "Vehicle detected")
-        case .animal:  return String(localized: "Animal detected")
-        case .package: return String(localized: "Package detected")
-        case .motion:  return String(localized: "Motion detected")
-        }
-    }
-}

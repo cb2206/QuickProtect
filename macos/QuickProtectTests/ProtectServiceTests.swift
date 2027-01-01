@@ -45,6 +45,35 @@ final class ProtectServiceTests: XCTestCase {
         XCTAssertNil(service.makeEventSocket())
     }
 
+    // MARK: - Alert images
+
+    private func alertCamera() throws -> Camera {
+        try JSONDecoder().decode(Camera.self, from: Data(#"{"id":"cam1","name":"Front Door"}"#.utf8))
+    }
+
+    func testAnAlertImageIsOneSnapshotRequest() async throws {
+        StubController.respond { _ in (200, Data("jpeg".utf8)) }
+        let image = await service.fetchAlertImage(for: try alertCamera())
+        XCTAssertEqual(image, Data("jpeg".utf8))
+        XCTAssertEqual(StubController.requests.map(\.url?.path), ["/proxy/protect/integration/v1/cameras/cam1/snapshot"])
+    }
+
+    func testABusyControllerIsNotAskedAgain() async throws {
+        StubController.respond { _ in (429, Data()) }
+        let image = await service.fetchAlertImage(for: try alertCamera())
+        XCTAssertNil(image)
+        XCTAssertEqual(StubController.requests.count, 1)
+    }
+
+    func testASlowImageIsGivenUp() async throws {
+        StubController.respond { _ in (200, Data("jpeg".utf8)) }
+        StubController.delay(6)
+        let started = Date()
+        let image = await service.fetchAlertImage(for: try alertCamera())
+        XCTAssertNil(image)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+    }
+
     // MARK: - Certificate change
 
     /// A service reading pins from a scratch store, plus that store.

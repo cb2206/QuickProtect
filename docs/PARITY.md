@@ -243,7 +243,20 @@ port (`dotnet/`).
 
 ## Pending
 
-Nothing on Linux, though the camera overview has only been run on Hyprland;
+On both platforms:
+
+- **Detection alerts** (macOS, `AlertCoordinator`, `AlertNotifications`,
+  `AppDelegate+Alerts`, Settings > Alerts) — not started. Per camera Off or
+  Notification plus its own detection types (`Camera.supportedActivity`), one
+  alert per event, none for a camera whose highlighted tile is in plain sight,
+  Pause Alerts in Settings and the tray menu, a still from the Integration API
+  snapshot. `ActivityFeed`/`ActivityTracker` (Core) need what macOS gained for
+  it: updates merged per event id, all types of an event instead of the most
+  urgent one, `smartAudioDetect`, finished events that stay finished, a pong
+  timeout, and feeds that run while the panel is closed for the sites with an
+  alerting camera.
+
+Otherwise nothing on Linux, though the camera overview has only been run on Hyprland;
 its GNOME and KDE paths (a window-manager resize, placing the wall monitor by
 position) are untried. There nothing tells the app when a window-manager
 resize ends, so the panel may take the grid's shape during a pause of more than

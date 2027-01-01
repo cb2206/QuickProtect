@@ -1524,6 +1524,81 @@ _grid = {
 for _k, (_de, _fr, _es, _nl, _it, _pt) in _grid.items():
     de[_k] = _de; fr[_k] = _fr; es[_k] = _es; nl[_k] = _nl; it[_k] = _it; pt_br[_k] = _pt
 
+# Detection alerts (Settings > Alerts, notifications, status menu). German
+# keeps the informal du. Each entry: key -> (de, fr, es, nl, it, pt-BR).
+_alerts = {
+    "Alerts": ("Hinweise", "Alertes", "Alertas", "Meldingen", "Avvisi", "Alertas"),
+    "Notification": ("Mitteilung", "Notification", "Notificación", "Melding", "Notifica", "Notificação"),
+    "Get an alert when a camera detects something. A camera you can already see in the panel is only highlighted there.":
+        ("Lass dir Bescheid geben, wenn eine Kamera etwas erkennt. Eine Kamera, die du im Panel schon siehst, wird dort nur hervorgehoben.",
+         "Recevez une alerte lorsqu'une caméra détecte quelque chose. Une caméra déjà visible dans le panneau y est seulement signalée.",
+         "Recibe una alerta cuando una cámara detecte algo. Una cámara que ya ves en el panel solo se resalta allí.",
+         "Ontvang een melding wanneer een camera iets detecteert. Een camera die je al in het paneel ziet, wordt daar alleen gemarkeerd.",
+         "Ricevi un avviso quando una telecamera rileva qualcosa. Una telecamera già visibile nel pannello viene solo evidenziata lì.",
+         "Receba um alerta quando uma câmera detectar algo. Uma câmera que você já vê no painel é apenas destacada nele."),
+    "Pause alerts": ("Hinweise pausieren", "Suspendre les alertes", "Pausar alertas", "Meldingen pauzeren", "Sospendi avvisi", "Pausar alertas"),
+    "Pause Alerts": ("Hinweise pausieren", "Suspendre les alertes", "Pausar alertas", "Pauzeer meldingen", "Sospendi avvisi", "Pausar alertas"),
+    "Silences every camera without changing the choices below. Also in the menu of the QuickProtect icon.":
+        ("Schaltet alle Kameras stumm, ohne die Auswahl unten zu ändern. Auch im Menü des QuickProtect-Symbols.",
+         "Rend toutes les caméras silencieuses sans modifier les choix ci-dessous. Également dans le menu de l'icône QuickProtect.",
+         "Silencia todas las cámaras sin cambiar las opciones de abajo. También en el menú del icono de QuickProtect.",
+         "Zet alle camera's stil zonder de keuzes hieronder te wijzigen. Ook in het menu van het QuickProtect-pictogram.",
+         "Silenzia tutte le telecamere senza cambiare le scelte qui sotto. Anche nel menu dell'icona di QuickProtect.",
+         "Silencia todas as câmeras sem mudar as escolhas abaixo. Também no menu do ícone do QuickProtect."),
+    "Play a sound": ("Ton abspielen", "Émettre un son", "Reproducir un sonido", "Geluid afspelen", "Riproduci un suono", "Reproduzir um som"),
+    "Uses the notification sound of your Mac.":
+        ("Verwendet den Mitteilungston deines Mac.",
+         "Utilise le son de notification de votre Mac.",
+         "Usa el sonido de notificación de tu Mac.",
+         "Gebruikt het meldingsgeluid van je Mac.",
+         "Usa il suono di notifica del tuo Mac.",
+         "Usa o som de notificação do seu Mac."),
+    "All cameras": ("Alle Kameras", "Toutes les caméras", "Todas las cámaras", "Alle camera's", "Tutte le telecamere", "Todas as câmeras"),
+    "Notifications are turned off for QuickProtect, so no alert can appear.":
+        ("Mitteilungen sind für QuickProtect ausgeschaltet, deshalb kann kein Hinweis erscheinen.",
+         "Les notifications sont désactivées pour QuickProtect : aucune alerte ne peut s'afficher.",
+         "Las notificaciones están desactivadas para QuickProtect, así que no puede aparecer ninguna alerta.",
+         "Meldingen staan uit voor QuickProtect, dus er kan geen melding verschijnen.",
+         "Le notifiche sono disattivate per QuickProtect, quindi non può comparire alcun avviso.",
+         "As notificações estão desativadas para o QuickProtect, então nenhum alerta pode aparecer."),
+    "macOS doesn't accept notifications from QuickProtect where it is now. Move it to the Applications folder and open it again.":
+        ("macOS nimmt von QuickProtect an seinem jetzigen Ort keine Mitteilungen an. Bewege es in den Ordner „Programme“ und öffne es erneut.",
+         "macOS n'accepte pas les notifications de QuickProtect depuis son emplacement actuel. Placez-le dans le dossier Applications et rouvrez-le.",
+         "macOS no acepta notificaciones de QuickProtect desde su ubicación actual. Muévelo a la carpeta Aplicaciones y vuelve a abrirlo.",
+         "macOS accepteert geen meldingen van QuickProtect vanaf de huidige plek. Verplaats het naar de map Apps en open het opnieuw.",
+         "macOS non accetta notifiche da QuickProtect nella posizione attuale. Spostalo nella cartella Applicazioni e aprilo di nuovo.",
+         "O macOS não aceita notificações do QuickProtect no local atual. Mova-o para a pasta Aplicativos e abra-o novamente."),
+    "QuickProtect needs your permission to show notifications.":
+        ("QuickProtect braucht deine Erlaubnis, um Mitteilungen anzuzeigen.",
+         "QuickProtect a besoin de votre autorisation pour afficher des notifications.",
+         "QuickProtect necesita tu permiso para mostrar notificaciones.",
+         "QuickProtect heeft je toestemming nodig om meldingen te tonen.",
+         "QuickProtect ha bisogno del tuo permesso per mostrare notifiche.",
+         "O QuickProtect precisa da sua permissão para mostrar notificações."),
+    "Allow…": ("Erlauben…", "Autoriser…", "Permitir…", "Sta toe…", "Consenti…", "Permitir…"),
+    "Open System Settings": ("Systemeinstellungen öffnen", "Ouvrir Réglages Système", "Abrir Ajustes del Sistema", "Open Systeeminstellingen", "Apri Impostazioni di Sistema", "Abrir Ajustes do Sistema"),
+    "Choose at least one detection, or this camera never alerts.":
+        ("Wähle mindestens eine Erkennung, sonst meldet sich diese Kamera nie.",
+         "Choisissez au moins une détection, sinon cette caméra n'alertera jamais.",
+         "Elige al menos una detección o esta cámara nunca avisará.",
+         "Kies minstens één detectie, anders geeft deze camera nooit een melding.",
+         "Scegli almeno un rilevamento, altrimenti questa telecamera non avviserà mai.",
+         "Escolha pelo menos uma detecção, senão esta câmera nunca alertará."),
+    "Ring": ("Klingeln", "Sonnette", "Timbre", "Deurbel", "Campanello", "Campainha"),
+    "Person": ("Person", "Personne", "Persona", "Persoon", "Persona", "Pessoa"),
+    "Vehicle": ("Fahrzeug", "Véhicule", "Vehículo", "Voertuig", "Veicolo", "Veículo"),
+    "Animal": ("Tier", "Animal", "Animal", "Dier", "Animale", "Animal"),
+    "Package": ("Paket", "Colis", "Paquete", "Pakket", "Pacco", "Pacote"),
+    "Sound": ("Geräusch", "Son", "Sonido", "Geluid", "Suono", "Som"),
+    "Motion": ("Bewegung", "Mouvement", "Movimiento", "Beweging", "Movimento", "Movimento"),
+    "Sound detected": ("Geräusch erkannt", "Son détecté", "Sonido detectado", "Geluid gedetecteerd", "Suono rilevato", "Som detectado"),
+    "Open Recording": ("Aufnahme öffnen", "Ouvrir l'enregistrement", "Abrir grabación", "Open opname", "Apri registrazione", "Abrir gravação"),
+}
+for _k in _alerts:
+    assert _k not in de, f"defined twice: {_k}"
+for _k, (_de, _fr, _es, _nl, _it, _pt) in _alerts.items():
+    de[_k] = _de; fr[_k] = _fr; es[_k] = _es; nl[_k] = _nl; it[_k] = _it; pt_br[_k] = _pt
+
 LANGS = {"de": de, "fr": fr, "es": es, "nl": nl, "it": it, "pt-BR": pt_br}
 
 # ---------------------------------------------------------------------------
