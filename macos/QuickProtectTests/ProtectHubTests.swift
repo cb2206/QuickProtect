@@ -681,6 +681,76 @@ final class ProtectHubTests: XCTestCase {
         XCTAssertEqual(waits.delays, [])
     }
 
+    /// Two sites, of which only Home (10.0.0.1) answers.
+    private func makeHalfReachedHub() async throws -> (ProtectHub, home: ControllerSite, cabin: ControllerSite, Waits) {
+        let (hub, home, cabin) = try makeHub()
+        let waits = Waits()
+        hub.reconnectSleep = { try await waits.sleep($0) }
+        HubStub.replies = ["10.0.0.1": Self.list("i1"), "10.0.0.2": .offline]
+        await hub.fetchCameras(forced: true)
+        return (hub, home, cabin, waits)
+    }
+
+    private func listRequests(to host: String) -> Int {
+        HubStub.requests.filter { $0.url?.scheme == "https" && $0.url?.host == host }.count
+    }
+
+    /// Neither site answers, so whichever is released last shows whether it
+    /// kept its attempts.
+    func testEverySitesAttemptsGoOnAfterAnEdit() async throws {
+        let (hub, home, cabin) = try makeHub()
+        var waiting = 0
+        hub.reconnectSleep = { _ in
+            waiting += 1
+            try await Task.sleep(for: .seconds(60))
+        }
+        HubStub.replies = ["10.0.0.1": .offline, "10.0.0.2": .offline]
+        hub.isPopoverOpen = true
+        defer { hub.isPopoverOpen = false }
+        await hub.fetchCameras(forced: true)
+        try await wait("first waits") { waiting == 2 }
+
+        hub.holdStreams(editing: home.id)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(HubStub.requests.count, 2, "no site is asked during the edit")
+        hub.releaseStreams()
+        try await wait("both go on") { waiting == 4 }
+        XCTAssertFalse(hub.isHeld(home.id))
+        XCTAssertFalse(hub.isHeld(cabin.id))
+    }
+
+    func testASiteIsLeftAloneWhenAnotherHasTheAlertCameras() async throws {
+        let (hub, home, _, waits) = try await makeHalfReachedHub()
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(hub.followedSites, [home.id])
+        XCTAssertEqual(waits.delays, [])
+        XCTAssertEqual(listRequests(to: "10.0.0.2"), 1)
+    }
+
+    func testAnAlertsCameraSearchSkipsAnEditedAddress() async throws {
+        let (hub, home, _, _) = try await makeHalfReachedHub()
+        hub.holdStreams(editing: home.id)
+        try await outlastTheFetchThrottle()
+        await hub.fetchCamerasForAlert()
+        XCTAssertEqual(listRequests(to: "10.0.0.1"), 1)
+        XCTAssertEqual(listRequests(to: "10.0.0.2"), 2)
+    }
+
+    /// The edited site is gone before its edit ends.
+    func testRemovingASiteDuringItsEditLeavesNothingStuck() async throws {
+        let (hub, home, cabin, _) = try await makeHalfReachedHub()
+        defer { hub.watchActivity(highlights: false, alerts: []) }
+        hub.watchActivity(highlights: false, alerts: ["i1"])
+        hub.holdStreams(editing: cabin.id)
+        settings.removeSite(id: cabin.id)
+        hub.releaseStreams()
+        XCTAssertFalse(hub.isHeld(home.id))
+        XCTAssertEqual(hub.followedSites, [home.id])
+        XCTAssertEqual(hub.streamHolds.count, 1)
+    }
+
     func testClosingThePanelEndsTheAttempts() async throws {
         let (hub, _, waits) = try makeUnreachedHub()
         hub.isPopoverOpen = true

@@ -237,9 +237,10 @@ final class ProtectHub: ObservableObject {
         if watchesHighlights, !isHeld(siteID) { return true }
         // Alerts don't wait for a hold to end: after sleep that takes an open
         // panel, and the feed keeps trying by itself until the network is up.
-        guard !alertingCameras.isEmpty, let cameras = services[siteID]?.cameras else { return false }
-        // Until a site has delivered its list, any alerting camera may be its.
-        return cameras.isEmpty || cameras.contains { alertingCameras.contains($0.id) }
+        guard !alertingCameras.isEmpty, let service = services[siteID] else { return false }
+        if service.cameras.contains(where: { alertingCameras.contains($0.id) }) { return true }
+        // Until a site has delivered its list, a camera nobody has listed may be its.
+        return service.cameras.isEmpty && service.lastFetchOutcome != .succeeded && hasUnlistedAlertCamera
     }
 
     /// The sites whose event feed is being followed.
@@ -379,6 +380,16 @@ final class ProtectHub: ObservableObject {
         recompute()
     }
 
+    /// For an event of a camera no site has listed yet; asks nothing of an
+    /// address that is being edited.
+    func fetchCamerasForAlert() async {
+        await withTaskGroup(of: Void.self) { group in
+            for site in sites where !editedSites.contains(site.id) {
+                group.addTask { await self.fetchCameras(siteID: site.id) }
+            }
+        }
+    }
+
     func refetchForNewConnection(siteID: String) async {
         // The open feed still talks to the old console.
         if let feed = feeds[siteID], feed.isRunning {
@@ -472,17 +483,28 @@ final class ProtectHub: ObservableObject {
     func releaseStreams() {
         editedSites.removeAll()
         guard !isAsleep else { return }
-        for siteID in services.keys { release(siteID) }
-        reconcileFeeds()
+        // All at once: judged while the others are still held, a site that
+        // can't be reached would lose its attempts.
+        services.keys.forEach(endReconnect)
+        failedReconnects.removeAll()
+        let held = services.keys.filter(isHeld)
+        for siteID in held { streamHolds[siteID]?.isHeld = false }
+        recompute()
+        for siteID in held { resume(siteID) }
     }
 
     private func release(_ siteID: String) {
         endReconnect(siteID)
         failedReconnects[siteID] = nil
-        guard isHeld(siteID) else { return recompute() }
+        let wasHeld = isHeld(siteID)
         // First the fresh camera list, so the tiles that start know their state.
-        streamHolds[siteID]?.isHeld = false
+        if wasHeld { streamHolds[siteID]?.isHeld = false }
         recompute()
+        if wasHeld { resume(siteID) } else { feeds[siteID]?.retryNow() }
+    }
+
+    /// A site's hold is over.
+    private func resume(_ siteID: String) {
         feeds[siteID]?.retryNow()
         siteReconnected.send(siteID)
     }
