@@ -1,17 +1,15 @@
 name: macOS
 
+# Pull requests run this through pr.yml, which has its own copy of the paths.
+# For a branch without a pull request, start it by hand (workflow_dispatch).
 on:
   push:
-    branches: [main, dev, "feat/**", "fix/**"]
+    branches: [main, dev]
     paths:
       - "macos/**"
       - ".github/workflows/ci-macos.yml"
       - ".github/actions/macos-tools/**"
-  pull_request:
-    paths:
-      - "macos/**"
-      - ".github/workflows/ci-macos.yml"
-      - ".github/actions/macos-tools/**"
+  workflow_call:
   workflow_dispatch:
 
 # Actions are pinned to commit SHAs (Dependabot keeps them current); the

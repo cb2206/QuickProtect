@@ -9,6 +9,8 @@ from ad-hoc signing to a Developer ID-signed, notarized build.
    `CFBundleVersion`) and `dotnet/Directory.Build.props` (`<Version>`), run
    `xcodegen generate` in `macos/` and commit the regenerated `Info.plist`.
    The release workflow refuses a tag whose version disagrees with either file.
+   In `README.md`, move the features under "Coming in the next release" up into
+   "Features" and leave "Nothing yet." there; other READMEs link to that section.
 2. Merge `dev` into `main` (`git merge --no-ff dev`), tag `main` as `vX.Y.Z`
    and push `main` and the tag.
 3. The tag runs `.github/workflows/release.yml`: both test suites, then the
