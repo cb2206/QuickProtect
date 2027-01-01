@@ -1226,6 +1226,15 @@ _streaming = {
 for _k, (_de, _fr, _es, _nl, _it, _pt) in _streaming.items():
     de[_k] = _de; fr[_k] = _fr; es[_k] = _es; nl[_k] = _nl; it[_k] = _it; pt_br[_k] = _pt
 
+# Why a live stream ended, in small print under "Stream unavailable" while the
+# app reconnects by itself. Columns: de, fr, es, nl, it, pt-BR.
+_stream_loss = {
+    "The controller closed the stream.": ("Der Controller hat den Stream beendet.", "Le contrôleur a fermé le flux.", "El controlador cerró la transmisión.", "De controller heeft de stream gesloten.", "Il controller ha chiuso lo stream.", "O controlador encerrou a transmissão."),
+    "The stream stopped sending video.": ("Der Stream sendet kein Video mehr.", "Le flux n'envoie plus de vidéo.", "La transmisión dejó de enviar vídeo.", "De stream verzendt geen video meer.", "Lo stream non invia più video.", "A transmissão parou de enviar vídeo."),
+}
+for _k, (_de, _fr, _es, _nl, _it, _pt) in _stream_loss.items():
+    de[_k] = _de; fr[_k] = _fr; es[_k] = _es; nl[_k] = _nl; it[_k] = _it; pt_br[_k] = _pt
+
 # ---------------------------------------------------------------------------
 # Pinned floating windows (picture-in-picture). Menu items use neutral
 # imperatives; German keeps the informal-du register. "Save snapshot" is the

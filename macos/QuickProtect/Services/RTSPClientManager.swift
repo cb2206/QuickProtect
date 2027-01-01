@@ -27,6 +27,15 @@ final class RTSPClientManager: ObservableObject {
         }
     }
 
+    /// Disconnects every client but keeps them for the tiles that are on screen
+    /// and will connect again. The pictures go: a still left behind would pass
+    /// for live video.
+    func disconnectKeepingClients() {
+        for client in clients.values {
+            client.disconnect(clearingPicture: true)
+        }
+    }
+
     /// Disconnects and removes all clients (called when popover closes).
     func disconnectAll() {
         for client in clients.values {

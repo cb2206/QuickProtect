@@ -38,6 +38,10 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
     /// package lens joins mid-GOP and can't paint until the next IDR).
     @Published var placeholderImage: CGImage?
     @Published var error: String?
+    /// Counts the times this client lost or failed to get its stream. Views act
+    /// on this rather than on `error`: a retry that fails at once with the same
+    /// text would leave `error` looking unchanged to SwiftUI.
+    @Published private(set) var failures = 0
     /// Which substream this client plays or is switching to; maintained by the
     /// grid tile that owns the connection.
     @MainActor var tiers = StreamTiers()
@@ -118,6 +122,10 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
     var firstVideoRTPLogged = false // queue-only: one-shot startup-timing log line
     var nalsDroppedBeforeFormat = 0 // queue-only: startup-timing diagnostics
     var keyframesDroppedBeforeFormat = 0
+    var watchdog: StreamWatchdog             // queue-only: see startWatchdogOnQueue
+    var watchdogTimer: DispatchSourceTimer?  // queue-only; owners only, not warm-up children
+    private var sessionRequest = 0           // queue-only: the connect() the session came from
+    private let latestRequest = RequestCounter()
 
     /// Identifies this client's lines in the debug log (camera name, plus the
     /// lens for a secondary stream), so concurrent startups can be told apart.
@@ -131,7 +139,7 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
     var awaitingKeyframeAfterResume = false
 
     // Audio (queue-only). The renderer exists only while this client is the
-    // focused stream; muting toggles its output without tearing it down.
+    // focused stream and not muted.
     var audioRenderer: AudioRenderer?
     var audioActive   = false       // true while this client is focused
     var audioMuted    = true
@@ -168,8 +176,10 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
 
     // MARK: - Init
 
-    init(logTag: String = "") {
+    /// `silenceLimit` is for tests, which would rather not wait that long.
+    init(logTag: String = "", silenceLimit: Duration = StreamWatchdog.limit) {
         self.logTag = logTag
+        watchdog = StreamWatchdog(limit: silenceLimit)
         queue = DispatchQueue(label: "com.quickprotect.rtsp", qos: .userInitiated)
         displayLayer.videoGravity = .resizeAspectFill
         var tb: CMTimebase?
@@ -191,6 +201,7 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
         queue = owner.queue
         displayLayer = owner.displayLayer
         handoverOwner = owner
+        watchdog = StreamWatchdog(limit: owner.watchdog.limit)
         logTag = owner.logTag.isEmpty ? "" : owner.logTag + "/switch"
     }
 
@@ -202,6 +213,7 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
         // deinit no strong references remain, so the only queue work that could
         // still run holds `self` weakly and bails before touching state.
         connection?.cancel()
+        watchdogTimer?.cancel()
     }
 
     // MARK: - Public API (called from main thread)
@@ -268,8 +280,9 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
     func connect(to url: URL, pinKey: String? = nil, keepLastFrame: Bool = false) {
         self.dbg("[RTSP] connect called: \(Self.redactedDescription(of: url))")
         DispatchQueue.main.async { self.hasFrame = false }
-        queue.async { [self] in
+        latestRequest.enqueue(on: queue) { [self] request in
             disconnectOnQueue(flushDisplay: !keepLastFrame)
+            sessionRequest   = request
             currentURL       = url
             self.pinKey      = pinKey
             inRTPMode        = false
@@ -301,12 +314,13 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
             pausedGOP        = PausedGOPBuffer()
             awaitingKeyframeAfterResume = false
             certificateRejected = false
+            watchdog.sawProgress()
 
             guard let host = url.host,
                   let rawPort = url.port,
                   let port = NWEndpoint.Port(rawValue: UInt16(rawPort))
             else {
-                DispatchQueue.main.async { self.error = "Invalid RTSP URL" }
+                failConnection("Invalid RTSP URL")
                 return
             }
 
@@ -322,13 +336,17 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
                 { [weak self] _, secTrust, complete in
                     let trust = sec_trust_copy_ref(secTrust).takeRetainedValue()
                     let ok = CertificateTrust.evaluate(pinKey: pinKey, serverHost: host, trust: trust)
-                    if !ok, let self {
+                    complete(ok)
+                    // Fail right here: what the connection reports next is a
+                    // generic TLS error, or nothing at all.
+                    if !ok, let self, !self.certificateRejected {
                         self.certificateRejected = true
-                        DispatchQueue.main.async {
-                            self.error = String(localized: "The controller's certificate changed. Open Settings to review and trust it.")
+                        self.queue.async {
+                            // Already ended, or replaced by a connect() in between.
+                            guard self.certificateRejected, self.connection != nil else { return }
+                            self.failConnection(Self.certificateChangedMessage)
                         }
                     }
-                    complete(ok)
                 },
                 queue
             )
@@ -341,6 +359,8 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
 
             // Start on our queue — all callbacks fire here, no Task overhead
             conn.start(queue: queue)
+            // A warm-up child has the handover's own deadline.
+            if handoverOwner == nil { startWatchdogOnQueue() }
             scheduleReceive(conn: conn)
         }
     }
@@ -349,7 +369,7 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
     /// painting the last one) — for a feed that is gone rather than paused,
     /// e.g. after the controller address changed.
     func disconnect(clearingPicture: Bool = false) {
-        queue.async { [self] in
+        latestRequest.enqueue(on: queue) { [self] _ in
             disconnectOnQueue()
             if clearingPicture { displayLayer.flushAndRemoveImage() }
         }
@@ -369,11 +389,7 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
                 case .ready:
                     self.sendOptions()
                 case .failed(let e):
-                    self.dbg("[RTSP] Connection FAILED: \(e.localizedDescription)")
-                    // A certificate rejection already published its own message.
-                    if !self.certificateRejected {
-                        DispatchQueue.main.async { self.error = e.localizedDescription }
-                    }
+                    self.failConnection(e.localizedDescription)
                 case .cancelled:
                     DispatchQueue.main.async { self.isConnected = false }
                 default: break
@@ -420,53 +436,88 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
             if active {
                 if inRTPMode { startAudioRenderer() }
             } else {
-                audioRenderer?.stop()
-                audioRenderer = nil
-                aacDepacketizer = nil
+                stopAudioRenderer()
             }
         }
     }
 
-    /// Mute or unmute audio output. Takes effect immediately; the renderer stays
-    /// alive so toggling never re-negotiates or re-buffers.
+    /// Mute or unmute audio output. Takes effect immediately. A muted stream
+    /// keeps its negotiated track but decodes none of it; unmuting starts a
+    /// fresh renderer with the next packet, so nothing is renegotiated.
     func setMuted(_ muted: Bool) {
         DispatchQueue.main.async { self.isMuted = muted }
         queue.async { [self] in
+            guard audioMuted != muted else { return }
             audioMuted = muted
-            audioRenderer?.setMuted(muted)
+            if muted {
+                stopAudioRenderer()
+            } else if audioActive, inRTPMode {
+                startAudioRenderer()
+            }
         }
     }
 
-    /// Create the audio renderer for the current track. Queue-only.
+    /// Create the audio renderer for the current track, unless nobody would
+    /// hear it. Queue-only.
     func startAudioRenderer() {
-        guard audioRenderer == nil, let audio = audioInfo else { return }
+        guard !audioMuted, audioRenderer == nil, let audio = audioInfo else { return }
         audioLoggedFirstAU = false
-        audioRenderer = AudioRenderer(audio: audio, muted: audioMuted)
+        audioRenderer = AudioRenderer(audio: audio)
         aacDepacketizer = RTPParser.AACDepacketizer(
             sizeLength: audio.sizeLength, indexLength: audio.indexLength,
             indexDeltaLength: audio.indexDeltaLength)
-        self.dbg("[RTSP] audio renderer \(audioRenderer == nil ? "FAILED" : "started") muted=\(audioMuted)")
+        self.dbg("[RTSP] audio renderer \(audioRenderer == nil ? "FAILED" : "started")")
+    }
+
+    /// Queue-only.
+    func stopAudioRenderer() {
+        audioRenderer?.stop()
+        audioRenderer = nil
+        aacDepacketizer = nil
     }
 
     // MARK: - Internal disconnect (must be called on queue)
 
-    func disconnectOnQueue(flushDisplay: Bool = true) {
+    /// `failure` is why the stream ended, nil when it was ended on purpose.
+    func disconnectOnQueue(flushDisplay: Bool = true, failure: String? = nil) {
+        watchdogTimer?.cancel()
+        watchdogTimer = nil
         cancelHandoverOnQueue() // a warm-up child must not outlive its owner's session
         retireCurrentSessionOnQueue()
-        audioRenderer?.stop()
-        audioRenderer = nil
-        aacDepacketizer = nil
+        stopAudioRenderer()
         teardownCaptureSession()
         // Free any GOP held while paused (grace teardown arrives paused).
         renderPaused = false
         pausedGOP = PausedGOPBuffer()
         awaitingKeyframeAfterResume = false
         if flushDisplay { displayLayer.flush() }
+        let request = sessionRequest
         DispatchQueue.main.async { [self] in
             isConnected = false
             hasFrame    = false
-            error = nil
+            // Replaced or ended on purpose meanwhile: whoever did that must not
+            // take this for the failure of what came after.
+            let isCurrent = latestRequest.isLatest(request)
+            error = isCurrent ? failure : nil
+            if failure != nil, isCurrent { failures += 1 }
         }
+    }
+
+    // MARK: - Watchdog (runs on queue)
+
+    /// Fails the session once it has gone without progress for too long (see
+    /// `StreamWatchdog`). Runs while decoding is paused too: a stream that dies
+    /// behind the closed panel must not come back as a frozen picture.
+    private func startWatchdogOnQueue() {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        let limit = watchdog.limit / .seconds(1)
+        timer.schedule(deadline: .now() + limit / 3, repeating: limit / 3, leeway: .milliseconds(500))
+        timer.setEventHandler { [weak self] in
+            guard let self, self.connection != nil, self.watchdog.isExpired() else { return }
+            self.failConnection(String(localized: "The stream stopped sending video."))
+        }
+        watchdogTimer = timer
+        timer.resume()
     }
 
     /// TEARDOWN + cancel the current connection without touching the display
@@ -502,6 +553,8 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
             // Already on self.queue (NWConnection dispatches callbacks there)
             if let bytes = data, !bytes.isEmpty {
                 StreamTraffic.shared.add(bytes.count)
+                // From here on only video counts (see processRTP).
+                if !self.inRTPMode { self.watchdog.sawProgress() }
                 self.buffer.append(contentsOf: bytes)
                 guard self.bufferCount <= self.maxControlBuffer else {
                     self.failConnection("RTSP buffer exceeded \(self.maxControlBuffer) bytes")
@@ -517,11 +570,16 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
                 self.readyToAdopt = false
                 owner.completeHandover(adopting: self)
             }
+            let active = self.adoptedBy ?? self
+            // The chunk itself may have ended the session, for a better reason
+            // than the close that came with it.
+            guard conn === active.connection else { return }
             if let e = err {
-                self.dbg("[RTSP] Receive error: \(e.localizedDescription)")
-                DispatchQueue.main.async { self.error = e.localizedDescription }
-            } else if !isComplete {
-                (self.adoptedBy ?? self).scheduleReceive(conn: conn)
+                active.failConnection(e.localizedDescription)
+            } else if isComplete {
+                active.failConnection(String(localized: "The controller closed the stream."))
+            } else {
+                active.scheduleReceive(conn: conn)
             }
         }
     }
@@ -545,13 +603,40 @@ final class RTSPClient: ObservableObject, @unchecked Sendable {
         if inRTPMode { processRTP() } else { processRTSPResponses() }
     }
 
+    static let certificateChangedMessage =
+        String(localized: "The controller's certificate changed. Open Settings to review and trust it.")
+
     /// Tear down the connection with an error. Must be called on `queue`.
+    /// A rejected certificate stays the reason whatever the connection reports
+    /// after it: it is the one the user has to act on.
     func failConnection(_ message: String) {
         self.dbg("[RTSP] failConnection: \(message)")
-        // Disconnect first: its main-queue hop clears `error`, and the message
-        // must land after that so the user actually sees why the stream ended.
-        disconnectOnQueue()
-        DispatchQueue.main.async { self.error = message }
+        // A warm-up that fails only ends the switch. The display layer and the
+        // stream on it belong to the owner.
+        if let owner = handoverOwner {
+            owner.cancelHandoverOnQueue()
+            return
+        }
+        disconnectOnQueue(failure: certificateRejected ? Self.certificateChangedMessage : message)
     }
 
+}
+
+/// Numbers the connects and disconnects of one client, from any thread.
+private final class RequestCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var latest = 0   // guarded by `lock`
+
+    /// Runs `work` on `queue` with the next number. Under the lock, so requests
+    /// from two threads run in the order of their numbers.
+    func enqueue(on queue: DispatchQueue, _ work: @escaping @Sendable (Int) -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        latest += 1
+        queue.async { [latest] in work(latest) }
+    }
+
+    func isLatest(_ request: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return request == latest
+    }
 }

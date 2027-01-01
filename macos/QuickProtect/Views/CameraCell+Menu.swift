@@ -209,7 +209,7 @@ extension CameraCell {
             Text("Stream unavailable")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(.white)
-            Button("Reconnect") { startStream() }
+            Button("Reconnect") { reconnectStream() }
                 .buttonStyle(AuroraStatePillButtonStyle(primary: true))
             // The client's own reason when it has one (certificate change,
             // controller not sending video, RTSP status), else the generic tag.

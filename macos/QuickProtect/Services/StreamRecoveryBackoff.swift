@@ -1,6 +1,6 @@
 import Foundation
 
-/// Paces a pinned window's recovery from a stream that stopped working — the
+/// Paces the recovery of a grid tile or pinned window from a stream that stopped working — the
 /// URL POST failed, or the client lost its session (connection failure, an
 /// RTSP 404 because another client deleted the allocation, a receive error).
 ///
@@ -11,6 +11,10 @@ import Foundation
 struct StreamRecoveryBackoff: Equatable, Sendable {
     static let initialDelay: TimeInterval = 5
     static let maximumDelay: TimeInterval = 60
+    /// How long a stream must have played before its loss counts as new. A
+    /// camera that shows a picture and dies again every few seconds would
+    /// otherwise be asked for at the shortest interval forever.
+    static let stablePlayTime: Duration = .seconds(30)
 
     /// The wait the next failure will get.
     private(set) var nextDelay: TimeInterval = initialDelay
@@ -24,6 +28,13 @@ struct StreamRecoveryBackoff: Equatable, Sendable {
         let delay = nextDelay
         nextDelay = min(nextDelay * 2, Self.maximumDelay)
         return delay
+    }
+
+    /// Like `failed()`, for a stream that had played for `time` before (nil if
+    /// it never did).
+    mutating func failed(afterPlaying time: Duration?) -> TimeInterval? {
+        if let time, time >= Self.stablePlayTime { recovered() }
+        return failed()
     }
 
     /// The stream is playing again: the next failure starts from the initial delay.
