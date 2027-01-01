@@ -101,8 +101,6 @@ final class ProtectWebLinkTests: XCTestCase {
         home.consoleLink = "https://unifi.ui.com/consoles/HOME1:1"
         XCTAssertEqual(settings.browserTarget, .local)
         XCTAssertEqual(settings.protectURL(.dashboard, on: home)?.absoluteString, "https://10.0.0.1/protect")
-        XCTAssertEqual(settings.protectURL(.camera(id: "cam1"), on: home)?.absoluteString,
-                       "https://10.0.0.1/protect/dashboard/all/sidepanel/device/cam1")
         XCTAssertEqual(settings.protectURL(.timeline(cameraID: "cam1"), on: home)?.absoluteString,
                        "https://10.0.0.1/protect/timelapse/cam1")
     }
@@ -114,10 +112,8 @@ final class ProtectWebLinkTests: XCTestCase {
         cabin.consoleLink = "ABCDEF0123456789:2"
         XCTAssertEqual(settings.protectURL(.dashboard, on: home)?.absoluteString,
                        "https://unifi.ui.com/consoles/HOME1:1/protect")
-        XCTAssertEqual(settings.protectURL(.camera(id: "cam1"), on: home)?.absoluteString,
-                       "https://unifi.ui.com/consoles/HOME1:1/protect/dashboard/all/sidepanel/device/cam1")
-        XCTAssertEqual(settings.protectURL(.camera(id: "cam2"), on: cabin)?.absoluteString,
-                       "https://unifi.ui.com/consoles/ABCDEF0123456789:2/protect/dashboard/all/sidepanel/device/cam2")
+        XCTAssertEqual(settings.protectURL(.timeline(cameraID: "cam1"), on: home)?.absoluteString,
+                       "https://unifi.ui.com/consoles/HOME1:1/protect/timelapse/cam1")
         XCTAssertEqual(settings.protectURL(.timeline(cameraID: "cam2"), on: cabin)?.absoluteString,
                        "https://unifi.ui.com/consoles/ABCDEF0123456789:2/protect/timelapse/cam2")
     }
@@ -128,8 +124,8 @@ final class ProtectWebLinkTests: XCTestCase {
         home.consoleLink = "https://unifi.ui.com/consoles/HOME1:1"
         for link in ["", "  ", "https://unifi.ui.com", "cabin-console", "https://example.com/consoles/ABC123"] {
             cabin.consoleLink = link
-            XCTAssertEqual(settings.protectURL(.camera(id: "cam2"), on: cabin)?.absoluteString,
-                           "https://10.0.0.2/protect/dashboard/all/sidepanel/device/cam2", link)
+            XCTAssertEqual(settings.protectURL(.timeline(cameraID: "cam2"), on: cabin)?.absoluteString,
+                           "https://10.0.0.2/protect/timelapse/cam2", link)
         }
         XCTAssertTrue(cabin.hasUnusableConsoleLink)
         cabin.consoleLink = " "
@@ -149,10 +145,8 @@ final class ProtectWebLinkTests: XCTestCase {
 
     func testCameraIDsStayOnePathSegment() {
         let (settings, home, _) = makeTwoSites()
-        XCTAssertEqual(settings.protectURL(.camera(id: "a/b?c#d e"), on: home)?.absoluteString,
-                       "https://10.0.0.1/protect/dashboard/all/sidepanel/device/a%2Fb%3Fc%23d%20e")
-        XCTAssertEqual(settings.protectURL(.timeline(cameraID: "a/b"), on: home)?.absoluteString,
-                       "https://10.0.0.1/protect/timelapse/a%2Fb")
+        XCTAssertEqual(settings.protectURL(.timeline(cameraID: "a/b?c#d e"), on: home)?.absoluteString,
+                       "https://10.0.0.1/protect/timelapse/a%2Fb%3Fc%23d%20e")
     }
 
     func testDashboardLinkUsesTheFirstSiteThatHasOne() {

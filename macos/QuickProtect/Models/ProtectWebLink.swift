@@ -7,17 +7,15 @@ import Foundation
 /// own address and below `unifi.ui.com/consoles/<id>/`.
 enum ProtectWebPage {
     case dashboard
-    /// The dashboard with this camera's side panel open.
-    case camera(id: String)
-    /// This camera's recording timeline.
+    /// This camera's recording timeline. It opens on the live picture, with
+    /// the detections below it, so it is the page for "this camera" too.
     case timeline(cameraID: String)
 
     @MainActor
     var path: String {
         switch self {
-        case .dashboard:            return "protect"
-        case .camera(let id):       return "protect/dashboard/all/sidepanel/device/\(ProtectService.pathSegment(id))"
-        case .timeline(let id):     return "protect/timelapse/\(ProtectService.pathSegment(id))"
+        case .dashboard:        return "protect"
+        case .timeline(let id): return "protect/timelapse/\(ProtectService.pathSegment(id))"
         }
     }
 }

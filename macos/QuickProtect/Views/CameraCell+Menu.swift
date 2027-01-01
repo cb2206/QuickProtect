@@ -136,7 +136,7 @@ extension CameraCell {
     func openInProtect() {
         // The console this camera belongs to.
         guard let site = service.site(for: camera),
-              let url = AppSettings.shared.protectURL(.camera(id: camera.id), on: site) else { return }
+              let url = AppSettings.shared.protectURL(.timeline(cameraID: camera.id), on: site) else { return }
         NotificationCenter.default.post(name: .closeCameraPanel, object: nil)
         NSWorkspace.shared.open(url)
     }

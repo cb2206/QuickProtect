@@ -40,7 +40,7 @@ Click the camera icon in your menu bar to instantly see all your cameras in a re
 - **Layout profiles** — save and switch between camera arrangements from the header
 - **Zoom and pan** — pinch-to-zoom and two-finger pan on trackpad, scroll wheel zoom on mouse; pan is clamped to video edges
 - **Fit or fill** — toggle a focused feed between fitting the whole image and filling the frame (crop to edges); the choice is remembered per camera
-- **Double-click to open in Protect** — double-click any feed to jump straight to that camera in the UniFi Protect web UI, at the console's local address or, if you prefer, at unifi.ui.com
+- **Double-click to open in Protect** — double-click any feed to open that camera's timeline in the UniFi Protect web UI (live picture, recordings and detections), at the console's local address or, if you prefer, at unifi.ui.com
 - **Resizable camera feeds** — in the Custom Sizes layout, right-click any camera to set Small / Medium / Large sizing
 - **Drag-and-drop reordering** — arrange cameras however you want
 - **Hide cameras** — hide feeds you don't need via right-click or Settings

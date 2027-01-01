@@ -251,6 +251,11 @@ On Windows and Linux alike:
   links come from `AppSettings.protectURL(_:on:)` in `ProtectWebLink.swift`
   (page paths, `UnifiPortal.consoleID(from:)`); a site without a console link
   uses its local address. Here "Open in Protect" always uses the local address.
+- **"Open in Protect" opens the camera's timeline** — macOS opens
+  `protect/timelapse/<camera>` (live picture, recordings and detections on one
+  page), from the menu and on double-click, at either address. Here
+  `MainViewModel` still opens the dashboard with the camera's side panel
+  (`protect/dashboard/all/sidepanel/device/<camera>`).
 
 Nothing else on Linux, though the camera overview has only been run on Hyprland;
 its GNOME and KDE paths (a window-manager resize, placing the wall monitor by
