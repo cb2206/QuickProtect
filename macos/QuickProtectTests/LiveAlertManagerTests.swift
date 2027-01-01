@@ -120,6 +120,22 @@ final class LiveAlertManagerTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(manager.panel(for: "c")).frame.minY, area.minY + AlertCorner.margin)
     }
 
+    /// Neither the label nor the still image may keep the window from moving.
+    func testTheWindowDragsFromItsLabelAndItsStillImage() throws {
+        settings.alertWindowWidth = 400
+        manager.show(try alert("door"), service: service)
+        manager.setPlaceholder(NSImage(size: NSSize(width: 640, height: 360), flipped: false) { rect in
+            NSColor.gray.setFill()
+            rect.fill()
+            return true
+        }, for: "door")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let panel = try XCTUnwrap(manager.panel(for: "door") as? PinnedPanel)
+        for point in [NSPoint(x: 30, y: panel.frame.height - 18), NSPoint(x: 60, y: 40)] {
+            XCTAssertTrue(panel.startsDrag(at: point), "\(point)")
+        }
+    }
+
     func testTheUsersSizeIsUsedForTheNextWindow() throws {
         manager.show(try alert("door"), service: service)
         let panel = try XCTUnwrap(manager.panel(for: "door"))
