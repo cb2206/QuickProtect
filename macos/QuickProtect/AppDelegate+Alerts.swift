@@ -83,6 +83,7 @@ extension AppDelegate {
         service.focusRequest = .init(cameraID: cameraID)
         if let panel, panel.isVisible {
             panel.makeKeyAndOrderFront(nil)
+            panel.orderFrontRegardless()  // "Always on top" off: see `showPanel`
         } else {
             showPanel()
         }
@@ -93,16 +94,11 @@ extension AppDelegate {
         Task {
             // A click can launch the app, before it knows any camera.
             if service.service(forCameraID: cameraID) == nil { await service.fetchCameras() }
-            guard let address = service.service(forCameraID: cameraID)?.controllerAddress,
-                  let url = Self.recordingURL(address, cameraID: cameraID, at: start) else { return }
+            let settings = AppSettings.shared
+            guard let siteID = service.service(forCameraID: cameraID)?.siteID, let site = settings.site(id: siteID),
+                  let url = settings.protectURL(.timeline(cameraID: cameraID, start: start), on: site) else { return }
             NSWorkspace.shared.open(url)
         }
-    }
-
-    /// The camera's timeline in the Protect web app.
-    private static func recordingURL(_ address: ControllerAddress, cameraID: String, at start: Date) -> URL? {
-        let milliseconds = Int(start.timeIntervalSince1970 * 1000)
-        return URL(string: "\(address.httpsBase)/protect/timelapse/\(ProtectService.pathSegment(cameraID))?start=\(milliseconds)")
     }
 
     // MARK: - Menu

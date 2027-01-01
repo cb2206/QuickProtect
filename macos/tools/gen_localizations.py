@@ -1476,13 +1476,21 @@ for _k, (_de, _fr, _es, _nl, _it, _pt) in _sites.items():
 _panel = {
     "Camera panel": ("Kamera-Panel", "Panneau des caméras", "Panel de cámaras", "Camerapaneel", "Pannello telecamere", "Painel de câmeras"),
     "Keep the panel open": ("Panel geöffnet lassen", "Garder le panneau ouvert", "Mantener el panel abierto", "Paneel open houden", "Mantieni aperto il pannello", "Manter o painel aberto"),
-    "Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open.":
-        ("Ein Klick daneben schließt es nicht mehr. Es bleibt über anderen Fenstern und öffnet sich dort wieder, wo du es gelassen hast. Schließe es mit seiner Schließen-Taste, dem QuickProtect-Symbol oder dem Tastenkürzel. Seine Kameras streamen weiter, solange es offen ist.",
-         "Un clic ailleurs ne le ferme plus. Il reste au-dessus des autres fenêtres et se rouvre là où vous l'avez laissé. Fermez-le avec son bouton de fermeture, l'icône QuickProtect ou le raccourci clavier. Ses caméras continuent de diffuser tant qu'il est ouvert.",
-         "Hacer clic fuera ya no lo cierra. Se mantiene sobre las demás ventanas y se vuelve a abrir donde lo dejaste. Ciérralo con su botón de cerrar, el icono de QuickProtect o el atajo de teclado. Sus cámaras siguen transmitiendo mientras está abierto.",
-         "Ergens anders klikken sluit het niet meer. Het blijft boven andere vensters en opent weer waar je het liet. Sluit het met de sluitknop, het QuickProtect-pictogram of de sneltoets. De camera's blijven streamen zolang het open is.",
-         "Un clic altrove non lo chiude più. Resta sopra le altre finestre e si riapre dove l'hai lasciato. Chiudilo con il pulsante di chiusura, l'icona di QuickProtect o la scorciatoia da tastiera. Le sue telecamere continuano a trasmettere finché è aperto.",
-         "Clicar fora não o fecha mais. Ele fica acima das outras janelas e reabre onde você o deixou. Feche-o com o botão de fechar, o ícone do QuickProtect ou o atalho de teclado. As câmeras continuam transmitindo enquanto ele estiver aberto."),
+    "Clicking elsewhere no longer closes it. It reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open.":
+        ("Ein Klick daneben schließt es nicht mehr. Es öffnet sich dort wieder, wo du es gelassen hast. Schließe es mit seiner Schließen-Taste, dem QuickProtect-Symbol oder dem Tastenkürzel. Seine Kameras streamen weiter, solange es offen ist.",
+         "Un clic ailleurs ne le ferme plus. Il se rouvre là où vous l'avez laissé. Fermez-le avec son bouton de fermeture, l'icône QuickProtect ou le raccourci clavier. Ses caméras continuent de diffuser tant qu'il est ouvert.",
+         "Hacer clic fuera ya no lo cierra. Se vuelve a abrir donde lo dejaste. Ciérralo con su botón de cerrar, el icono de QuickProtect o el atajo de teclado. Sus cámaras siguen transmitiendo mientras está abierto.",
+         "Ergens anders klikken sluit het niet meer. Het opent weer waar je het liet. Sluit het met de sluitknop, het QuickProtect-pictogram of de sneltoets. De camera's blijven streamen zolang het open is.",
+         "Un clic altrove non lo chiude più. Si riapre dove l'hai lasciato. Chiudilo con il pulsante di chiusura, l'icona di QuickProtect o la scorciatoia da tastiera. Le sue telecamere continuano a trasmettere finché è aperto.",
+         "Clicar fora não o fecha mais. Ele reabre onde você o deixou. Feche-o com o botão de fechar, o ícone do QuickProtect ou o atalho de teclado. As câmeras continuam transmitindo enquanto ele estiver aberto."),
+    "Always on top": ("Immer im Vordergrund", "Toujours au premier plan", "Siempre visible", "Altijd op voorgrond", "Sempre in primo piano", "Sempre visível"),
+    "The panel floats above the windows of other apps. Turn this off to let them cover it.":
+        ("Das Panel schwebt über den Fenstern anderer Apps. Schalte dies aus, damit sie es verdecken können.",
+         "Le panneau flotte au-dessus des fenêtres des autres apps. Désactivez cette option pour qu'elles puissent le recouvrir.",
+         "El panel flota sobre las ventanas de otras apps. Desactívalo para que puedan taparlo.",
+         "Het paneel zweeft boven de vensters van andere apps. Schakel dit uit zodat ze het kunnen bedekken.",
+         "Il pannello resta sopra le finestre delle altre app. Disattiva questa opzione per permettere loro di coprirlo.",
+         "O painel flutua sobre as janelas de outros apps. Desative para que elas possam cobri-lo."),
 }
 for _k, (_de, _fr, _es, _nl, _it, _pt) in _panel.items():
     de[_k] = _de; fr[_k] = _fr; es[_k] = _es; nl[_k] = _nl; it[_k] = _it; pt_br[_k] = _pt
@@ -1606,6 +1614,38 @@ _alerts = {
 for _k in _alerts:
     assert _k not in de, f"defined twice: {_k}"
 for _k, (_de, _fr, _es, _nl, _it, _pt) in _alerts.items():
+    de[_k] = _de; fr[_k] = _fr; es[_k] = _es; nl[_k] = _nl; it[_k] = _it; pt_br[_k] = _pt
+
+# Camera links: the console's local address or unifi.ui.com.
+# Each entry: key -> (de, fr, es, nl, it, pt-BR).
+_links = {
+    "Camera links": ("Kameralinks", "Liens des caméras", "Enlaces de las cámaras", "Cameralinks", "Link delle telecamere", "Links das câmeras"),
+    "Open camera links in": ("Kameralinks öffnen in", "Ouvrir les liens des caméras dans", "Abrir los enlaces de las cámaras en", "Cameralinks openen in", "Apri i link delle telecamere in", "Abrir links das câmeras em"),
+    "Used by “Open in Protect” and when you double-click a camera.":
+        ("Gilt für „In Protect öffnen“ und den Doppelklick auf eine Kamera.",
+         "S'applique à « Ouvrir dans Protect » et au double-clic sur une caméra.",
+         "Se aplica a «Abrir en Protect» y al doble clic en una cámara.",
+         "Geldt voor ‘Open in Protect’ en voor dubbelklikken op een camera.",
+         "Vale per «Apri in Protect» e per il doppio clic su una telecamera.",
+         "Vale para “Abrir no Protect” e para o clique duplo em uma câmera."),
+    "Local address": ("Lokale Adresse", "Adresse locale", "Dirección local", "Lokaal adres", "Indirizzo locale", "Endereço local"),
+    "Console link": ("Konsolen-Link", "Lien de la console", "Enlace de la consola", "Consolelink", "Link della console", "Link do console"),
+    "Open your console at unifi.ui.com, copy the address from the browser and paste it here. Without a link, a site opens at its local address.":
+        ("Öffne deine Konsole auf unifi.ui.com, kopiere die Adresse aus dem Browser und füge sie hier ein. Ohne Link öffnet sich ein Standort über seine lokale Adresse.",
+         "Ouvrez votre console sur unifi.ui.com, copiez l'adresse affichée dans le navigateur et collez-la ici. Sans lien, un site s'ouvre à son adresse locale.",
+         "Abre tu consola en unifi.ui.com, copia la dirección del navegador y pégala aquí. Sin enlace, un sitio se abre en su dirección local.",
+         "Open je console op unifi.ui.com, kopieer het adres uit de browser en plak het hier. Zonder link opent een locatie via het lokale adres.",
+         "Apri la tua console su unifi.ui.com, copia l'indirizzo dal browser e incollalo qui. Senza link, un sito si apre al suo indirizzo locale.",
+         "Abra seu console em unifi.ui.com, copie o endereço do navegador e cole aqui. Sem link, um site abre no endereço local."),
+    "No console ID found in this link. It should look like unifi.ui.com/consoles/…":
+        ("In diesem Link steckt keine Konsolen-ID. Er sollte so aussehen: unifi.ui.com/consoles/…",
+         "Aucun identifiant de console dans ce lien. Il doit ressembler à unifi.ui.com/consoles/…",
+         "Este enlace no contiene ningún ID de consola. Debería tener este aspecto: unifi.ui.com/consoles/…",
+         "Geen console-ID gevonden in deze link. De link hoort er zo uit te zien: unifi.ui.com/consoles/…",
+         "Nessun ID console trovato in questo link. Dovrebbe avere questo aspetto: unifi.ui.com/consoles/…",
+         "Nenhum ID de console encontrado neste link. Ele deve ter este formato: unifi.ui.com/consoles/…"),
+}
+for _k, (_de, _fr, _es, _nl, _it, _pt) in _links.items():
     de[_k] = _de; fr[_k] = _fr; es[_k] = _es; nl[_k] = _nl; it[_k] = _it; pt_br[_k] = _pt
 
 LANGS = {"de": de, "fr": fr, "es": es, "nl": nl, "it": it, "pt-BR": pt_br}

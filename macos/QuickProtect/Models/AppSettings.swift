@@ -65,10 +65,17 @@ final class AppSettings: ObservableObject {
 
     /// Whether the camera panel stays open until closed explicitly (✕, the
     /// menu-bar icon, the hotkey) instead of closing on a click elsewhere or
-    /// an app switch. A kept-open panel floats above other windows, moves by
-    /// its header and reopens where it was left (`panelOrigin`). Default off.
+    /// an app switch. A kept-open panel moves by its header and reopens where
+    /// it was left (`panelOrigin`). Default off.
     @Published var keepPanelOpen: Bool {
         didSet { defaults.set(keepPanelOpen, forKey: Keys.keepPanelOpen) }
+    }
+
+    /// Whether a kept-open panel floats above other apps' windows, or can be
+    /// covered by them like an ordinary window. Without `keepPanelOpen` it has
+    /// no effect. Default on.
+    @Published var panelAlwaysOnTop: Bool {
+        didSet { defaults.set(panelAlwaysOnTop, forKey: Keys.panelAlwaysOnTop) }
     }
 
     /// Whether the panel takes the shape of the grid (Fit and One large
@@ -97,6 +104,12 @@ final class AppSettings: ObservableObject {
     /// across restarts), or nil when that mode is off. Resumed at launch.
     @Published var wallMonitorDisplay: String? {
         didSet { defaults.set(wallMonitorDisplay, forKey: Keys.wallMonitorDisplay) }
+    }
+
+    /// Whether links into the Protect web UI open at the console's local
+    /// address (default) or at unifi.ui.com (see `protectURL(_:on:)`).
+    @Published var browserTarget: BrowserTarget {
+        didSet { defaults.set(browserTarget.rawValue, forKey: Keys.browserTarget) }
     }
 
     /// Bottom-left corner (screen coordinates) where a kept-open panel was last
@@ -237,6 +250,7 @@ final class AppSettings: ObservableObject {
         static let defaultStreamQuality = "unifi.defaultStreamQuality"
         static let cameraStreamQualities = "unifi.cameraStreamQualities"
         static let pinnedCameras  = "unifi.pinnedCameras"
+        static let pinnedLastFrames = "unifi.pinnedLastFrames"
         static let sites          = "unifi.sites"
         /// Sites whose cameras were already distributed over the existing
         /// layout profiles (see `seedSiteCamerasIfNeeded`).
@@ -245,6 +259,7 @@ final class AppSettings: ObservableObject {
         static let streamKeepAliveSeconds = "unifi.streamKeepAliveSeconds"
         static let pauseDecodeWhileClosed = "unifi.pauseDecodeWhileClosed"
         static let keepPanelOpen = "unifi.keepPanelOpen"
+        static let panelAlwaysOnTop = "unifi.panelAlwaysOnTop"
         static let shapePanelToGrid = "unifi.shapePanelToGrid"
         static let highlightActivity = "unifi.highlightActivity"
         static let alertModes = "unifi.alertModes"
@@ -254,6 +269,7 @@ final class AppSettings: ObservableObject {
         static let rungCameras = "unifi.rungCameras"
         static let wallMonitorDisplay = "unifi.wallMonitorDisplay"
         static let panelOrigin = "unifi.panelOrigin"
+        static let browserTarget = "unifi.browserTarget"
         static let lastPromotedUpdateVersion = "unifi.lastPromotedUpdateVersion"
     }
 
@@ -300,11 +316,13 @@ final class AppSettings: ObservableObject {
             ? defaults.bool(forKey: Keys.pauseDecodeWhileClosed)
             : true
         keepPanelOpen = defaults.bool(forKey: Keys.keepPanelOpen)
+        panelAlwaysOnTop = defaults.object(forKey: Keys.panelAlwaysOnTop) as? Bool ?? true
         shapePanelToGrid = defaults.object(forKey: Keys.shapePanelToGrid) as? Bool ?? true
         highlightActivity = defaults.object(forKey: Keys.highlightActivity) as? Bool ?? true
         alertsPaused = defaults.bool(forKey: Keys.alertsPaused)
         alertSound = defaults.object(forKey: Keys.alertSound) as? Bool ?? true
         wallMonitorDisplay = defaults.string(forKey: Keys.wallMonitorDisplay)
+        browserTarget = BrowserTarget(rawValue: defaults.string(forKey: Keys.browserTarget) ?? "") ?? .local
         activeProfileID = defaults.string(forKey: Keys.activeProfileID) ?? Self.defaultProfileID
         migrateLayoutProfilesIfNeeded()
         sites = loadSites()

@@ -145,10 +145,7 @@ struct CameraGridView: View {
     }
 
     func openProtectDashboard() {
-        // The first configured site: with an empty grid there is no camera
-        // to pick a console from.
-        let ip = AppSettings.shared.sites.first { !$0.ipAddress.isEmpty }?.ipAddress ?? ""
-        guard !ip.isEmpty, let url = URL(string: "https://\(ip)/protect") else { return }
+        guard let url = AppSettings.shared.protectDashboardURL else { return }
         NotificationCenter.default.post(name: .closeCameraPanel, object: nil)
         NSWorkspace.shared.open(url)
     }

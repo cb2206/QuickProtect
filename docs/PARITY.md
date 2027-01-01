@@ -243,7 +243,7 @@ port (`dotnet/`).
 
 ## Pending
 
-On both platforms:
+On Windows and Linux alike:
 
 - **Detection alerts** (macOS, `AlertCoordinator`, `AlertNotifications`,
   `AppDelegate+Alerts`, Settings > Alerts) — not started. Per camera Off or
@@ -256,8 +256,19 @@ On both platforms:
   timeout, and feeds that run while the panel is closed for the sites with an
   alerting camera and come back on waking without waiting for the panel, with what
   began during sleep left unannounced (`predatesFeed`).
+- **Camera links at unifi.ui.com** — macOS has Settings → Connection → Camera
+  links: `browserTarget` (`unifi.browserTarget`, local address by default) and
+  one console link per site, stored as `consoleID` in the site-list entry. All
+  links come from `AppSettings.protectURL(_:on:)` in `ProtectWebLink.swift`
+  (page paths, `UnifiPortal.consoleID(from:)`); a site without a console link
+  uses its local address. Here "Open in Protect" always uses the local address.
+- **"Open in Protect" opens the camera's timeline** — macOS opens
+  `protect/timelapse/<camera>` (live picture, recordings and detections on one
+  page), from the menu and on double-click, at either address. Here
+  `MainViewModel` still opens the dashboard with the camera's side panel
+  (`protect/dashboard/all/sidepanel/device/<camera>`).
 
-Otherwise nothing on Linux, though the camera overview has only been run on Hyprland;
+Nothing else on Linux, though the camera overview has only been run on Hyprland;
 its GNOME and KDE paths (a window-manager resize, placing the wall monitor by
 position) are untried. There nothing tells the app when a window-manager
 resize ends, so the panel may take the grid's shape during a pause of more than
@@ -268,6 +279,17 @@ resize ends, so the panel may take the grid's shape during a pause of more than
   suspending when it is unplugged and coming back with it; two equal monitors
   side by side (told apart by device path, covered by tests only).
 - **Activity highlights on Windows** — not yet seen on real motion there.
+
+Both platforms still need:
+
+- **Always on top** — macOS has a switch for the kept-open panel (Settings →
+  General → Camera panel, shown while "Keep the panel open" is on; default on;
+  key `unifi.panelAlwaysOnTop`). Off, the panel is an ordinary window others can
+  cover, and the icon or hotkey brings a fully covered one forward instead of
+  closing it. Here the panel is always `Topmost`. The macOS hint of "Keep the
+  panel open" no longer mentions staying on top; the one here still does.
+- **Pinned window frame after unpinning** — macOS reopens a camera's window
+  where it was last (`unifi.pinnedLastFrames`); here `RemovePinned` drops it.
 
 ## Intentional differences from macOS
 

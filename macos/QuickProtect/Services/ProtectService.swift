@@ -1272,7 +1272,7 @@ final class ProtectService: NSObject, ObservableObject {
 /// (possible MITM) — see CertificateTrust. Runs on URLSession's delegate
 /// queue, so it is a small Sendable object with lock-guarded state rather
 /// than the main-actor service. Never writes to the system trust store.
-final class PinningSessionDelegate: NSObject, URLSessionDelegate, @unchecked Sendable {
+final class PinningSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var _pinKey: String?
 
@@ -1302,6 +1302,19 @@ final class PinningSessionDelegate: NSObject, URLSessionDelegate, @unchecked Sen
         } else {
             completionHandler(.cancelAuthenticationChallenge, nil)
         }
+    }
+
+    /// Follows redirects over HTTPS only. App Transport Security is off for the
+    /// controller's sake (see project.yml), so nothing else would stop one to
+    /// plain HTTP, which would carry the API key along unencrypted.
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(request.url?.scheme?.lowercased() == "https" ? request : nil)
     }
 }
 

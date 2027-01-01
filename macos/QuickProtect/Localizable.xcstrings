@@ -493,6 +493,47 @@
         }
       }
     },
+    "Always on top": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immer im Vordergrund"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toujours au premier plan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siempre visible"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altijd op voorgrond"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sempre in primo piano"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sempre visível"
+          }
+        }
+      }
+    },
     "Animal": {
       "extractionState": "manual",
       "localizations": {
@@ -940,6 +981,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Voltar à grade (Esc)"
+          }
+        }
+      }
+    },
+    "Camera links": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kameralinks"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liens des caméras"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlaces de las cámaras"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cameralinks"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link delle telecamere"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Links das câmeras"
           }
         }
       }
@@ -1928,43 +2010,43 @@
         }
       }
     },
-    "Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open.": {
+    "Clicking elsewhere no longer closes it. It reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Klick daneben schließt es nicht mehr. Es bleibt über anderen Fenstern und öffnet sich dort wieder, wo du es gelassen hast. Schließe es mit seiner Schließen-Taste, dem QuickProtect-Symbol oder dem Tastenkürzel. Seine Kameras streamen weiter, solange es offen ist."
+            "value": "Ein Klick daneben schließt es nicht mehr. Es öffnet sich dort wieder, wo du es gelassen hast. Schließe es mit seiner Schließen-Taste, dem QuickProtect-Symbol oder dem Tastenkürzel. Seine Kameras streamen weiter, solange es offen ist."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un clic ailleurs ne le ferme plus. Il reste au-dessus des autres fenêtres et se rouvre là où vous l'avez laissé. Fermez-le avec son bouton de fermeture, l'icône QuickProtect ou le raccourci clavier. Ses caméras continuent de diffuser tant qu'il est ouvert."
+            "value": "Un clic ailleurs ne le ferme plus. Il se rouvre là où vous l'avez laissé. Fermez-le avec son bouton de fermeture, l'icône QuickProtect ou le raccourci clavier. Ses caméras continuent de diffuser tant qu'il est ouvert."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hacer clic fuera ya no lo cierra. Se mantiene sobre las demás ventanas y se vuelve a abrir donde lo dejaste. Ciérralo con su botón de cerrar, el icono de QuickProtect o el atajo de teclado. Sus cámaras siguen transmitiendo mientras está abierto."
+            "value": "Hacer clic fuera ya no lo cierra. Se vuelve a abrir donde lo dejaste. Ciérralo con su botón de cerrar, el icono de QuickProtect o el atajo de teclado. Sus cámaras siguen transmitiendo mientras está abierto."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ergens anders klikken sluit het niet meer. Het blijft boven andere vensters en opent weer waar je het liet. Sluit het met de sluitknop, het QuickProtect-pictogram of de sneltoets. De camera's blijven streamen zolang het open is."
+            "value": "Ergens anders klikken sluit het niet meer. Het opent weer waar je het liet. Sluit het met de sluitknop, het QuickProtect-pictogram of de sneltoets. De camera's blijven streamen zolang het open is."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un clic altrove non lo chiude più. Resta sopra le altre finestre e si riapre dove l'hai lasciato. Chiudilo con il pulsante di chiusura, l'icona di QuickProtect o la scorciatoia da tastiera. Le sue telecamere continuano a trasmettere finché è aperto."
+            "value": "Un clic altrove non lo chiude più. Si riapre dove l'hai lasciato. Chiudilo con il pulsante di chiusura, l'icona di QuickProtect o la scorciatoia da tastiera. Le sue telecamere continuano a trasmettere finché è aperto."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Clicar fora não o fecha mais. Ele fica acima das outras janelas e reabre onde você o deixou. Feche-o com o botão de fechar, o ícone do QuickProtect ou o atalho de teclado. As câmeras continuam transmitindo enquanto ele estiver aberto."
+            "value": "Clicar fora não o fecha mais. Ele reabre onde você o deixou. Feche-o com o botão de fechar, o ícone do QuickProtect ou o atalho de teclado. As câmeras continuam transmitindo enquanto ele estiver aberto."
           }
         }
       }
@@ -2252,6 +2334,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Conexão"
+          }
+        }
+      }
+    },
+    "Console link": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konsolen-Link"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lien de la console"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace de la consola"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consolelink"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link della console"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link do console"
           }
         }
       }
@@ -5167,6 +5290,47 @@
         }
       }
     },
+    "Local address": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokale Adresse"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresse locale"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dirección local"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokaal adres"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indirizzo locale"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Endereço local"
+          }
+        }
+      }
+    },
     "Local admin account on the Protect controller.": {
       "extractionState": "manual",
       "localizations": {
@@ -5987,6 +6151,47 @@
         }
       }
     },
+    "No console ID found in this link. It should look like unifi.ui.com/consoles/…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In diesem Link steckt keine Konsolen-ID. Er sollte so aussehen: unifi.ui.com/consoles/…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun identifiant de console dans ce lien. Il doit ressembler à unifi.ui.com/consoles/…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este enlace no contiene ningún ID de consola. Debería tener este aspecto: unifi.ui.com/consoles/…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen console-ID gevonden in deze link. De link hoort er zo uit te zien: unifi.ui.com/consoles/…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun ID console trovato in questo link. Dovrebbe avere questo aspetto: unifi.ui.com/consoles/…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum ID de console encontrado neste link. Ele deve ter este formato: unifi.ui.com/consoles/…"
+          }
+        }
+      }
+    },
     "Not Now": {
       "extractionState": "manual",
       "localizations": {
@@ -6479,6 +6684,47 @@
         }
       }
     },
+    "Open camera links in": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kameralinks öffnen in"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir les liens des caméras dans"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir los enlaces de las cámaras en"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cameralinks openen in"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri i link delle telecamere in"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir links das câmeras em"
+          }
+        }
+      }
+    },
     "Open in Protect": {
       "extractionState": "manual",
       "localizations": {
@@ -6516,6 +6762,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abrir no Protect"
+          }
+        }
+      }
+    },
+    "Open your console at unifi.ui.com, copy the address from the browser and paste it here. Without a link, a site opens at its local address.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne deine Konsole auf unifi.ui.com, kopiere die Adresse aus dem Browser und füge sie hier ein. Ohne Link öffnet sich ein Standort über seine lokale Adresse."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez votre console sur unifi.ui.com, copiez l'adresse affichée dans le navigateur et collez-la ici. Sans lien, un site s'ouvre à son adresse locale."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre tu consola en unifi.ui.com, copia la dirección del navegador y pégala aquí. Sin enlace, un sitio se abre en su dirección local."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open je console op unifi.ui.com, kopieer het adres uit de browser en plak het hier. Zonder link opent een locatie via het lokale adres."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri la tua console su unifi.ui.com, copia l'indirizzo dal browser e incollalo qui. Senza link, un sito si apre al suo indirizzo locale."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra seu console em unifi.ui.com, copie o endereço do navegador e cole aqui. Sem link, um site abre no endereço local."
           }
         }
       }
@@ -10989,6 +11276,47 @@
         }
       }
     },
+    "The panel floats above the windows of other apps. Turn this off to let them cover it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Panel schwebt über den Fenstern anderer Apps. Schalte dies aus, damit sie es verdecken können."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le panneau flotte au-dessus des fenêtres des autres apps. Désactivez cette option pour qu'elles puissent le recouvrir."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El panel flota sobre las ventanas de otras apps. Desactívalo para que puedan taparlo."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het paneel zweeft boven de vensters van andere apps. Schakel dit uit zodat ze het kunnen bedekken."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il pannello resta sopra le finestre delle altre app. Disattiva questa opzione per permettere loro di coprirlo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O painel flutua sobre as janelas de outros apps. Desative para que elas possam cobri-lo."
+          }
+        }
+      }
+    },
     "The panel takes the shape of the grid, so no empty bars remain around your cameras.": {
       "extractionState": "manual",
       "localizations": {
@@ -11723,6 +12051,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Usar padrão"
+          }
+        }
+      }
+    },
+    "Used by “Open in Protect” and when you double-click a camera.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gilt für „In Protect öffnen“ und den Doppelklick auf eine Kamera."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "S'applique à « Ouvrir dans Protect » et au double-clic sur une caméra."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se aplica a «Abrir en Protect» y al doble clic en una cámara."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geldt voor ‘Open in Protect’ en voor dubbelklikken op een camera."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vale per «Apri in Protect» e per il doppio clic su una telecamera."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vale para “Abrir no Protect” e para o clique duplo em uma câmera."
           }
         }
       }

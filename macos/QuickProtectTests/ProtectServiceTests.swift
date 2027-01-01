@@ -74,6 +74,26 @@ final class ProtectServiceTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
 
+    // MARK: - HTTPS only
+
+    /// App Transport Security no longer blocks plain HTTP, and a followed
+    /// redirect repeats the request's headers, the API key among them.
+    func testRedirectsAreFollowedOverHTTPSOnly() throws {
+        func follows(_ location: String) throws -> Bool {
+            let origin = try XCTUnwrap(URL(string: "https://nvr.example.com/proxy"))
+            let session = URLSession(configuration: .ephemeral)
+            defer { session.invalidateAndCancel() }
+            let response = try XCTUnwrap(HTTPURLResponse(url: origin, statusCode: 302, httpVersion: nil, headerFields: nil))
+            var followed: URLRequest?
+            PinningSessionDelegate().urlSession(
+                session, task: session.dataTask(with: origin), willPerformHTTPRedirection: response,
+                newRequest: URLRequest(url: try XCTUnwrap(URL(string: location)))) { followed = $0 }
+            return followed != nil
+        }
+        XCTAssertTrue(try follows("https://nvr.example.com/login"))
+        XCTAssertFalse(try follows("http://nvr.example.com/login"))
+    }
+
     // MARK: - Certificate change
 
     /// A service reading pins from a scratch store, plus that store.
