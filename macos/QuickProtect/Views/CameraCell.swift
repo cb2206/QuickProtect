@@ -23,12 +23,11 @@ struct CameraCell: View {
     /// cameras this is an unused throwaway client that never connects.
     @ObservedObject var secondaryClient: RTSPClient
     @State var mode: Mode = .connecting
-    /// The stream request in flight. Whoever cancels it also clears this, so a
-    /// cancelled task leaves it and `mode` alone: both may be a newer one's.
-    @State var streamTask: Task<Void, Never>?
+    /// The requests in flight, for the main lens and for the package lens.
+    @State var streamRequest = StreamRequest()
+    @State var secondaryRequest = StreamRequest()
     @State var primaryRetry = StreamRetry()
     @State var secondaryRetry = StreamRetry()
-    @State var secondaryStreamTask: Task<Void, Never>?
     @State var packageSnapshotTask: Task<Void, Never>?
     /// Deferred main-lens snapshot shown while the stream waits for its first
     /// keyframe (see `scheduleStreamPlaceholder`).
@@ -312,8 +311,7 @@ struct CameraCell: View {
         }
         .onDisappear {
             primaryRetry.reset()
-            streamTask?.cancel()
-            streamTask = nil
+            streamRequest.cancel()
             streamPlaceholderTask?.cancel()
             streamPlaceholderTask = nil
             downSwitchWork?.cancel()
@@ -334,8 +332,7 @@ struct CameraCell: View {
                 startSecondaryStream()
             } else {
                 primaryRetry.reset()
-                streamTask?.cancel()
-                streamTask = nil
+                streamRequest.cancel()
                 streamPlaceholderTask?.cancel()
                 streamPlaceholderTask = nil
                 downSwitchWork?.cancel()
