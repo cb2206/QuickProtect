@@ -6,9 +6,11 @@ enum PanelPlacement {
     /// The panel's window level. As a popover it sits at `.popUpMenu`, like the
     /// status-item menus it stands in for. Kept open it is a long-lived window,
     /// so it floats above ordinary windows but no longer above other apps'
-    /// menus. Pinned camera windows sit above both (`.popUpMenu + 1`).
-    static func level(keepOpen: Bool) -> NSWindow.Level {
-        keepOpen ? .floating : .popUpMenu
+    /// menus, or is an ordinary window itself with "Always on top" off. Pinned
+    /// camera windows sit above all of these (`.popUpMenu + 1`).
+    static func level(keepOpen: Bool, alwaysOnTop: Bool) -> NSWindow.Level {
+        guard keepOpen else { return .popUpMenu }
+        return alwaysOnTop ? .floating : .normal
     }
 
     /// A saved origin that still makes sense: the screen holding the panel's

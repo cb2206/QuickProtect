@@ -82,8 +82,15 @@ targets:
         NSLocalNetworkUsageDescription: "QuickProtect connects to your UniFi Protect controller on your local network to list cameras and stream video."
         # Declares only standard/exempt encryption (HTTPS/TLS) is used.
         ITSAppUsesNonExemptEncryption: false
+        # Controllers present a self-signed certificate, which ATS rejects
+        # for a fully qualified host name even when the session delegate
+        # accepted it (NSAllowsLocalNetworking only exempts IPs, .local and
+        # unqualified names, and its presence makes ATS ignore
+        # NSAllowsArbitraryLoads).
+        # Trust is decided by PinningSessionDelegate for every controller
+        # request: system trust first, then the pinned key.
         NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
 
     entitlements:
       path: QuickProtect/QuickProtect.entitlements
@@ -131,6 +138,12 @@ targets:
       - path: QuickProtect/Services
       - path: QuickProtect/Models
       - path: QuickProtect/Views/AuroraDesign.swift
+      # The floating camera window, with the few views it is built from
+      # (PinnedWindowTests; the certificate alert is stubbed there).
+      - path: QuickProtect/Views/PinnedCameraWindow.swift
+      - path: QuickProtect/Views/ProtectStreamView.swift
+      - path: QuickProtect/Views/AuroraStates.swift
+      - path: QuickProtect/Views/AuroraFocusOverlay.swift
 
     settings:
       base:

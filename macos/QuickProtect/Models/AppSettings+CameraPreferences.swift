@@ -94,10 +94,12 @@ extension AppSettings {
         return dict[cameraId] != nil
     }
 
-    /// Pin a camera, optionally recording its window frame. A `nil` frame marks
-    /// the camera as pinned but not yet positioned (the controller computes a
-    /// default and writes it back on first layout).
+    /// Pin a camera, optionally recording its window frame. With a `nil` frame
+    /// the window reopens where it was when the camera was last unpinned; a
+    /// camera never pinned before is pinned but not yet positioned (the
+    /// controller computes a default and writes it back on first layout).
     func setPinned(_ cameraId: String, frame: NSRect? = nil) {
+        let frame = frame ?? lastPinnedFrame(for: cameraId)
         var dict = (defaults.dictionary(forKey: Keys.pinnedCameras) as? [String: [String: Double]]) ?? [:]
         dict[cameraId] = PinnedCameraState(cameraId: cameraId, frame: frame).dictionary
         defaults.set(dict, forKey: Keys.pinnedCameras)
@@ -113,9 +115,20 @@ extension AppSettings {
 
     func removePinned(_ cameraId: String) {
         var dict = (defaults.dictionary(forKey: Keys.pinnedCameras) as? [String: [String: Double]]) ?? [:]
-        guard dict.removeValue(forKey: cameraId) != nil else { return }
+        guard let removed = dict.removeValue(forKey: cameraId) else { return }
         defaults.set(dict, forKey: Keys.pinnedCameras)
+        if !removed.isEmpty {
+            var last = (defaults.dictionary(forKey: Keys.pinnedLastFrames) as? [String: [String: Double]]) ?? [:]
+            last[cameraId] = removed
+            defaults.set(last, forKey: Keys.pinnedLastFrames)
+        }
         objectWillChange.send()
+    }
+
+    /// Where this camera's window was when it was last unpinned.
+    private func lastPinnedFrame(for cameraId: String) -> NSRect? {
+        let last = (defaults.dictionary(forKey: Keys.pinnedLastFrames) as? [String: [String: Double]]) ?? [:]
+        return last[cameraId].flatMap { PinnedCameraState(cameraId: cameraId, dictionary: $0).frame }
     }
 
     // MARK: - Cached video dimensions (for stable initial layout)
