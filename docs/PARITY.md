@@ -255,6 +255,17 @@ resize ends, so the panel may take the grid's shape during a pause of more than
   side by side (told apart by device path, covered by tests only).
 - **Activity highlights on Windows** — not yet seen on real motion there.
 
+Both platforms still need:
+
+- **Always on top** — macOS has a switch for the kept-open panel (Settings →
+  General → Camera panel, shown while "Keep the panel open" is on; default on;
+  key `unifi.panelAlwaysOnTop`). Off, the panel is an ordinary window others can
+  cover, and the icon or hotkey brings a fully covered one forward instead of
+  closing it. Here the panel is always `Topmost`. The macOS hint of "Keep the
+  panel open" no longer mentions staying on top; the one here still does.
+- **Pinned window frame after unpinning** — macOS reopens a camera's window
+  where it was last (`unifi.pinnedLastFrames`); here `RemovePinned` drops it.
+
 ## Intentional differences from macOS
 
 | Topic | macOS | This port | Why |

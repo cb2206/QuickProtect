@@ -43,6 +43,36 @@ final class AppSettingsTests: XCTestCase {
         AppSettings(defaults: defaults, secrets: secrets)
     }
 
+    // MARK: - Panel
+
+    func testPanelStaysOnTopUnlessTurnedOff() {
+        let settings = makeSettings()
+        XCTAssertTrue(settings.panelAlwaysOnTop)
+        settings.panelAlwaysOnTop = false
+        XCTAssertFalse(makeSettings().panelAlwaysOnTop)
+    }
+
+    // MARK: - Pinned windows
+
+    func testUnpinnedFrameIsRememberedPerCamera() {
+        let settings = makeSettings()
+        let frame = NSRect(x: 50, y: 60, width: 640, height: 360)
+        settings.setPinned("cam1")
+        settings.setPinnedFrame(frame, for: "cam1")
+        settings.removePinned("cam1")
+        XCTAssertFalse(settings.isPinned("cam1"))
+        // A late move during teardown doesn't bring the pin back.
+        settings.setPinnedFrame(frame.offsetBy(dx: 5, dy: 5), for: "cam1")
+        XCTAssertFalse(settings.isPinned("cam1"))
+
+        let reloaded = makeSettings()
+        reloaded.setPinned("cam1")
+        reloaded.setPinned("cam2")
+        let frames = Dictionary(uniqueKeysWithValues: reloaded.pinnedCameras().map { ($0.cameraId, $0.frame) })
+        XCTAssertEqual(frames["cam1"], frame)
+        XCTAssertEqual(frames["cam2"], .some(nil))
+    }
+
     // MARK: - Grid mode
 
     private func cameras(_ ids: String...) throws -> [Camera] {

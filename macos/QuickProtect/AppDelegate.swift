@@ -10,6 +10,14 @@ extension Notification.Name {
 /// would leave the fullscreen grid without its keyboard shortcuts.
 final class CameraPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+
+    /// At the normal level ("Always on top" off) a click brings the panel
+    /// forward, like any window. AppKit leaves it where it is, because the
+    /// panel doesn't activate the app.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, level == .normal { orderFrontRegardless() }
+        super.sendEvent(event)
+    }
 }
 
 @MainActor
@@ -27,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var pendingConnectionChanges: Set<String> = []
     private var appearanceSubscription: AnyCancellable?
     private var keepPanelOpenSubscription: AnyCancellable?
+    private var alwaysOnTopSubscription: AnyCancellable?
     /// Pending deferred stream teardown while the keep-alive grace period runs
     /// (see `scheduleStreamTeardown`). Cancelled when the panel reopens in time.
     private var streamTeardownWork: DispatchWorkItem?
@@ -88,6 +97,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .removeDuplicates()
             .dropFirst()
             .sink { [weak self] keepOpen in self?.applyKeepPanelOpen(keepOpen) }
+        alwaysOnTopSubscription = AppSettings.shared.$panelAlwaysOnTop
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] alwaysOnTop in self?.applyAlwaysOnTop(alwaysOnTop) }
         setupStatusBar()
         setupGlobalHotkey()
         // Observers are delivered on the main queue (`queue: .main`), which the
@@ -298,7 +311,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func togglePanel() {
         if let p = panel, p.isVisible {
-            closePanel()
+            // With "Always on top" off other windows can hide the panel
+            // completely: then bring it forward instead of closing it unseen.
+            if p.level == .normal, !p.occlusionState.contains(.visible) {
+                p.makeKeyAndOrderFront(nil)
+                p.orderFrontRegardless()
+            } else {
+                closePanel()
+            }
         } else {
             showPanel()
         }
@@ -365,7 +385,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             p.titlebarAppearsTransparent = true
             p.titleVisibility = .hidden
             p.isMovableByWindowBackground = false
-            p.level = PanelPlacement.level(keepOpen: AppSettings.shared.keepPanelOpen)
+            p.level = panelLevel()
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             p.isOpaque = false
             p.backgroundColor = NSColor(white: 0.07, alpha: 0.98)
@@ -390,6 +410,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             for sheet in p.sheets { p.endSheet(sheet) }
         }
         panel?.makeKeyAndOrderFront(nil)
+        // At the normal level ("Always on top" off) the line above leaves the
+        // panel behind the active app's front window.
+        panel?.orderFrontRegardless()
         // AppKit starts out in the search field, where F would be typed.
         panel?.makeFirstResponder(nil)
 
@@ -443,12 +466,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// The panel's level outside fullscreen. A change in Settings passes the
+    /// new value in: @Published emits before storing it.
+    private func panelLevel(keepOpen: Bool = AppSettings.shared.keepPanelOpen,
+                            alwaysOnTop: Bool = AppSettings.shared.panelAlwaysOnTop) -> NSWindow.Level {
+        PanelPlacement.level(keepOpen: keepOpen, alwaysOnTop: alwaysOnTop)
+    }
+
     /// Settings sits at the kept-open panel's level while that panel is up, so
     /// ordering it front puts it above the panel; otherwise it is an ordinary
     /// window. Re-evaluated whenever the panel shows, closes or changes mode.
-    private func updateSettingsWindowLevel(keepOpen: Bool = AppSettings.shared.keepPanelOpen) {
+    private func updateSettingsWindowLevel(keepOpen: Bool = AppSettings.shared.keepPanelOpen,
+                                           alwaysOnTop: Bool = AppSettings.shared.panelAlwaysOnTop) {
         let panelUp = panel?.isVisible == true && keepOpen && !appState.isWallMonitor
-        settingsWindow?.level = panelUp ? PanelPlacement.level(keepOpen: true) : .normal
+        settingsWindow?.level = panelUp ? panelLevel(keepOpen: true, alwaysOnTop: alwaysOnTop) : .normal
+    }
+
+    /// Moves an open, kept-open panel to its new level. A popover, a fullscreen
+    /// grid and the wall monitor keep theirs; leaving fullscreen uses the new one.
+    private func applyAlwaysOnTop(_ alwaysOnTop: Bool) {
+        guard AppSettings.shared.keepPanelOpen, let panel, panel.isVisible, !appState.isWallMonitor else { return }
+        let level = panelLevel(keepOpen: true, alwaysOnTop: alwaysOnTop)
+        if isInTrueFullscreen { savedPanelLevel = level } else { panel.level = level }
+        // Last, so Settings stays above the panel while the switch is flipped.
+        updateSettingsWindowLevel(keepOpen: true, alwaysOnTop: alwaysOnTop)
     }
 
     /// Switches an open panel between popover and kept-open behavior.
@@ -462,7 +503,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             closePanel()
             return
         }
-        let level = PanelPlacement.level(keepOpen: keepOpen)
+        let level = panelLevel(keepOpen: keepOpen)
         // In fullscreen the level is .screenSaver until exit restores this.
         if isInTrueFullscreen { savedPanelLevel = level } else { panel.level = level }
         updateDismissalMonitors(keepOpen: keepOpen)
@@ -796,7 +837,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         // Restore original panel style
         panel.styleMask = [.titled, .closable, .resizable, .nonactivatingPanel, .fullSizeContentView]
-        panel.level = savedPanelLevel ?? PanelPlacement.level(keepOpen: AppSettings.shared.keepPanelOpen)
+        panel.level = savedPanelLevel ?? panelLevel()
+        // At the normal level it could come back behind the active app's windows.
+        panel.orderFrontRegardless()
         panel.hasShadow = true
         if let frame = savedPanelFrame {
             Self.animatePanelFrame(panel, to: frame) { [weak self] in
