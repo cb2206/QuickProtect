@@ -90,8 +90,15 @@ struct Camera: Identifiable {
         /// expresses the capability as zoom.ratio > 1 instead; fixed lenses
         /// report ratio 1.
         let zoomRatio: Double
+        /// True when the controller lists the zoom steps but leaves them empty.
+        /// Protect does this for lenses it can't move, and still reports a
+        /// placeholder ratio for them: 22 for third-party (ONVIF) cameras and
+        /// 3 for some fixed UniFi ones.
+        let zoomStepsAreEmpty: Bool
 
-        var hasOpticalZoom: Bool { canOpticalZoom || zoomRatio > 1 }
+        var hasOpticalZoom: Bool {
+            canOpticalZoom || (zoomRatio > 1 && (isPtz || !zoomStepsAreEmpty))
+        }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -99,11 +106,17 @@ struct Camera: Identifiable {
             canOpticalZoom = (try? c.decode(Bool.self, forKey: .canOpticalZoom)) ?? false
             let zoom = try? c.decode(Zoom.self, forKey: .zoom)
             zoomRatio = zoom?.ratio ?? 1
+            zoomStepsAreEmpty = zoom?.steps.map { $0.max == nil } ?? false
         }
         enum CodingKeys: String, CodingKey { case isPtz, canOpticalZoom, zoom }
 
         struct Zoom: Decodable {
             let ratio: Double?
+            let steps: Steps?
+        }
+
+        struct Steps: Decodable {
+            let max: Double?
         }
     }
 

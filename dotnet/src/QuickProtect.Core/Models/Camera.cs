@@ -82,10 +82,20 @@ public sealed class CameraJsonConverter : JsonConverter<Camera>
             var flagPtz = ff.TryGetProperty("isPtz", out var p) && p.ValueKind == JsonValueKind.True;
             var canOptical = ff.TryGetProperty("canOpticalZoom", out var co) && co.ValueKind == JsonValueKind.True;
             double zoomRatio = 1;
-            if (ff.TryGetProperty("zoom", out var z) && z.ValueKind == JsonValueKind.Object
-                && z.TryGetProperty("ratio", out var r) && r.TryGetDouble(out var rv))
-                zoomRatio = rv;
-            var hasOpticalZoom = canOptical || zoomRatio > 1;
+            // Protect lists empty zoom steps for lenses it can't move, and still
+            // reports a placeholder ratio for them: 22 for third-party (ONVIF)
+            // cameras and 3 for some fixed UniFi ones.
+            var zoomStepsAreEmpty = false;
+            if (ff.TryGetProperty("zoom", out var z) && z.ValueKind == JsonValueKind.Object)
+            {
+                if (z.TryGetProperty("ratio", out var r) && r.ValueKind == JsonValueKind.Number
+                    && r.TryGetDouble(out var rv))
+                    zoomRatio = rv;
+                zoomStepsAreEmpty = z.TryGetProperty("steps", out var steps)
+                    && steps.ValueKind == JsonValueKind.Object
+                    && !(steps.TryGetProperty("max", out var max) && max.ValueKind == JsonValueKind.Number);
+            }
+            var hasOpticalZoom = canOptical || (zoomRatio > 1 && (flagPtz || !zoomStepsAreEmpty));
             isPtz = flagPtz || hasOpticalZoom;
             canZoom = hasOpticalZoom;
         }
