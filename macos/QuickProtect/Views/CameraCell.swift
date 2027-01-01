@@ -23,7 +23,11 @@ struct CameraCell: View {
     /// cameras this is an unused throwaway client that never connects.
     @ObservedObject var secondaryClient: RTSPClient
     @State var mode: Mode = .connecting
+    /// The stream request in flight. Whoever cancels it also clears this, so a
+    /// cancelled task leaves it and `mode` alone: both may be a newer one's.
     @State var streamTask: Task<Void, Never>?
+    @State var primaryRetry = StreamRetry()
+    @State var secondaryRetry = StreamRetry()
     @State var secondaryStreamTask: Task<Void, Never>?
     @State var packageSnapshotTask: Task<Void, Never>?
     /// Deferred main-lens snapshot shown while the stream waits for its first
@@ -145,6 +149,10 @@ struct CameraCell: View {
     }
 
     var isFocused: Bool { focusedCameraId == camera.id }
+
+    /// As last listed by the controller. `camera` is a copy, and a delayed
+    /// retry may hold an old one.
+    var isOnline: Bool { (service.cameras.first { $0.id == camera.id } ?? camera).isOnline }
 
     /// The concrete substream this tile should be playing right now: the camera's
     /// effective quality (override or global default) resolved for the current
@@ -283,12 +291,12 @@ struct CameraCell: View {
         .onAppear {
             if rtspClient.hasFrame {
                 mode = .playing
+                primaryRetry.playing()
                 // Kept alive from before the panel closed, maybe at the tier
                 // of another size or of the focus view.
                 scheduleGridQualitySwitch()
-            } else if rtspClient.error != nil {
-                mode = .failed
             } else {
+                // Also after a failure nobody saw: opening the panel asks anew.
                 startStream()
             }
             if isFocused {
@@ -303,6 +311,7 @@ struct CameraCell: View {
             startSecondaryStream()
         }
         .onDisappear {
+            primaryRetry.reset()
             streamTask?.cancel()
             streamTask = nil
             streamPlaceholderTask?.cancel()
@@ -324,6 +333,7 @@ struct CameraCell: View {
                 startStream()
                 startSecondaryStream()
             } else {
+                primaryRetry.reset()
                 streamTask?.cancel()
                 streamTask = nil
                 streamPlaceholderTask?.cancel()
@@ -339,6 +349,9 @@ struct CameraCell: View {
             // Reveal the picture only once a real frame exists, fading the
             // connecting overlay out so video doesn't pop in over black.
             if ready {
+                primaryRetry.playing()
+                // Skipped while the camera list called the camera offline.
+                startSecondaryStream()
                 withAnimation(.easeOut(duration: 0.25)) { mode = .playing }
                 // Live video replaced it; a later reconnect must not flash
                 // this (by then stale) still.
@@ -349,10 +362,19 @@ struct CameraCell: View {
                 preservingFrame = false
             }
         }
-        .onChange(of: rtspClient.error) { err in
-            // Stop preserving so a genuine failure surfaces its overlay instead of
-            // leaving a stale frame on screen.
-            if err != nil { mode = .failed; preservingFrame = false }
+        .onChange(of: rtspClient.failures) { _ in streamFailed(reason: rtspClient.error) }
+        .onChange(of: secondaryClient.failures) { _ in secondaryStreamFailed(reason: secondaryClient.error) }
+        .onChange(of: secondaryClient.hasFrame) { if $0 { secondaryRetry.playing() } }
+        // The Mac slept, or the controller's connection was edited.
+        .onChange(of: service.streamHold(for: camera)) { hold in
+            suspendStreams()
+            if !hold.isHeld { resumeStreams() }
+        }
+        .onChange(of: camera.isOnline) { online in
+            guard online, !rtspClient.hasFrame else { return }
+            primaryRetry.reset()
+            startStream()
+            startSecondaryStream()
         }
         .onChange(of: rtspClient.videoDimensions) { dims in
             // A shape learned while enlarged must not move the tile behind it.

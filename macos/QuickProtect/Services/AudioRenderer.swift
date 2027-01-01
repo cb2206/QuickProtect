@@ -8,9 +8,11 @@ import AudioToolbox
 ///
 /// Audio is far more sensitive to arrival jitter than video, so rather than the
 /// host-clock immediate-display timing the video path uses, each access unit gets
-/// a monotonic PTS derived purely from a running sample count. The synchronizer
-/// starts a fixed lead behind the first packet so the renderer can absorb jitter
-/// without underrunning. Lip-sync to the video layer is approximate, not locked.
+/// a PTS from a running sample count, kept in step with the synchronizer's clock
+/// by `AudioTimeline`. The synchronizer starts a fixed lead behind the first
+/// packet so the renderer can absorb jitter without underrunning. Lip-sync to
+/// the video layer is approximate, not locked. Exists only while the stream is
+/// audible: muting discards it, so nothing is decoded that nobody hears.
 ///
 /// All methods are expected to run on the owning RTSPClient's serial queue;
 /// `AVSampleBufferAudioRenderer.enqueue` is thread-safe like the display layer.
@@ -21,14 +23,14 @@ final class AudioRenderer {
     private let formatDescription: CMAudioFormatDescription
     private let sampleRate: Int32
     private let framesPerPacket: Int64
-    private var nextSamplePTS: Int64 = 0
+    private var timeline: AudioTimeline
     private var started = false
 
     /// Build a renderer from the SDP audio description. Prefers the
     /// AudioSpecificConfig (`config=`) for sample rate / channels / object type,
     /// falling back to the rtpmap values. Returns nil if a format description
     /// can't be created.
-    init?(audio: RTPParser.SDPAudioInfo, muted: Bool) {
+    init?(audio: RTPParser.SDPAudioInfo) {
         var objectType = 2          // AAC-LC
         var rate = audio.sampleRate
         var channels = max(1, audio.channels)
@@ -44,6 +46,7 @@ final class AudioRenderer {
         let fpp: Int64 = (objectType == 5 || objectType == 29) ? 2048 : 1024
         self.sampleRate = Int32(rate)
         self.framesPerPacket = fpp
+        self.timeline = AudioTimeline(sampleRate: Int64(rate), framesPerPacket: fpp)
 
         var asbd = AudioStreamBasicDescription(
             mSampleRate:       Float64(rate),
@@ -64,7 +67,6 @@ final class AudioRenderer {
         guard status == noErr, let desc else { return nil }
         self.formatDescription = desc
 
-        renderer.isMuted = muted
         synchronizer.addRenderer(renderer)
     }
 
@@ -72,20 +74,26 @@ final class AudioRenderer {
     func enqueue(_ accessUnit: [UInt8]) {
         guard renderer.status != .failed else { return }
         // Back-pressure: if output stopped draining, drop rather than queue
-        // without bound (a glitch on resume beats unbounded growth).
-        guard renderer.isReadyForMoreMediaData else { return }
-        guard let sample = makeSampleBuffer(accessUnit) else { return }
+        // without bound (a glitch on resume beats unbounded growth). The
+        // timeline counts the dropped packet, or all later sound would be late.
+        guard let position = timeline.place(clock: clockPosition, rendererReady: renderer.isReadyForMoreMediaData),
+              let sample = makeSampleBuffer(accessUnit, position: position) else { return }
         renderer.enqueue(sample)
         if !started {
             started = true
             // Start a fixed lead behind PTS 0 so ~200 ms buffers before playback
             // reaches the first packet — smooths network jitter without underrun.
-            let lead = CMTime(value: Int64(sampleRate) / 5, timescale: sampleRate)
-            synchronizer.setRate(1.0, time: CMTime(value: 0, timescale: sampleRate) - lead)
+            synchronizer.setRate(1.0, time: CMTime(value: position - timeline.lead, timescale: sampleRate))
         }
     }
 
-    func setMuted(_ muted: Bool) { renderer.isMuted = muted }
+    /// The synchronizer's position in samples; nil until it has been started.
+    private var clockPosition: Int64? {
+        guard started else { return nil }
+        let time = synchronizer.currentTime()
+        guard time.isNumeric else { return nil }
+        return time.convertScale(sampleRate, method: .default).value
+    }
 
     /// Stop playback and release the renderer from the synchronizer.
     func stop() {
@@ -94,7 +102,7 @@ final class AudioRenderer {
         synchronizer.removeRenderer(renderer, at: .invalid, completionHandler: nil)
     }
 
-    private func makeSampleBuffer(_ accessUnit: [UInt8]) -> CMSampleBuffer? {
+    private func makeSampleBuffer(_ accessUnit: [UInt8], position: Int64) -> CMSampleBuffer? {
         let size = accessUnit.count
         guard size > 0, let mem = malloc(size) else { return nil }
         accessUnit.withUnsafeBytes { _ = memcpy(mem, $0.baseAddress, size) }
@@ -108,7 +116,7 @@ final class AudioRenderer {
 
         var timing = CMSampleTimingInfo(
             duration:              CMTime(value: framesPerPacket, timescale: sampleRate),
-            presentationTimeStamp: CMTime(value: nextSamplePTS, timescale: sampleRate),
+            presentationTimeStamp: CMTime(value: position, timescale: sampleRate),
             decodeTimeStamp:       .invalid)
         var sampleSize = size
 
@@ -119,9 +127,7 @@ final class AudioRenderer {
             sampleTimingEntryCount: 1, sampleTimingArray: &timing,
             sampleSizeEntryCount: 1, sampleSizeArray: &sampleSize,
             sampleBufferOut: &sample)
-        guard status == noErr, let sample else { return nil }
-
-        nextSamplePTS += framesPerPacket
+        guard status == noErr else { return nil }
         return sample
     }
 }

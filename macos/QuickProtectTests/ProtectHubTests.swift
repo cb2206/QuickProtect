@@ -219,6 +219,197 @@ final class ProtectHubTests: XCTestCase {
         sub.cancel()
     }
 
+    // MARK: - Sleep
+
+    /// Ends each wait between two attempts when the test says so.
+    @MainActor
+    private final class Waits {
+        private(set) var delays: [TimeInterval] = []
+        private var continuation: CheckedContinuation<Void, Never>?
+
+        func sleep(_ seconds: TimeInterval) async throws {
+            delays.append(seconds)
+            await withCheckedContinuation { continuation = $0 }
+            try Task.checkCancellation()
+        }
+
+        func finish() {
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
+    private func wait(_ what: String, until condition: () -> Bool) async throws {
+        for _ in 0..<300 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("timed out: \(what)")
+    }
+
+    /// A hub with one configured site whose camera is on screen.
+    private func makeStreamingHub() async throws -> (ProtectHub, ControllerSite, Waits) {
+        let site = settings.sites[0]
+        site.ipAddress = "10.0.0.1"
+        site.apiKey = "k"
+        let pins = CertificateTrust.Store(defaults: try XCTUnwrap(UserDefaults(suiteName: pinSuite)))
+        let hub = ProtectHub(settings: settings) {
+            ProtectService(settings: $0, siteID: $0.id, urlProtocolClasses: [HubStub.self], certificateStore: pins)
+        }
+        let waits = Waits()
+        hub.reconnectSleep = { try await waits.sleep($0) }
+        HubStub.replies = ["10.0.0.1": Self.list("i1")]
+        await hub.fetchCameras(forced: true)
+        XCTAssertEqual(hub.cameras.map(\.id), ["i1"])
+        return (hub, site, waits)
+    }
+
+    /// The fetch throttle would answer for a request just before sleep.
+    private func outlastTheFetchThrottle() async throws {
+        try await Task.sleep(for: .seconds(ControllerRequestPolicy.fetchInterval + 0.2))
+    }
+
+    func testAfterSleepTheTilesStayUntilTheNetworkIsBack() async throws {
+        let (hub, site, waits) = try await makeStreamingHub()
+        var reconnected: [String] = []
+        let sub = hub.siteReconnected.sink { reconnected.append($0) }
+        defer { sub.cancel() }
+        hub.isPopoverOpen = true
+        try await outlastTheFetchThrottle()
+
+        hub.suspendForSleep()
+        XCTAssertTrue(hub.streamHold(for: hub.cameras[0]).isHeld)
+        HubStub.replies = ["10.0.0.1": .offline]
+        hub.resumeAfterWake()
+
+        for attempt in 1...4 {
+            try await wait("attempt \(attempt)") { waits.delays.count == attempt }
+            // Past the run-loop hop a published error takes to the hub.
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(hub.cameras.map(\.id), ["i1"], "after \(attempt) failed attempts")
+            XCTAssertEqual(hub.gridState, .cameras)
+            XCTAssertTrue(hub.isHeld(site.id))
+            XCTAssertEqual(hub.siteIssues.isEmpty, attempt < ProtectHub.quietReconnects, "after \(attempt) failed attempts")
+            if attempt < 4 { waits.finish() }
+        }
+        XCTAssertEqual(waits.delays, [1, 2, 4, 8])
+        XCTAssertEqual(reconnected, [])
+
+        HubStub.replies = ["10.0.0.1": Self.list("i1")]
+        waits.finish()
+        try await wait("release") { !hub.isHeld(site.id) }
+        try await wait("no notice") { hub.siteIssues.isEmpty }
+        XCTAssertEqual(reconnected, [site.id])
+        XCTAssertEqual(hub.cameras.map(\.id), ["i1"])
+    }
+
+    /// The Retry button found the console first.
+    func testAnyAnsweredFetchEndsTheWait() async throws {
+        let (hub, site, waits) = try await makeStreamingHub()
+        hub.isPopoverOpen = true
+        try await outlastTheFetchThrottle()
+        hub.suspendForSleep()
+        HubStub.replies = ["10.0.0.1": .offline]
+        hub.resumeAfterWake()
+        try await wait("first attempt") { waits.delays.count == 1 }
+        XCTAssertTrue(hub.isHeld(site.id))
+
+        HubStub.replies = ["10.0.0.1": Self.list("i1")]
+        await hub.service(forSite: site.id)?.fetchCameras(forced: true)
+        try await wait("release") { !hub.isHeld(site.id) }
+        XCTAssertEqual(waits.delays, [1], "without waiting for the next attempt")
+        waits.finish()
+    }
+
+    /// The answer from before sleep says nothing about the network now.
+    func testAnAnswerFromBeforeSleepDoesNotEndTheWait() async throws {
+        let (hub, site, waits) = try await makeStreamingHub()
+        hub.isPopoverOpen = true
+        hub.suspendForSleep()
+        HubStub.replies = ["10.0.0.1": .offline]
+        hub.resumeAfterWake()
+        hub.recompute()
+        try await wait("first attempt") { waits.delays.count == 1 }
+        XCTAssertTrue(hub.isHeld(site.id))
+        hub.isPopoverOpen = false
+        waits.finish()
+    }
+
+    /// The console is there but refuses: waiting won't help, so the reason shows.
+    func testAfterSleepARejectionEndsTheWait() async throws {
+        let (hub, site, waits) = try await makeStreamingHub()
+        hub.isPopoverOpen = true
+        try await outlastTheFetchThrottle()
+        hub.suspendForSleep()
+        HubStub.replies = ["10.0.0.1": .status(401)]
+        hub.resumeAfterWake()
+
+        try await wait("release") { !hub.isHeld(site.id) }
+        try await wait("error card") { hub.gridState == .error(ControllerErrors.apiKeyRejected) }
+        XCTAssertEqual(waits.delays, [])
+    }
+
+    func testWithThePanelClosedNobodyAsksTheConsole() async throws {
+        let (hub, site, waits) = try await makeStreamingHub()
+        try await outlastTheFetchThrottle()
+        hub.suspendForSleep()
+        let before = HubStub.requests.count
+        hub.resumeAfterWake()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(HubStub.requests.count, before)
+        XCTAssertTrue(hub.isHeld(site.id))
+
+        HubStub.replies = ["10.0.0.1": .offline]
+        hub.isPopoverOpen = true
+        try await wait("first attempt") { waits.delays.count == 1 }
+        hub.isPopoverOpen = false
+        let asked = HubStub.requests.count
+        waits.finish()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(HubStub.requests.count, asked, "closing the panel ends the attempts")
+
+        HubStub.replies = ["10.0.0.1": Self.list("i1")]
+        hub.isPopoverOpen = true
+        try await wait("release") { !hub.isHeld(site.id) }
+    }
+
+    func testSleepHoldsTheSitesEvenWithThePanelOpen() async throws {
+        let (hub, site, _) = try await makeStreamingHub()
+        hub.suspendForSleep()
+        let before = HubStub.requests.count
+        hub.isPopoverOpen = true
+        hub.releaseStreams()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(hub.isHeld(site.id))
+        XCTAssertEqual(HubStub.requests.count, before)
+    }
+
+    /// An edited address: the hold ends when the app says so, and a tile can
+    /// tell a second hold from the first.
+    func testAHoldWithoutSleepIsReleasedByHand() async throws {
+        let (hub, site, _) = try await makeStreamingHub()
+        hub.holdStreams()
+        hub.holdStreams()
+        XCTAssertEqual(hub.streamHolds[site.id], .init(isHeld: true, count: 1))
+        hub.releaseStreams()
+        XCTAssertEqual(hub.streamHolds[site.id], .init(isHeld: false, count: 1))
+        hub.holdStreams()
+        XCTAssertEqual(hub.streamHolds[site.id]?.count, 2)
+    }
+
+    /// Outside a hold an unreachable site still drops out, as it always did.
+    func testWithoutSleepAnUnreachableSiteDropsOut() async throws {
+        let (hub, _, _) = try await makeStreamingHub()
+        HubStub.replies = ["10.0.0.1": .offline]
+        await hub.fetchCameras(forced: true)
+        XCTAssertTrue(hub.cameras.isEmpty)
+        XCTAssertFalse(hub.siteIssues.isEmpty)
+    }
+
+    func testReconnectDelaysAreCapped() {
+        XCTAssertEqual((1...8).map(ProtectHub.reconnectDelay(afterFailures:)), [1, 2, 4, 8, 10, 10, 10, 10])
+    }
+
     func testConnectionChangeIsAnnouncedPerSite() throws {
         let (hub, _, bc) = try makeHub()
         var changed: [String] = []
@@ -237,6 +428,7 @@ private final class HubStub: URLProtocol {
     enum Reply {
         case ok(Data)
         case status(Int)
+        case offline
     }
 
     private static let lock = NSLock()
@@ -267,6 +459,9 @@ private final class HubStub: URLProtocol {
 
         let (status, body): (Int, Data)
         switch reply {
+        case .offline?:
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
         case .ok(let data)?:      (status, body) = (200, data)
         case .status(let code)?:  (status, body) = (code, Data())
         case nil:                 (status, body) = (404, Data())

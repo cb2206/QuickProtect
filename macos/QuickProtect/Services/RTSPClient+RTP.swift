@@ -16,13 +16,16 @@ extension RTSPClient {
         // copies) and reports how far it got: a partial frame at the tail stays
         // in the buffer for the next receive.
         let (frames, consumed) = RTPParser.extractInterleavedFrames(from: buffer, offset: bufferOffset)
+        var sawVideo = false
         for frame in frames {
             if frame.channel == videoRTPChannel {
+                sawVideo = true
                 handleRTP(frame.payloadOffset, length: frame.payloadLength)
             } else if audioInfo != nil && frame.channel == audioRTPChannel {
                 handleAudioRTP(frame.payloadOffset, length: frame.payloadLength)
             }
         }
+        if sawVideo { watchdog.sawProgress() }
         bufferOffset = consumed
         if bufferOffset >= buffer.count {
             buffer.removeAll(keepingCapacity: true)
@@ -58,7 +61,8 @@ extension RTSPClient {
     // MARK: - Audio RTP → AAC access units (RFC 3640, AAC-hbr)
 
     /// Depacketize an audio RTP packet and feed its AAC access units to the
-    /// renderer. No-ops unless this client is the focused stream (renderer == nil).
+    /// renderer. No-ops unless this client is the focused stream and audible
+    /// (renderer == nil).
     /// Cross-packet fragmented AUs are reassembled by the stateful depacketizer.
     func handleAudioRTP(_ offset: Int, length: Int) {
         guard let renderer = audioRenderer,

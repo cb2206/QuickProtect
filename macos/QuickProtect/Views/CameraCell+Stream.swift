@@ -14,14 +14,29 @@ extension CameraCell {
     /// bail without connecting (e.g. an auto camera staying low on focus).
     /// `keepLastFrame` holds the current frame on the display layer through the
     /// reconnect (a quality switch) instead of flashing grey.
-    func startStream(force: Bool = false, keepLastFrame: Bool = false) {
+    /// `trigger` says what the attempt may cost and whom it may contradict.
+    func startStream(force: Bool = false, keepLastFrame: Bool = false, trigger: StreamTrigger = .view) {
         if !force, rtspClient.hasFrame { mode = .playing; return }
         guard streamTask == nil else { preservingFrame = false; return }
-        guard service.isPopoverOpen, camera.isOnline else {
-            mode = camera.isOnline ? .connecting : .failed
+        // The camera list is only as new as the last time it was fetched, so a
+        // camera it calls offline may be back: it gets its turns on the backoff,
+        // and a real attempt whenever the user asks.
+        let waitsItsTurn = !isOnline && trigger == .view
+        if !waitsItsTurn { primaryRetry.cancel() }
+        guard service.isPopoverOpen, !service.streamHold(for: camera).isHeld else {
+            preservingFrame = false
+            mode = isOnline ? .connecting : .failed
             return
         }
-        mode = .connecting
+        if waitsItsTurn {
+            preservingFrame = false
+            mode = .failed
+            // Keeps a turn that is already scheduled.
+            schedulePrimaryRetry(reason: "listed as offline")
+            return
+        }
+        // No spinner every minute on a camera that stays away.
+        mode = !isOnline && trigger == .retry ? .failed : .connecting
 
         let quality = desiredPrimaryQuality
         tiers.connect(to: quality)
@@ -29,40 +44,130 @@ extension CameraCell {
         // Stagger connects by grid position so tiles light up as a calm
         // top-left → bottom-right cascade rather than a random scatter. Cap the
         // delay so large grids don't leave the last tiles waiting too long.
-        let stagger = UInt64(min(loadOrder, 12)) * 90_000_000
+        // A retry has already waited for its turn, a click shouldn't.
+        let stagger = trigger == .view ? UInt64(min(loadOrder, 12)) * 90_000_000 : 0
 
-        if !keepLastFrame { scheduleStreamPlaceholder(after: stagger) }
+        if trigger == .retry {
+            // No snapshot: with many tiles retrying it would double the requests.
+            streamPlaceholderTask?.cancel()
+            streamPlaceholderTask = nil
+            rtspClient.placeholderImage = nil
+        } else if !keepLastFrame {
+            scheduleStreamPlaceholder(after: stagger)
+        }
 
         streamTask = Task {
-            try? await Task.sleep(nanoseconds: stagger)
+            do {
+                try await Task.sleep(nanoseconds: stagger)
+            } catch {
+                return  // cancelled
+            }
+            let stream = await service.createRtspStreamURL(for: camera, quality: quality.apiValue)
+            // Called off is not failed: no message, no retry (see `streamTask`).
             guard !Task.isCancelled else { return }
-
-            guard let stream = await service.createRtspStreamURL(for: camera, quality: quality.apiValue) else {
-                mode = .failed
-                preservingFrame = false
-                streamTask = nil
+            streamTask = nil
+            guard let stream else {
+                streamFailed(reason: nil)
                 return
             }
-            guard !Task.isCancelled else { streamTask = nil; return }
+            guard !service.streamHold(for: camera).isHeld else {
+                service.releaseStream(for: camera.id, quality: stream.quality)
+                return
+            }
 
             // Track the quality the server actually served (a fallback may differ
             // from what we asked for) so the next switch releases the right key.
             tiers.connected(requested: quality, served: StreamQuality(rawValue: stream.quality) ?? quality)
-            streamTask = nil
             rtspClient.connect(to: stream.url, pinKey: service.controllerAddress(for: camera)?.pinKey, keepLastFrame: keepLastFrame)
         }
     }
 
-    func stopStream() {
-        streamTask?.cancel()
-        streamTask = nil
+    /// What a stream attempt comes from.
+    enum StreamTrigger {
+        /// The tile appeared or its stream has to change.
+        case view
+        /// The Reconnect button.
+        case user
+        /// The backoff after a failure.
+        case retry
+    }
+
+    /// The URL request failed (`reason` nil) or the client lost its session.
+    /// Shows why, gives the allocation back (it may be what is broken, and the
+    /// next attempt may want another quality) and asks for a fresh URL after
+    /// the backoff. Mirrors the pinned window's `streamFailed`.
+    func streamFailed(reason: String?) {
+        if streamTask != nil {
+            // A newer attempt is under way and reports for itself.
+            guard tiers.pending != nil else { return }
+            // A quality switch, which has nothing to hand over any more. Its
+            // request runs on and gives the allocation back (`tiers.stop`).
+            streamTask = nil
+        }
         streamPlaceholderTask?.cancel()
         streamPlaceholderTask = nil
         downSwitchWork?.cancel()
         downSwitchWork = nil
         preservingFrame = false
-        rtspClient.disconnect()
+        if let held = tiers.stop() {
+            service.releaseStream(for: camera.id, quality: held.apiValue)
+        }
+        // Ended on purpose meanwhile; the end of the hold starts it again.
+        guard !service.streamHold(for: camera).isHeld else { mode = .connecting; return }
+        mode = .failed
+        schedulePrimaryRetry(reason: reason)
+    }
+
+    private func schedulePrimaryRetry(reason: String?) {
+        guard service.isPopoverOpen else { return }
+        // Tiles usually fail together; spread out, they stay under the
+        // controller's 10 requests a second.
+        let delay = primaryRetry.schedule(stagger: 0.15 * Double(loadOrder)) {
+            startStream(force: true, trigger: .retry)
+        }
+        if let delay {
+            RTSPClient.log("[Grid] \(camera.name): stream failed (\(reason ?? "no stream URL")); fresh URL in \(Int(delay))s")
+        }
+    }
+
+    /// The Reconnect button: a fresh stream now, whatever was scheduled.
+    func reconnectStream() {
+        primaryRetry.reset()
+        startStream(force: true, trigger: .user)
+        if secondaryRetry.isPending {
+            secondaryRetry.reset()
+            startSecondaryStream(force: true)
+        }
+    }
+
+    /// The streams were ended from outside (see `ProtectHub.streamHold`), their
+    /// allocations included. Forgets them, without calling it a failure.
+    func suspendStreams() {
+        primaryRetry.reset()
+        // A switch's request runs on and gives its allocation back.
+        if tiers.pending == nil { streamTask?.cancel() }
+        streamTask = nil
+        streamPlaceholderTask?.cancel()
+        streamPlaceholderTask = nil
+        downSwitchWork?.cancel()
+        downSwitchWork = nil
+        gridQualityWork?.cancel()
+        gridQualityWork = nil
+        preservingFrame = false
+        _ = tiers.stop()
+        rtspClient.placeholderImage = nil
+        rtspClient.disconnect(clearingPicture: true)
         mode = .connecting
+
+        secondaryIsPrimary = false
+        stopSecondaryTasks()
+        secondaryClient.placeholderImage = nil
+        if camera.secondaryLens != nil { secondaryClient.disconnect(clearingPicture: true) }
+    }
+
+    func resumeStreams() {
+        startStream(force: true)
+        startSecondaryStream(force: true)
     }
 
     /// How long a connecting tile may stay dark before it asks the controller
@@ -184,7 +289,8 @@ extension CameraCell {
                 return
             }
             let served = StreamQuality(rawValue: stream.quality) ?? desired
-            guard !Task.isCancelled, tiers.allocated(id, requested: desired, served: served) else {
+            guard !Task.isCancelled, !service.streamHold(for: camera).isHeld,
+                  tiers.allocated(id, requested: desired, served: served) else {
                 endQualitySwitch(id, adopted: nil, unused: served, attempted: desired)
                 return
             }
@@ -223,25 +329,63 @@ extension CameraCell {
     }
 
     /// Lazily connect the secondary lens stream when a PiP that needs it is (or
-    /// is about to be) visible. No-op for single-lens cameras.
-    func startSecondaryStream() {
+    /// is about to be) visible. No-op for single-lens cameras. Without `force`
+    /// a stream that failed waits for its next turn: this runs on every focus
+    /// change, which must not turn into a request each.
+    func startSecondaryStream(force: Bool = false, trigger: StreamTrigger = .view) {
         guard let lens = camera.secondaryLens, wantsSecondaryStream else { return }
-        if secondaryClient.hasFrame { return }
+        if !force, secondaryClient.hasFrame || secondaryRetry.isPending { return }
         guard secondaryStreamTask == nil else { return }
-        guard service.isPopoverOpen, camera.isOnline else { return }
+        // A playing main lens proves the camera is there, whatever the list says.
+        guard service.isPopoverOpen, isOnline || rtspClient.hasFrame, !service.streamHold(for: camera).isHeld else { return }
 
-        startPackagePlaceholderFetch()
+        secondaryRetry.cancel()
+        if trigger != .retry { startPackagePlaceholderFetch() }
         secondaryStreamTask = Task {
             // The package lens is its own quality with no fallback, so the served
             // quality always matches lens.quality — only the URL is needed here.
-            guard let stream = await service.createRtspStreamURL(for: camera, quality: lens.quality) else {
-                secondaryStreamTask = nil
+            let stream = await service.createRtspStreamURL(for: camera, quality: lens.quality)
+            guard !Task.isCancelled else { return }
+            secondaryStreamTask = nil
+            guard let stream else {
+                secondaryStreamFailed(reason: nil)
                 return
             }
-            guard !Task.isCancelled else { secondaryStreamTask = nil; return }
-            secondaryStreamTask = nil
+            guard !service.streamHold(for: camera).isHeld else {
+                service.releaseStream(for: camera.id, quality: lens.quality)
+                return
+            }
             secondaryClient.connect(to: stream.url, pinKey: service.controllerAddress(for: camera)?.pinKey)
         }
+    }
+
+    /// The package lens's counterpart to `streamFailed`. The PiP shows its
+    /// spinner until the lens is back.
+    func secondaryStreamFailed(reason: String?) {
+        // A newer attempt reports for itself.
+        guard let lens = camera.secondaryLens, secondaryStreamTask == nil else { return }
+        service.releaseStream(for: camera.id, quality: lens.quality)
+        // The failure overlay belongs to the main lens; enlarged, this one
+        // would look frozen.
+        secondaryIsPrimary = false
+        guard wantsSecondaryStream, service.isPopoverOpen, !service.streamHold(for: camera).isHeld else { return }
+        // Half a turn after the main lens, which usually failed with it.
+        let delay = secondaryRetry.schedule(stagger: 0.15 * Double(loadOrder) + 0.075) {
+            startSecondaryStream(force: true, trigger: .retry)
+        }
+        if let delay {
+            RTSPClient.log("[Grid] \(camera.name): \(lens.quality) stream failed (\(reason ?? "no stream URL")); "
+                + "fresh URL in \(Int(delay))s")
+        }
+    }
+
+    /// Ends whatever would still start or decorate the secondary stream.
+    private func stopSecondaryTasks() {
+        secondaryRetry.reset()
+        secondaryStreamTask?.cancel()
+        secondaryStreamTask = nil
+        packageSnapshotTask?.cancel()
+        packageSnapshotTask = nil
     }
 
     /// Panel-close variant of `stopSecondaryStream`: with a keep-alive grace
@@ -256,10 +400,7 @@ extension CameraCell {
             stopSecondaryStream()
             return
         }
-        secondaryStreamTask?.cancel()
-        secondaryStreamTask = nil
-        packageSnapshotTask?.cancel()
-        packageSnapshotTask = nil
+        stopSecondaryTasks()
     }
 
     /// One-shot snapshot fetch that bridges the package stream's keyframe wait:
@@ -270,8 +411,9 @@ extension CameraCell {
         guard packageSnapshotTask == nil, !secondaryClient.hasFrame else { return }
         packageSnapshotTask = Task {
             let image = await service.fetchPackageSnapshot(for: camera)
+            guard !Task.isCancelled else { return }
             packageSnapshotTask = nil
-            guard !Task.isCancelled, let image, !secondaryClient.hasFrame else { return }
+            guard let image, !secondaryClient.hasFrame else { return }
             secondaryClient.placeholderImage = image
         }
     }
@@ -279,10 +421,7 @@ extension CameraCell {
     /// Disconnect the secondary lens and release its server-side allocation.
     /// Safe to call for single-lens cameras (throwaway client, no allocation).
     func stopSecondaryStream() {
-        secondaryStreamTask?.cancel()
-        secondaryStreamTask = nil
-        packageSnapshotTask?.cancel()
-        packageSnapshotTask = nil
+        stopSecondaryTasks()
         secondaryClient.disconnect()
         if let lens = camera.secondaryLens {
             service.releaseStream(for: camera.id, quality: lens.quality)
