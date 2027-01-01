@@ -11,7 +11,8 @@ extension AppSettings {
         let stored = defaults.array(forKey: Keys.sites) as? [[String: String]]
         var list = (stored ?? []).compactMap { entry -> ControllerSite? in
             guard let id = entry["id"] else { return nil }
-            return makeSite(id: id, name: entry["name"] ?? "", address: entry["address"] ?? "")
+            return makeSite(id: id, name: entry["name"] ?? "", address: entry["address"] ?? "",
+                            consoleLink: entry["consoleID"].map(UnifiPortal.link(consoleID:)) ?? "")
         }
         if list.isEmpty {
             // Pre-multi-site install (or a fresh one): the original controller
@@ -25,18 +26,18 @@ extension AppSettings {
         return list
     }
 
-    private func makeSite(id: String, name: String, address: String) -> ControllerSite {
+    private func makeSite(id: String, name: String, address: String, consoleLink: String = "") -> ControllerSite {
         let site: ControllerSite
         if id == ControllerSite.legacyID {
             // Through loadSecret so a plaintext secret from very old builds
             // still migrates into the Keychain.
             site = ControllerSite(
-                id: id, name: name, ipAddress: address, secrets: secrets,
+                id: id, name: name, ipAddress: address, consoleLink: consoleLink, secrets: secrets,
                 apiKey: Self.loadSecret(Keys.apiKey, defaults: defaults, secrets: secrets),
                 username: Self.loadSecret(Keys.username, defaults: defaults, secrets: secrets),
                 password: Self.loadSecret(Keys.password, defaults: defaults, secrets: secrets))
         } else {
-            site = ControllerSite(id: id, name: name, ipAddress: address, secrets: secrets)
+            site = ControllerSite(id: id, name: name, ipAddress: address, consoleLink: consoleLink, secrets: secrets)
         }
         site.onListChange = { [weak self] in
             guard let self else { return }

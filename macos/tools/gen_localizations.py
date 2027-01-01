@@ -1541,6 +1541,38 @@ _grid = {
 for _k, (_de, _fr, _es, _nl, _it, _pt) in _grid.items():
     de[_k] = _de; fr[_k] = _fr; es[_k] = _es; nl[_k] = _nl; it[_k] = _it; pt_br[_k] = _pt
 
+# Camera links: the console's local address or unifi.ui.com.
+# Each entry: key -> (de, fr, es, nl, it, pt-BR).
+_links = {
+    "Camera links": ("Kameralinks", "Liens des caméras", "Enlaces de las cámaras", "Cameralinks", "Link delle telecamere", "Links das câmeras"),
+    "Open camera links in": ("Kameralinks öffnen in", "Ouvrir les liens des caméras dans", "Abrir los enlaces de las cámaras en", "Cameralinks openen in", "Apri i link delle telecamere in", "Abrir links das câmeras em"),
+    "Used by “Open in Protect” and when you double-click a camera.":
+        ("Gilt für „In Protect öffnen“ und den Doppelklick auf eine Kamera.",
+         "S'applique à « Ouvrir dans Protect » et au double-clic sur une caméra.",
+         "Se aplica a «Abrir en Protect» y al doble clic en una cámara.",
+         "Geldt voor ‘Open in Protect’ en voor dubbelklikken op een camera.",
+         "Vale per «Apri in Protect» e per il doppio clic su una telecamera.",
+         "Vale para “Abrir no Protect” e para o clique duplo em uma câmera."),
+    "Local address": ("Lokale Adresse", "Adresse locale", "Dirección local", "Lokaal adres", "Indirizzo locale", "Endereço local"),
+    "Console link": ("Konsolen-Link", "Lien de la console", "Enlace de la consola", "Consolelink", "Link della console", "Link do console"),
+    "Open your console at unifi.ui.com, copy the address from the browser and paste it here. Without a link, a site opens at its local address.":
+        ("Öffne deine Konsole auf unifi.ui.com, kopiere die Adresse aus dem Browser und füge sie hier ein. Ohne Link öffnet sich ein Standort über seine lokale Adresse.",
+         "Ouvrez votre console sur unifi.ui.com, copiez l'adresse affichée dans le navigateur et collez-la ici. Sans lien, un site s'ouvre à son adresse locale.",
+         "Abre tu consola en unifi.ui.com, copia la dirección del navegador y pégala aquí. Sin enlace, un sitio se abre en su dirección local.",
+         "Open je console op unifi.ui.com, kopieer het adres uit de browser en plak het hier. Zonder link opent een locatie via het lokale adres.",
+         "Apri la tua console su unifi.ui.com, copia l'indirizzo dal browser e incollalo qui. Senza link, un sito si apre al suo indirizzo locale.",
+         "Abra seu console em unifi.ui.com, copie o endereço do navegador e cole aqui. Sem link, um site abre no endereço local."),
+    "No console ID found in this link. It should look like unifi.ui.com/consoles/…":
+        ("In diesem Link steckt keine Konsolen-ID. Er sollte so aussehen: unifi.ui.com/consoles/…",
+         "Aucun identifiant de console dans ce lien. Il doit ressembler à unifi.ui.com/consoles/…",
+         "Este enlace no contiene ningún ID de consola. Debería tener este aspecto: unifi.ui.com/consoles/…",
+         "Geen console-ID gevonden in deze link. De link hoort er zo uit te zien: unifi.ui.com/consoles/…",
+         "Nessun ID console trovato in questo link. Dovrebbe avere questo aspetto: unifi.ui.com/consoles/…",
+         "Nenhum ID de console encontrado neste link. Ele deve ter este formato: unifi.ui.com/consoles/…"),
+}
+for _k, (_de, _fr, _es, _nl, _it, _pt) in _links.items():
+    de[_k] = _de; fr[_k] = _fr; es[_k] = _es; nl[_k] = _nl; it[_k] = _it; pt_br[_k] = _pt
+
 LANGS = {"de": de, "fr": fr, "es": es, "nl": nl, "it": it, "pt-BR": pt_br}
 
 # ---------------------------------------------------------------------------

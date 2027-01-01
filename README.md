@@ -55,6 +55,7 @@ Already in the development version, not in the downloads yet:
 - **Activity highlights** — cameras with motion, a detection or a doorbell ring stand out in the grid
 - **Always on top** *(macOS)* — turn it off and a kept-open panel behaves like an ordinary window that others can cover
 - **Full domain names** *(macOS)* — connect to a controller by a name like `nvr.example.com`, also with its self-signed certificate
+- **Camera links to unifi.ui.com** (macOS) — “Open in Protect” can open the UniFi cloud portal instead of the console's local address, with a link for each site, and now lands on the camera's timeline: live picture, recordings and detections on one page
 - **Streams that recover** *(macOS; Windows and Linux already retry)* — a camera whose stream drops or freezes reconnects by itself, and after sleep the cameras come back shortly after the network does
 - **Fix** — no more PTZ controls on third-party cameras that can't move
 - **Fix** *(macOS)* — pinned windows keep their size and place, also after unpinning, and their buttons react to the first click
