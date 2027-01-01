@@ -33,7 +33,7 @@ Notes:
 ```
 QuickProtect connects to the user's own UniFi Protect controller, at an address the user enters. These controllers normally present a self-signed certificate. App Transport Security rejects such a certificate for a fully qualified host name (for example nvr.example.com) even after the app's own certificate check has accepted it, and NSAllowsLocalNetworking only covers IP addresses, .local names and unqualified names. The host name is not known in advance, so an exception domain cannot be listed. The app therefore sets NSAllowsArbitraryLoads.
 
-The app does not use unencrypted connections. Controller requests use HTTPS and secure WebSockets, video uses RTSP over TLS, and redirects to plain HTTP are refused. Every controller certificate is checked by the app: it must be trusted by the system, or its public key must match the key stored on the first connection to that controller. If the key changes, the connection is refused until the user compares both keys and accepts the new one.
+The app does not use unencrypted connections. Controller requests use HTTPS and secure WebSockets, video uses RTSP over TLS, and redirects to plain HTTP or to another host are refused. Every controller certificate is checked by the app: it must be trusted by the system, or its public key must match the key stored on the first connection to that controller. If the key changes, the connection is refused until the user compares both keys and accepts the new one.
 ```
 
 ---
