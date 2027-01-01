@@ -243,7 +243,16 @@ port (`dotnet/`).
 
 ## Pending
 
-Nothing on Linux, though the camera overview has only been run on Hyprland;
+On Windows and Linux alike:
+
+- **Camera links at unifi.ui.com** — macOS has Settings → Connection → Camera
+  links: `browserTarget` (`unifi.browserTarget`, local address by default) and
+  one console link per site, stored as `consoleID` in the site-list entry. All
+  links come from `AppSettings.protectURL(_:on:)` in `ProtectWebLink.swift`
+  (page paths, `UnifiPortal.consoleID(from:)`); a site without a console link
+  uses its local address. Here "Open in Protect" always uses the local address.
+
+Nothing else on Linux, though the camera overview has only been run on Hyprland;
 its GNOME and KDE paths (a window-manager resize, placing the wall monitor by
 position) are untried. There nothing tells the app when a window-manager
 resize ends, so the panel may take the grid's shape during a pause of more than

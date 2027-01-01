@@ -135,9 +135,8 @@ extension CameraCell {
 
     func openInProtect() {
         // The console this camera belongs to.
-        let ip = service.site(for: camera)?.ipAddress ?? ""
-        guard !ip.isEmpty,
-              let url = URL(string: "https://\(ip)/protect/dashboard/all/sidepanel/device/\(camera.id)") else { return }
+        guard let site = service.site(for: camera),
+              let url = AppSettings.shared.protectURL(.camera(id: camera.id), on: site) else { return }
         NotificationCenter.default.post(name: .closeCameraPanel, object: nil)
         NSWorkspace.shared.open(url)
     }

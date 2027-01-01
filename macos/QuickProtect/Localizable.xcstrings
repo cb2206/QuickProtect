@@ -780,6 +780,47 @@
         }
       }
     },
+    "Camera links": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kameralinks"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liens des caméras"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlaces de las cámaras"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cameralinks"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link delle telecamere"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Links das câmeras"
+          }
+        }
+      }
+    },
     "Camera panel": {
       "extractionState": "manual",
       "localizations": {
@@ -2047,6 +2088,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Conexão"
+          }
+        }
+      }
+    },
+    "Console link": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konsolen-Link"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lien de la console"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace de la consola"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consolelink"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link della console"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link do console"
           }
         }
       }
@@ -4921,6 +5003,47 @@
         }
       }
     },
+    "Local address": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokale Adresse"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresse locale"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dirección local"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokaal adres"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indirizzo locale"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Endereço local"
+          }
+        }
+      }
+    },
     "Local admin account on the Protect controller.": {
       "extractionState": "manual",
       "localizations": {
@@ -5700,6 +5823,47 @@
         }
       }
     },
+    "No console ID found in this link. It should look like unifi.ui.com/consoles/…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In diesem Link steckt keine Konsolen-ID. Er sollte so aussehen: unifi.ui.com/consoles/…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun identifiant de console dans ce lien. Il doit ressembler à unifi.ui.com/consoles/…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este enlace no contiene ningún ID de consola. Debería tener este aspecto: unifi.ui.com/consoles/…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen console-ID gevonden in deze link. De link hoort er zo uit te zien: unifi.ui.com/consoles/…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun ID console trovato in questo link. Dovrebbe avere questo aspetto: unifi.ui.com/consoles/…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum ID de console encontrado neste link. Ele deve ter este formato: unifi.ui.com/consoles/…"
+          }
+        }
+      }
+    },
     "Not Now": {
       "extractionState": "manual",
       "localizations": {
@@ -6028,6 +6192,47 @@
         }
       }
     },
+    "Open camera links in": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kameralinks öffnen in"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir les liens des caméras dans"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir los enlaces de las cámaras en"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cameralinks openen in"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri i link delle telecamere in"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir links das câmeras em"
+          }
+        }
+      }
+    },
     "Open in Protect": {
       "extractionState": "manual",
       "localizations": {
@@ -6065,6 +6270,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abrir no Protect"
+          }
+        }
+      }
+    },
+    "Open your console at unifi.ui.com, copy the address from the browser and paste it here. Without a link, a site opens at its local address.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne deine Konsole auf unifi.ui.com, kopiere die Adresse aus dem Browser und füge sie hier ein. Ohne Link öffnet sich ein Standort über seine lokale Adresse."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez votre console sur unifi.ui.com, copiez l'adresse affichée dans le navigateur et collez-la ici. Sans lien, un site s'ouvre à son adresse locale."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre tu consola en unifi.ui.com, copia la dirección del navegador y pégala aquí. Sin enlace, un sitio se abre en su dirección local."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open je console op unifi.ui.com, kopieer het adres uit de browser en plak het hier. Zonder link opent een locatie via het lokale adres."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri la tua console su unifi.ui.com, copia l'indirizzo dal browser e incollalo qui. Senza link, un sito si apre al suo indirizzo locale."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra seu console em unifi.ui.com, copie o endereço do navegador e cole aqui. Sem link, um site abre no endereço local."
           }
         }
       }
@@ -10780,6 +11026,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Usar padrão"
+          }
+        }
+      }
+    },
+    "Used by “Open in Protect” and when you double-click a camera.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gilt für „In Protect öffnen“ und den Doppelklick auf eine Kamera."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "S'applique à « Ouvrir dans Protect » et au double-clic sur une caméra."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se aplica a «Abrir en Protect» y al doble clic en una cámara."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geldt voor ‘Open in Protect’ en voor dubbelklikken op een camera."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vale per «Apri in Protect» e per il doppio clic su una telecamera."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vale para “Abrir no Protect” e para o clique duplo em uma câmera."
           }
         }
       }
