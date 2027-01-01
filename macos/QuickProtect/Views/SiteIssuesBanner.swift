@@ -42,10 +42,7 @@ struct SiteIssuesBanner: View {
                 .buttonStyle(AuroraStatePillButtonStyle(primary: false))
             } else {
                 Button(String(localized: "Retry")) {
-                    Task {
-                        await hub.service(forSite: issue.siteID)?.fetchCameras(forced: true)
-                        hub.recompute()
-                    }
+                    Task { await hub.fetchCameras(siteID: issue.siteID, forced: true) }
                 }
                 .buttonStyle(AuroraStatePillButtonStyle(primary: false))
                 Button(String(localized: "Open Settings"), action: onOpenSettings)

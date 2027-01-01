@@ -456,8 +456,6 @@ final class ProtectHubTests: XCTestCase {
             if endsByHold {
                 hub.holdStreams()
             } else {
-                // What the sink does when the answer is in before the attempt
-                // gets to go on (the site is then asked about its PTZ cameras).
                 hub.releaseStreams()
             }
             hub.recompute()
@@ -469,23 +467,36 @@ final class ProtectHubTests: XCTestCase {
         }
     }
 
-    /// Retry joins the attempt under way, and has to show that it does something.
+    /// Retry joins the attempt under way, and has to show that it does
+    /// something: the one on the error card, and the one of a single site.
     func testRetryDuringAQuietAttemptShowsTheSpinner() async throws {
-        let (hub, _, waits) = try makeUnreachedHub()
-        hub.isPopoverOpen = true
-        await hub.fetchCameras()
-        try await wait("first wait") { waits.delays.count == 1 }
-        HubStub.replies = ["10.0.0.1": .hang]
-        waits.finish()
-        try await wait("quiet attempt") { HubStub.requests.count == 2 }
-        XCTAssertFalse(hub.isLoading)
+        for retriesOneSite in [false, true] {
+            let (hub, site, waits) = try makeUnreachedHub()
+            hub.isPopoverOpen = true
+            await hub.fetchCameras()
+            try await wait("first wait") { waits.delays.count == 1 }
+            HubStub.replies = ["10.0.0.1": .hang]
+            waits.finish()
+            try await wait("quiet attempt") { HubStub.requests.count == 2 }
+            XCTAssertFalse(hub.isLoading)
 
-        let retry = Task { await hub.fetchCameras(forced: true) }
-        try await wait("spinner") { hub.isLoading }
-        XCTAssertEqual(HubStub.requests.count, 2)
-        hub.cancelFetch()
-        hub.isPopoverOpen = false
-        await retry.value
+            let retry = Task { await hub.fetchCameras(siteID: retriesOneSite ? site.id : nil, forced: true) }
+            try await wait("spinner") { hub.isLoading }
+            hub.isPopoverOpen = false
+            try await Task.sleep(for: .milliseconds(50))
+            hub.cancelFetch()
+            await retry.value
+            XCTAssertEqual(HubStub.requests.count, 2, "joined, not asked again")
+            HubStub.reset()
+        }
+    }
+
+    func testASitesOwnRetryLeavesTheOthersAlone() async throws {
+        let (hub, _, bc) = try makeHub()
+        HubStub.replies = ["10.0.0.1": Self.list("i1"), "10.0.0.2": Self.list("b1")]
+        await hub.fetchCameras(siteID: bc.id, forced: true)
+        XCTAssertEqual(hub.cameras.map(\.id), ["b1"])
+        XCTAssertEqual(HubStub.requests.compactMap { $0.url?.host }, ["10.0.0.2"])
     }
 
     func testOpeningThePanelDoesNotSitOutALongWait() async throws {

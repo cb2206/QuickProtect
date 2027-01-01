@@ -323,15 +323,16 @@ final class ProtectHub: ObservableObject {
 
     // MARK: - Fan-out
 
-    /// Fetches every site's camera list concurrently (each service coalesces
-    /// and throttles on its own).
-    func fetchCameras(forced: Bool = false) async {
+    /// Fetches the camera list of one site, or of all of them concurrently
+    /// (each service coalesces and throttles on its own).
+    func fetchCameras(siteID: String? = nil, forced: Bool = false) async {
+        let asked = sites.map(\.id).filter { siteID == nil || $0 == siteID }
         // Someone asks for this one, also if it joins an attempt under way.
-        if !quietFetches.isEmpty {
-            quietFetches.removeAll()
+        if !quietFetches.isDisjoint(with: asked) {
+            quietFetches.subtract(asked)
             recompute()
         }
-        let all = sites.compactMap { services[$0.id] }
+        let all = asked.compactMap { services[$0] }
         await withTaskGroup(of: Void.self) { group in
             for service in all {
                 group.addTask { await service.fetchCameras(forced: forced) }
