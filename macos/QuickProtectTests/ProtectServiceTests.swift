@@ -74,13 +74,14 @@ final class ProtectServiceTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
 
-    // MARK: - HTTPS only
+    // MARK: - Redirects
 
-    /// App Transport Security no longer blocks plain HTTP, and a followed
-    /// redirect repeats the request's headers, the API key among them.
-    func testRedirectsAreFollowedOverHTTPSOnly() throws {
-        func follows(_ location: String) throws -> Bool {
-            let origin = try XCTUnwrap(URL(string: "https://nvr.example.com/proxy"))
+    /// A followed redirect repeats the request's headers, the API key among
+    /// them, so only the console itself may be the target. App Transport
+    /// Security no longer blocks plain HTTP either.
+    func testRedirectsAreFollowedWithinTheConsoleOnly() throws {
+        func follows(_ location: String, from address: String = "https://nvr.example.com/proxy") throws -> Bool {
+            let origin = try XCTUnwrap(URL(string: address))
             let session = URLSession(configuration: .ephemeral)
             defer { session.invalidateAndCancel() }
             let response = try XCTUnwrap(HTTPURLResponse(url: origin, statusCode: 302, httpVersion: nil, headerFields: nil))
@@ -91,7 +92,38 @@ final class ProtectServiceTests: XCTestCase {
             return followed != nil
         }
         XCTAssertTrue(try follows("https://nvr.example.com/login"))
-        XCTAssertFalse(try follows("http://nvr.example.com/login"))
+        XCTAssertTrue(try follows("https://NVR.example.com:443/login"))
+        XCTAssertTrue(try follows("https://192.168.1.10:8443/login", from: "https://192.168.1.10:8443/proxy"))
+        XCTAssertTrue(try follows("https://[fd00::1]/login", from: "https://[fd00::1]/proxy"))
+        XCTAssertTrue(try follows("https://nvr.example.com/login", from: "wss://nvr.example.com/events"))
+
+        XCTAssertFalse(try follows("http://nvr.example.com/login"), "plain HTTP")
+        XCTAssertFalse(try follows("http://nvr.example.com:443/login"), "plain HTTP on the same port")
+        XCTAssertFalse(try follows("https://other.example.com/login"), "another host")
+        XCTAssertFalse(try follows("https://nvr.example.com.evil.test/login"), "a host that only starts the same")
+        XCTAssertFalse(try follows("https://nvr.example.com@evil.test/login"), "the console as a user name")
+        XCTAssertFalse(try follows("https://nvr.example.com:8443/login"), "another port")
+        XCTAssertFalse(try follows("https://other.example.com/login", from: "wss://nvr.example.com/events"), "event socket")
+    }
+
+    /// The whole way through a session: the other host never sees a request.
+    func testARefusedRedirectEndsTheRequestWithTheRedirectItself() async throws {
+        RedirectingConsole.requested = []
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [RedirectingConsole.self]
+        let session = URLSession(configuration: config, delegate: PinningSessionDelegate(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "https://nvr.example.com/elsewhere")))
+        request.setValue("test-api-key", forHTTPHeaderField: "X-API-Key")
+        let (_, response) = try await session.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 302)
+        XCTAssertEqual(RedirectingConsole.requested, ["https://nvr.example.com/elsewhere"])
+
+        request.url = URL(string: "https://nvr.example.com/within")
+        let (_, followed) = try await session.data(for: request)
+        XCTAssertEqual((followed as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(RedirectingConsole.requested.last, "https://nvr.example.com/target")
     }
 
     // MARK: - Certificate change
@@ -697,4 +729,35 @@ private class StubController: URLProtocol {
     }
 
     override func stopLoading() {}
+}
+
+/// Redirects `/elsewhere` to another host and `/within` to itself; answers
+/// everything else with 200.
+private final class RedirectingConsole: URLProtocol {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var _requested: [String] = []
+    static var requested: [String] {
+        get { lock.withLock { _requested } }
+        set { lock.withLock { _requested = newValue } }
+    }
+
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        Self.lock.withLock { Self._requested.append(url.absoluteString) }
+        let targets = ["/elsewhere": "https://other.example.com/target", "/within": "https://nvr.example.com/target"]
+        let target = targets[url.path].flatMap(URL.init(string:))
+        guard let response = HTTPURLResponse(url: url, statusCode: target == nil ? 200 : 302, httpVersion: nil,
+                                             headerFields: target.map { ["Location": $0.absoluteString] }) else { return }
+        if let target {
+            var next = request
+            next.url = target
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocolDidFinishLoading(self)
+    }
 }
