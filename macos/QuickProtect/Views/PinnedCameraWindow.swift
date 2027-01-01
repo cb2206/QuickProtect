@@ -42,7 +42,7 @@ final class PinnedWindowManager {
 
     /// Whether a pinned camera's window can't be shown, as no site lists it yet.
     var hasMissingWindows: Bool {
-        AppSettings.shared.pinnedCameras().contains { controllers[$0.cameraId] == nil }
+        settings.pinnedCameras().contains { controllers[$0.cameraId] == nil }
     }
 
     func togglePin(_ camera: Camera) {
