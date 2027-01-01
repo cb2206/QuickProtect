@@ -441,6 +441,70 @@ final class ProtectHubTests: XCTestCase {
         XCTAssertEqual(HubStub.requests.count, 7)
     }
 
+    /// However the quiet attempts end, the next fetch is the user's.
+    func testTheSpinnerIsBackAfterTheQuietAttempts() async throws {
+        for endsByHold in [false, true] {
+            let (hub, _, waits) = try makeUnreachedHub()
+            hub.isPopoverOpen = true
+            await hub.fetchCameras()
+            try await wait("first wait") { waits.delays.count == 1 }
+            HubStub.replies = ["10.0.0.1": .hang]
+            waits.finish()
+            try await wait("quiet attempt") { HubStub.requests.count == 2 }
+            XCTAssertFalse(hub.isLoading)
+
+            if endsByHold {
+                hub.holdStreams()
+            } else {
+                // What the sink does when the answer is in before the attempt
+                // gets to go on (the site is then asked about its PTZ cameras).
+                hub.releaseStreams()
+            }
+            hub.recompute()
+            XCTAssertTrue(hub.isLoading, "by hold: \(endsByHold)")
+            hub.cancelFetch()
+            hub.isPopoverOpen = false
+            waits.finish()
+            HubStub.reset()
+        }
+    }
+
+    /// Retry joins the attempt under way, and has to show that it does something.
+    func testRetryDuringAQuietAttemptShowsTheSpinner() async throws {
+        let (hub, _, waits) = try makeUnreachedHub()
+        hub.isPopoverOpen = true
+        await hub.fetchCameras()
+        try await wait("first wait") { waits.delays.count == 1 }
+        HubStub.replies = ["10.0.0.1": .hang]
+        waits.finish()
+        try await wait("quiet attempt") { HubStub.requests.count == 2 }
+        XCTAssertFalse(hub.isLoading)
+
+        let retry = Task { await hub.fetchCameras(forced: true) }
+        try await wait("spinner") { hub.isLoading }
+        XCTAssertEqual(HubStub.requests.count, 2)
+        hub.cancelFetch()
+        hub.isPopoverOpen = false
+        await retry.value
+    }
+
+    func testOpeningThePanelDoesNotSitOutALongWait() async throws {
+        let (hub, _, waits) = try makeUnreachedHub()
+        hub.needsCamerasInBackground = { true }
+        await hub.fetchCameras()
+        for attempt in 1...4 {
+            try await wait("wait \(attempt)") { waits.delays.count == attempt }
+            if attempt < 4 { waits.finish() }
+        }
+        hub.isPopoverOpen = true
+        waits.finish()
+        try await wait("new wait") { waits.delays.count == 5 }
+        XCTAssertEqual(waits.delays, [1, 2, 4, 8, 1])
+        hub.needsCamerasInBackground = { false }
+        hub.isPopoverOpen = false
+        waits.finish()
+    }
+
     func testWithThePanelClosedOnlyAMissingPinnedWindowKeepsAsking() async throws {
         let (hub, _, waits) = try makeUnreachedHub()
         await hub.fetchCameras()
@@ -549,6 +613,7 @@ private final class HubStub: URLProtocol {
         case ok(Data)
         case status(Int)
         case offline
+        case hang
     }
 
     private static let lock = NSLock()
@@ -582,6 +647,8 @@ private final class HubStub: URLProtocol {
         case .offline?:
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
+        case .hang?:
+            return  // until the request is cancelled
         case .ok(let data)?:      (status, body) = (200, data)
         case .status(let code)?:  (status, body) = (code, Data())
         case nil:                 (status, body) = (404, Data())

@@ -50,7 +50,12 @@ final class ProtectHub: ObservableObject {
     @Published private(set) var activity: [String: ActivityKind] = [:]
     /// Set by AppDelegate when the popover opens/closes so cells can pause players.
     @Published var isPopoverOpen = false {
-        didSet { if isPopoverOpen != oldValue { updateReconnects() } }
+        didSet {
+            guard isPopoverOpen != oldValue else { return }
+            // A long wait from before would outlast the panel's own attempt.
+            if isPopoverOpen { reconnects.keys.forEach(endReconnect) }
+            updateReconnects()
+        }
     }
     /// True while a camera is focused (single-camera view). Drives the popover
     /// header swap so the camera's own top bar replaces the grid header.
@@ -141,9 +146,8 @@ final class ProtectHub: ObservableObject {
             service.cleanupStreams()
             service.cleanupPinnedStreams()
             feeds.removeValue(forKey: id)?.stop()
-            reconnects.removeValue(forKey: id)?.cancel()
+            endReconnect(id)
             failedReconnects[id] = nil
-            quietFetches.remove(id)
             streamHolds[id] = nil
             services[id] = nil
             subscriptions[id] = nil
@@ -322,6 +326,11 @@ final class ProtectHub: ObservableObject {
     /// Fetches every site's camera list concurrently (each service coalesces
     /// and throttles on its own).
     func fetchCameras(forced: Bool = false) async {
+        // Someone asks for this one, also if it joins an attempt under way.
+        if !quietFetches.isEmpty {
+            quietFetches.removeAll()
+            recompute()
+        }
         let all = sites.compactMap { services[$0.id] }
         await withTaskGroup(of: Void.self) { group in
             for service in all {
@@ -407,8 +416,7 @@ final class ProtectHub: ObservableObject {
     }
 
     private func hold() {
-        reconnects.values.forEach { $0.cancel() }
-        reconnects.removeAll()
+        reconnects.keys.forEach(endReconnect)
         failedReconnects.removeAll()
         for siteID in services.keys where !isHeld(siteID) {
             streamHolds[siteID, default: StreamHold()].isHeld = true
@@ -426,7 +434,7 @@ final class ProtectHub: ObservableObject {
     }
 
     private func release(_ siteID: String) {
-        reconnects.removeValue(forKey: siteID)?.cancel()
+        endReconnect(siteID)
         failedReconnects[siteID] = nil
         guard isHeld(siteID) else { return recompute() }
         // First the fresh camera list, so the tiles that start know their state.
@@ -481,12 +489,20 @@ final class ProtectHub: ObservableObject {
             if isNeeded, reconnects[siteID] == nil {
                 if isHeld(siteID) { service.forgetFetchOutcome() }
                 reconnects[siteID] = Task { [weak self] in await self?.reconnect(siteID) }
-            } else if !isNeeded, let running = reconnects.removeValue(forKey: siteID) {
-                running.cancel()
-                quietFetches.remove(siteID)
-                if !isHeld(siteID) { failedReconnects[siteID] = nil }
+            } else if !isNeeded {
+                endReconnect(siteID)
             }
         }
+    }
+
+    /// The only way to call the attempts off: one cancelled during its fetch
+    /// returns without clearing up, and a site left in `quietFetches` would
+    /// never show a spinner again.
+    private func endReconnect(_ siteID: String) {
+        guard let running = reconnects.removeValue(forKey: siteID) else { return }
+        running.cancel()
+        quietFetches.remove(siteID)
+        if !isHeld(siteID) { failedReconnects[siteID] = nil }
     }
 
     /// Whether the console answered since the attempts began, for better or worse.
@@ -514,7 +530,7 @@ final class ProtectHub: ObservableObject {
             // One the user is waiting for keeps its spinner.
             if !isHeld(siteID), !service.isLoading { quietFetches.insert(siteID) }
             await service.fetchCameras()
-            // Whoever cancelled this took it off the books already.
+            // Whoever cancelled this cleared up (`endReconnect`).
             guard !Task.isCancelled else { return }
             quietFetches.remove(siteID)
             if hasAnswered(siteID) {
