@@ -1,0 +1,89 @@
+name: PR
+
+# The checks of a pull request: works out which apps it touches, runs their
+# suites (the same ci-*.yml files that run on pushes to `dev` and `main`), and
+# sums them up in one job, "PR gate".
+#
+# "PR gate" is the one check a branch rule should require. The suites are
+# skipped when a PR doesn't touch their app, so they can't be required
+# themselves. Renaming the gate job means updating that rule too.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Changed apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      macos: ${{ steps.paths.outputs.macos }}
+      dotnet: ${{ steps.paths.outputs.dotnet }}
+    steps:
+      # A pull request is checked out as its merge into the base branch, so
+      # the difference to the first parent is exactly what the PR changes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      # Keep the paths in step with the `push` filters in ci-macos.yml and
+      # ci-dotnet.yml. This file counts for both.
+      - name: Compare with the base branch
+        id: paths
+        shell: bash
+        run: |
+          touched() {
+            local rc=0
+            git diff --quiet --no-renames HEAD^1 HEAD -- .github/workflows/pr.yml "$@" || rc=$?
+            case "$rc" in
+              0) echo false ;;
+              1) echo true ;;
+              *) return "$rc" ;;
+            esac
+          }
+          macos="$(touched macos .github/workflows/ci-macos.yml .github/actions/macos-tools)"
+          dotnet="$(touched dotnet LICENSE .github/workflows/ci-dotnet.yml)"
+          printf 'macos=%s\ndotnet=%s\n' "$macos" "$dotnet" | tee -a "$GITHUB_OUTPUT"
+
+  macos:
+    name: macOS
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
+    uses: ./.github/workflows/ci-macos.yml
+
+  dotnet:
+    name: dotnet
+    needs: changes
+    if: needs.changes.outputs.dotnet == 'true'
+    uses: ./.github/workflows/ci-dotnet.yml
+
+  # Runs whatever happened above: GitHub counts a skipped required check as
+  # passed, so this job must never be skipped itself. It passes only when every
+  # suite that was needed succeeded and every other one was skipped; anything
+  # else (failed, cancelled, no answer from "Changed apps") fails.
+  gate:
+    name: PR gate
+    needs: [changes, macos, dotnet]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every suite this PR needs has passed
+        shell: bash
+        env:
+          MACOS: ${{ needs.changes.outputs.macos }}/${{ needs.macos.result }}
+          DOTNET: ${{ needs.changes.outputs.dotnet }}/${{ needs.dotnet.result }}
+        run: |
+          failed=0
+          check() {
+            case "$2" in
+              true/success) echo "$1: passed" ;;
+              false/skipped) echo "$1: not touched by this PR" ;;
+              *) echo "::error::$1: not passed (needed/result: $2)"; failed=1 ;;
+            esac
+          }
+          check macOS "$MACOS"
+          check dotnet "$DOTNET"
+          exit "$failed"

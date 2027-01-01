@@ -37,9 +37,7 @@ A lightweight tray/menu-bar app for viewing live camera feeds from one or more U
 - **Focus view** — click a camera for a single-feed view with fullscreen, fit/fill, mute, and snapshots
 - **PTZ control** — pan, tilt, and zoom PTZ cameras with the keyboard or on-screen controls
 - **Pinned windows** — float individual cameras in always-on-top windows
-- **Keep the panel open** — optionally the camera panel stays up as a movable window until you close it, instead of closing when you click elsewhere; it floats on top of the others, or on macOS can behave like an ordinary window (*Always on top* off)
-- **Fit all cameras** *(macOS, Linux)* — every camera visible at once, as large as the panel allows, in a window or fullscreen, or kept on a separate display as a wall monitor
-- **Activity highlights** *(macOS, Linux)* — cameras with motion, a detection or a doorbell ring stand out in the grid
+- **Keep the panel open** — optionally the camera panel stays up as a movable window on top of the others, until you close it, instead of closing when you click elsewhere
 - **Layout profiles** — per-profile camera visibility, size, and order (per-display on macOS)
 - **Global hotkey** — open the camera panel from anywhere
 - **Secondary-lens picture-in-picture** — e.g. the package camera on doorbells
@@ -48,6 +46,17 @@ A lightweight tray/menu-bar app for viewing live camera feeds from one or more U
 - **Quality of life** — first-run onboarding, launch at login, notify-only update checks, light/dark theming and accent colors, and a floating overlay mode on Hyprland (Linux)
 
 The two implementations track each other feature-for-feature; the remaining platform differences are listed in [docs/PARITY.md](docs/PARITY.md).
+
+## Coming in the next release
+
+Already in the development version, not in the downloads yet:
+
+- **Fit all cameras** — every camera visible at once, as large as the panel allows, in a window or fullscreen, or kept on a separate display as a wall monitor
+- **Activity highlights** — cameras with motion, a detection or a doorbell ring stand out in the grid
+- **Always on top** *(macOS)* — turn it off and a kept-open panel behaves like an ordinary window that others can cover
+- **Full domain names** *(macOS)* — connect to a controller by a name like `nvr.example.com`, also with its self-signed certificate
+- **Fix** — no more PTZ controls on third-party cameras that can't move
+- **Fix** *(macOS)* — pinned windows keep their size and place, also after unpinning, and their buttons react to the first click
 
 ## Repository layout
 
@@ -81,6 +90,10 @@ scripts/linux/run.sh
 scripts\windows\build.ps1
 scripts\windows\run.ps1
 ```
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how: branch from `dev`, and keep each pull request to one topic.
 
 ## License
 

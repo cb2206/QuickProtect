@@ -12,6 +12,8 @@ Click the camera icon in your menu bar to instantly see all your cameras in a re
 
 **On Windows or Linux?** QuickProtect ships there too — Windows via the [Microsoft Store](https://apps.microsoft.com/detail/9n7q858g3tk5) or the installer (not code-signed) on [GitHub Releases](https://github.com/cb2206/QuickProtect/releases), Linux as a tarball on the same releases. See the [.NET/Avalonia port](../dotnet/README.md).
 
+> This page describes the development version. What isn't in the downloads yet is listed under [Coming in the next release](../README.md#coming-in-the-next-release).
+
 ![QuickProtect](../docs/screenshots/appstore-1.png)
 
 ## Features
