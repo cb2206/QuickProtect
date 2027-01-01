@@ -9677,6 +9677,47 @@
         }
       }
     },
+    "The controller closed the stream.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Controller hat den Stream beendet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le contrôleur a fermé le flux."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El controlador cerró la transmisión."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De controller heeft de stream gesloten."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il controller ha chiuso lo stream."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O controlador encerrou a transmissão."
+          }
+        }
+      }
+    },
     "The controller didn't respond in time. Check that it's online and on the same network.": {
       "extractionState": "manual",
       "localizations": {
@@ -10206,6 +10247,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "O painel assume a forma da grade, sem faixas vazias ao redor das suas câmeras."
+          }
+        }
+      }
+    },
+    "The stream stopped sending video.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Stream sendet kein Video mehr."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le flux n'envoie plus de vidéo."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La transmisión dejó de enviar vídeo."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De stream verzendt geen video meer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo stream non invia più video."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A transmissão parou de enviar vídeo."
           }
         }
       }

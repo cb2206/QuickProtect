@@ -151,6 +151,17 @@ final class ProtectServiceTests: XCTestCase {
         subscription.cancel()
     }
 
+    func testTransientFailures() {
+        typealias Svc = ProtectService
+        for code in [URLError.Code.notConnectedToInternet, .timedOut, .cannotConnectToHost, .networkConnectionLost] {
+            XCTAssertTrue(Svc.isTransient(URLError(code)), "\(code)")
+        }
+        for status in [429, 500, 503] { XCTAssertTrue(Svc.isTransient(Svc.APIError.http(status, "")), "\(status)") }
+        for status in [401, 403, 404] { XCTAssertFalse(Svc.isTransient(Svc.APIError.http(status, "")), "\(status)") }
+        XCTAssertFalse(Svc.isTransient(URLError(.badURL)))
+        XCTAssertFalse(Svc.isTransient(Svc.APIError.notJSON("")))
+    }
+
     func testFetchFailureClassification() {
         let cancelled = URLError(.cancelled)
         let offline = URLError(.cannotConnectToHost)

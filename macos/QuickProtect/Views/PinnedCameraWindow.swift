@@ -101,6 +101,19 @@ final class PinnedWindowManager {
         }
     }
 
+    /// The Mac is about to sleep: stop every stream, as for a new connection.
+    func suspendForSleep() {
+        for controller in controllers.values { controller.suspendForConnectionChange() }
+    }
+
+    /// Reconnect the windows (of one site) that aren't streaming: after sleep,
+    /// and again when a site's console is found to be reachable.
+    func resumeAfterSleep(siteID: String? = nil) {
+        for controller in controllers.values where siteID == nil || controller.siteID == siteID {
+            controller.resumeAfterSleep()
+        }
+    }
+
     /// Tear down every window (app termination). Persistence is left intact so
     /// the windows reopen on next launch; the server-side allocations are freed.
     func closeAll() {
@@ -335,6 +348,11 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
     func resumeAfterConnectionChange() {
         recovery.recovered()
         reconnect()
+    }
+
+    func resumeAfterSleep() {
+        guard connectedQuality == nil else { return }
+        resumeAfterConnectionChange()
     }
 
     // MARK: Recovery
