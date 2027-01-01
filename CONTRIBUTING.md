@@ -21,7 +21,9 @@ implementations of the same app, and features are meant to exist in both. You
 don't have to write both: a macOS-only pull request is welcome, just say so in
 the description. The same goes for Windows/Linux only.
 [docs/PARITY.md](docs/PARITY.md) tracks where the two stand, so please update
-it when you add or change a feature.
+it when you add or change a feature. List what users will notice under "Coming
+in the next release" in the [README](README.md) too: "Features" there only holds
+what is already released.
 
 ## Checks
 
