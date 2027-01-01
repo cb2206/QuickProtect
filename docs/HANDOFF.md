@@ -158,11 +158,14 @@ Bumping FFmpeg means updating the pinned tag + checksums in both
 - Dependabot NuGet PRs can fail CI with NU1004 when they touch a `src/`
   project: regenerate every lock file on the PR branch with
   `dotnet restore QuickProtect.sln --force-evaluate` (no `-r`) and commit.
-- Before the next release, check Avalonia 12.2.2 by hand (it changed windowing
-  and rendering code no test covers). Linux/Hyprland: tooltips and menus,
-  moving and resizing the panel, saved positions of pinned windows, the tray
-  icon. Windows: smooth video on the wall monitor, resizing, and a panel hidden
-  while fullscreen (does `MainWindow.OpenedAsWindow` still need its reset?).
+- Avalonia 12.2.2 changed windowing and rendering code no test covers.
+  Windows was checked on 2027-01-01 (ARM64 VM, one display) with simulated
+  input and measurements against 12.1.6: no regression, and
+  `MainWindow.OpenedAsWindow` still needs its reset. Nobody watched it: how
+  smooth the wall monitor looks and flicker while resizing were only
+  measured. Linux/Hyprland is still to be checked by hand before the next
+  release: tooltips and menus, moving and resizing the panel, saved positions
+  of pinned windows, the tray icon.
 - Native Wayland (issue #4): branch `spike/avalonia-wayland` adds
   `Avalonia.Wayland` behind `QUICKPROTECT_WAYLAND=1` with
   `UseWaylandWithFallback()`. Untested on Linux; the checklist in the issue

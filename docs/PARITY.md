@@ -391,8 +391,9 @@ Verified on Windows 11 with one display, 2026-12-26:
   (`WM_ENTERSIZEMOVE`, `WM_EXITSIZEMOVE`; `WindowsSizeMove`). The panel is shaped
   and saved only afterwards.
 - **Hidden while fullscreen**: such a window reports fullscreen again when it is
-  next shown, although it has its normal size (Avalonia 12.1.6). The panel
-  resets that (`MainWindow.OpenedAsWindow`).
+  next shown, although it has its normal size (Avalonia 12.1.6, and still
+  12.2.2, checked 2027-01-01 with the reset disabled). The panel resets that
+  (`MainWindow.OpenedAsWindow`).
 
 ## Distribution
 
