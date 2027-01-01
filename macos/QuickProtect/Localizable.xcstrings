@@ -6643,6 +6643,47 @@
         }
       }
     },
+    "Notifications use the notification sound of your Mac, live windows its alert sound.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mitteilungen verwenden den Mitteilungston deines Mac, Live-Fenster den Warnton."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les notifications utilisent le son de notification de votre Mac, les fenêtres en direct son son d'alerte."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las notificaciones usan el sonido de notificación de tu Mac y las ventanas en directo, el de alerta."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meldingen gebruiken het meldingsgeluid van je Mac, livevensters het waarschuwingsgeluid."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le notifiche usano il suono di notifica del Mac, le finestre in diretta il suono di avviso."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As notificações usam o som de notificação do seu Mac, e as janelas ao vivo, o som de alerta."
+          }
+        }
+      }
+    },
     "Off": {
       "extractionState": "manual",
       "localizations": {

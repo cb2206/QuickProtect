@@ -42,31 +42,21 @@ final class LiveAlertRulesTests: XCTestCase {
     func testAShortDetectionStaysLongEnoughToLookUp() {
         var timing = LiveAlertTiming()
         timing.begin("e", now: start)
-        timing.hear("e", isOver: true, now: at(3))
+        timing.end("e", now: at(3))
         XCTAssertEqual(timing.closesAt, at(20))
     }
 
     func testStaysWhileTheDetectionLastsAndALittleLonger() {
         var timing = LiveAlertTiming()
         timing.begin("e", now: start)
-        XCTAssertEqual(timing.closesAt, at(120))   // if the end never arrives
-        timing.hear("e", isOver: false, now: at(60))
-        XCTAssertEqual(timing.closesAt, at(180))
-        timing.hear("e", isOver: true, now: at(70))
+        XCTAssertEqual(timing.closesAt, at(300))   // if the end never arrives
+        timing.end("e", now: at(70))
         XCTAssertEqual(timing.closesAt, at(80))
-    }
-
-    func testAnEndlessDetectionClosesAfterAWhile() {
-        var timing = LiveAlertTiming()
-        timing.begin("e", now: start)
-        for second in stride(from: 30.0, through: 600, by: 30) { timing.hear("e", isOver: false, now: at(second)) }
-        XCTAssertEqual(timing.closesAt, at(300))
     }
 
     func testARingIsOverAtOnce() {
         var timing = LiveAlertTiming()
         timing.begin("e", isMoment: true, now: start)
-        timing.hear("e", isOver: false, now: at(5))
         XCTAssertEqual(timing.closesAt, at(20))
     }
 
@@ -74,11 +64,10 @@ final class LiveAlertRulesTests: XCTestCase {
         var timing = LiveAlertTiming()
         timing.begin("e1", now: start)
         timing.begin("e2", now: at(15))
-        timing.hear("e1", isOver: true, now: at(18))
-        XCTAssertEqual(timing.closesAt, at(135))
-        timing.hear("other", isOver: false, now: at(90))
-        XCTAssertEqual(timing.closesAt, at(135))
-        timing.hear("e2", isOver: true, now: at(20))
+        timing.end("e1", now: at(18))
+        timing.end("other", now: at(19))
+        XCTAssertEqual(timing.closesAt, at(315))
+        timing.end("e2", now: at(20))
         XCTAssertEqual(timing.closesAt, at(35))
     }
 }

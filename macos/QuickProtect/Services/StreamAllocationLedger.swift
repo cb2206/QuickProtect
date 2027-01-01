@@ -20,13 +20,14 @@ final class StreamAllocationLedger: @unchecked Sendable {
     enum Owner: Sendable {
         /// The popover's grid, focus view and secondary-lens PiP.
         case popover
-        /// A pinned floating window.
+        /// A floating window, pinned or an alert's. Counted: one can open for
+        /// a camera while the request of a closed one is still on its way.
         case pinned
     }
 
     private let lock = NSLock()
     private var popover: Set<String> = []   // guarded by `lock`
-    private var pinned: Set<String> = []    // guarded by `lock`
+    private var pinned: [String: Int] = [:] // guarded by `lock`
     private var creating: [String: Int] = [:] // guarded by `lock`
     private var deferred: Set<String> = []  // guarded by `lock`
 
@@ -79,7 +80,7 @@ final class StreamAllocationLedger: @unchecked Sendable {
         let keys: Set<String>
         switch owner {
         case .popover: keys = popover; popover.removeAll()
-        case .pinned:  keys = pinned; pinned.removeAll()
+        case .pinned:  keys = Set(pinned.keys); pinned.removeAll()
         }
         return keys.sorted().filter(dueNow)
     }
@@ -89,19 +90,22 @@ final class StreamAllocationLedger: @unchecked Sendable {
     private func insert(_ key: String, for owner: Owner) {
         switch owner {
         case .popover: popover.insert(key)
-        case .pinned:  pinned.insert(key)
+        case .pinned:  pinned[key, default: 0] += 1
         }
     }
 
     private func remove(_ key: String, for owner: Owner) -> Bool {
         switch owner {
         case .popover: return popover.remove(key) != nil
-        case .pinned:  return pinned.remove(key) != nil
+        case .pinned:
+            guard let holders = pinned[key] else { return false }
+            pinned[key] = holders > 1 ? holders - 1 : nil
+            return true
         }
     }
 
     private func dueNow(_ key: String) -> Bool {
-        if popover.contains(key) || pinned.contains(key) { return false }
+        if popover.contains(key) || pinned[key] != nil { return false }
         if creating[key] != nil {
             deferred.insert(key)
             return false
@@ -110,7 +114,7 @@ final class StreamAllocationLedger: @unchecked Sendable {
     }
 
     private func takeDeferredIfUnheld(_ key: String) -> Bool {
-        if creating[key] != nil || popover.contains(key) || pinned.contains(key) { return false }
+        if creating[key] != nil || popover.contains(key) || pinned[key] != nil { return false }
         return deferred.remove(key) != nil
     }
 }

@@ -1546,6 +1546,13 @@ for _k, (_de, _fr, _es, _nl, _it, _pt) in _grid.items():
 _alerts = {
     "Close": ("Schließen", "Fermer", "Cerrar", "Sluiten", "Chiudi", "Fechar"),
     "Live video": ("Live-Video", "Vidéo en direct", "Vídeo en directo", "Livevideo", "Video in diretta", "Vídeo ao vivo"),
+    "Notifications use the notification sound of your Mac, live windows its alert sound.":
+        ("Mitteilungen verwenden den Mitteilungston deines Mac, Live-Fenster den Warnton.",
+         "Les notifications utilisent le son de notification de votre Mac, les fenêtres en direct son son d'alerte.",
+         "Las notificaciones usan el sonido de notificación de tu Mac y las ventanas en directo, el de alerta.",
+         "Meldingen gebruiken het meldingsgeluid van je Mac, livevensters het waarschuwingsgeluid.",
+         "Le notifiche usano il suono di notifica del Mac, le finestre in diretta il suono di avviso.",
+         "As notificações usam o som de notificação do seu Mac, e as janelas ao vivo, o som de alerta."),
     "Live windows open at": ("Live-Fenster öffnen sich", "Position des fenêtres en direct", "Posición de las ventanas en directo", "Plek van livevensters", "Posizione delle finestre in diretta", "Posição das janelas ao vivo"),
     "They close by themselves shortly after the detection, but not while the pointer is over them.":
         ("Sie schließen sich kurz nach der Erkennung von selbst, aber nicht, solange der Mauszeiger darüber ist.",

@@ -122,8 +122,16 @@ final class PinnedWindowTests: XCTestCase {
         /// Lets SwiftUI apply state changes and lay out.
         func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
 
-        /// The pointer enters the window, which shows the toolbar.
+        /// The pointer enters the window, which shows the toolbar. On a busy
+        /// machine that can take more than one settling.
         func hover() throws {
+            for _ in 0..<10 {
+                try enter()
+                if !panel.startsDrag(at: PinnedWindowTests.closeButton) { return }
+            }
+        }
+
+        private func enter() throws {
             let host = try XCTUnwrap(panel.contentView)
             for area in host.trackingAreas {
                 let event = try XCTUnwrap(NSEvent.enterExitEvent(
@@ -153,7 +161,8 @@ final class PinnedWindowTests: XCTestCase {
     }
 
     // Window coordinates (origin bottom left) in the 640x360 window.
-    private let closeButton = NSPoint(x: 618, y: 338)
+    private static let closeButton = NSPoint(x: 618, y: 338)
+    private var closeButton: NSPoint { Self.closeButton }
     private let snapshotButton = NSPoint(x: 593, y: 338)
     private let grip = NSPoint(x: 624, y: 16)
     private let nameLabel = NSPoint(x: 40, y: 340)

@@ -111,6 +111,36 @@ final class PinnedWindowSleepTests: XCTestCase {
         XCTAssertEqual(settings.pinnedCameras(), [PinnedCameraState(cameraId: "cam1", frame: resized)])
         withExtendedLifetime(hub) {}
     }
+
+    /// An alert's window for a camera that isn't pinned.
+    func testAnAlertsWindowGivesItsStreamBack() async throws {
+        try await wait("local port") { (listener.port?.rawValue ?? 0) != 0 }
+        ConsoleStub.streamPort = listener.port?.rawValue ?? 0
+        let site = settings.sites[0]
+        site.ipAddress = "10.0.0.1"
+        site.apiKey = "k"
+        let pins = CertificateTrust.Store(defaults: try XCTUnwrap(UserDefaults(suiteName: pinSuite)))
+        let service = ProtectService(settings: site, siteID: site.id, urlProtocolClasses: [ConsoleStub.self],
+                                     certificateStore: pins)
+        let camera = try JSONDecoder().decode(
+            Camera.self, from: Data(#"{"id":"cam1","name":"Front Door","state":"CONNECTED"}"#.utf8))
+        let alert = CameraAlert(eventID: "e", camera: camera, kind: .person, startedAt: Date())
+        let manager = LiveAlertManager(settings: settings)
+        defer { manager.closeAll() }
+
+        manager.show(alert, service: service)
+        try await wait("stream") { ConsoleStub.streamCalls == ["POST"] }
+        try await Task.sleep(for: .milliseconds(200))
+        manager.close("cam1")
+        try await wait("release") { ConsoleStub.streamCalls == ["POST", "DELETE"] }
+
+        // Closed while the console is still answering.
+        ConsoleStub.answerDelay = 0.3
+        manager.show(alert, service: service)
+        try await wait("second stream") { ConsoleStub.streamCalls == ["POST", "DELETE", "POST"] }
+        manager.close("cam1")
+        try await wait("second release") { ConsoleStub.streamCalls == ["POST", "DELETE", "POST", "DELETE"] }
+    }
 }
 
 // MARK: - Stub console
@@ -132,8 +162,15 @@ private final class ConsoleStub: URLProtocol {
         lock.lock(); defer { lock.unlock() }; return _streamCalls
     }
 
+    /// How long a stream request waits for its answer.
+    nonisolated(unsafe) private static var _answerDelay: TimeInterval = 0
+    static var answerDelay: TimeInterval {
+        get { lock.lock(); defer { lock.unlock() }; return _answerDelay }
+        set { lock.lock(); _answerDelay = newValue; lock.unlock() }
+    }
+
     static func reset() {
-        lock.lock(); _streamPort = 0; _streamCalls = []; lock.unlock()
+        lock.lock(); _streamPort = 0; _streamCalls = []; _answerDelay = 0; lock.unlock()
     }
 
     override static func canInit(with request: URLRequest) -> Bool { true }
@@ -150,6 +187,7 @@ private final class ConsoleStub: URLProtocol {
             Self._streamCalls.append(request.httpMethod ?? "")
             let port = Self._streamPort
             Self.lock.unlock()
+            Thread.sleep(forTimeInterval: Self.answerDelay)
             let stream = "rtsps://127.0.0.1:\(port)/stream"
             (status, body) = (200, #"{"high":"\#(stream)","medium":"\#(stream)","low":"\#(stream)"}"#)
         } else if url.path.hasSuffix("/integration/v1/cameras") {

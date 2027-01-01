@@ -25,6 +25,9 @@ final class LiveAlertManager {
     private let pointer: () -> NSPoint
     private let area: () -> NSRect
     private var clock: Task<Void, Never>?
+    /// An alert can come after its detection has ended, when the camera list
+    /// was still missing.
+    private var ended = RecentIDs(capacity: 64)
     /// Stays the same while windows are open: the main screen changes with
     /// every click on another one, and they must not jump after it.
     private var currentArea: NSRect?
@@ -61,8 +64,9 @@ final class LiveAlertManager {
     func show(_ alert: CameraAlert, siteName: String? = nil, service: ProtectService) -> Bool {
         let cameraID = alert.camera.id
         let caption = [alert.kind.label, alert.camera.name, siteName].compactMap { $0 }.joined(separator: " · ")
+        let isMoment = alert.kind == .ring || ended.contains(alert.eventID)
         if let entry = entry(cameraID) {
-            entry.timing.begin(alert.eventID, isMoment: alert.kind == .ring, now: now())
+            entry.timing.begin(alert.eventID, isMoment: isMoment, now: now())
             entry.controller.setCaption(caption)
             return false
         }
@@ -82,7 +86,7 @@ final class LiveAlertManager {
         let entry = Entry(controller: PinnedCameraController(
             camera: alert.camera, service: service, settings: settings, cascadeIndex: 0, alert: options,
             onClose: { [weak self] in self?.close($0) }))
-        entry.timing.begin(alert.eventID, isMoment: alert.kind == .ring, now: now())
+        entry.timing.begin(alert.eventID, isMoment: isMoment, now: now())
         entries.append(entry)
         arrange()
         entry.controller.show()
@@ -96,7 +100,9 @@ final class LiveAlertManager {
 
     /// Every message about a camera event, for how long the window stays.
     func hear(_ detection: CameraDetection) {
-        entry(detection.cameraID)?.timing.hear(detection.eventID, isOver: detection.phase == .ended, now: now())
+        guard detection.phase == .ended else { return }
+        ended.insert(detection.eventID)
+        entry(detection.cameraID)?.timing.end(detection.eventID, now: now())
     }
 
     // MARK: - Closing
@@ -150,6 +156,8 @@ final class LiveAlertManager {
     func screensChanged() {
         guard !entries.isEmpty else { return }
         currentArea = area()
+        // macOS has moved windows itself; those the user placed may be gone, too.
+        for entry in entries { entry.isStacked = true }
         arrange()
     }
 

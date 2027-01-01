@@ -23,7 +23,9 @@ extension SettingsView {
                 }
                 AuroraSettingsRow(
                     String(localized: "Play a sound"),
-                    hint: String(localized: "Uses the notification sound of your Mac."),
+                    hint: settings.usesAlertMode(.liveVideo)
+                        ? String(localized: "Notifications use the notification sound of your Mac, live windows its alert sound.")
+                        : String(localized: "Uses the notification sound of your Mac."),
                     isLast: !settings.usesAlertMode(.liveVideo),
                     labelExpands: true
                 ) {

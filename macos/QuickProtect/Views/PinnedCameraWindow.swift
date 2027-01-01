@@ -295,7 +295,9 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
     func setCaption(_ caption: String) { streamState.caption = caption }
 
     /// A still to look at until the video starts.
-    func setPlaceholder(_ image: NSImage) { streamState.placeholder = image }
+    func setPlaceholder(_ image: NSImage) {
+        if !client.hasFrame { streamState.placeholder = image }
+    }
 
     func show() {
         panel.orderFrontRegardless()
@@ -453,6 +455,7 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
 
     private func streamRecovered() {
         recovery.recovered()
+        streamState.placeholder = nil
         streamState.isFailed = false
         streamState.reason = nil
     }

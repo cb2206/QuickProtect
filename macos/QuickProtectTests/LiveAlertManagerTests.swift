@@ -90,9 +90,16 @@ final class LiveAlertManagerTests: XCTestCase {
         end("door")
         let frame = try XCTUnwrap(manager.panel(for: "door")).frame
         pointer = NSPoint(x: frame.midX, y: frame.midY)
-        pass(300)
+        pass(LiveAlertTiming.minimum + LiveAlertTiming.pointerHold - 1)
         XCTAssertEqual(manager.openCameras, ["door"])
-        pass(LiveAlertTiming.pointerHold)
+        pass(1)
+        XCTAssertEqual(manager.openCameras, [])
+    }
+
+    func testAnAlertAfterTheEndOfItsDetectionClosesSoon() throws {
+        end("door")
+        manager.show(try alert("door"), service: service)
+        pass(LiveAlertTiming.minimum)
         XCTAssertEqual(manager.openCameras, [])
     }
 
@@ -128,6 +135,7 @@ final class LiveAlertManagerTests: XCTestCase {
         area = area.insetBy(dx: 50, dy: 50)   // another screen became the main one
         manager.arrange()
         XCTAssertEqual(try XCTUnwrap(manager.panel(for: "door")).frame, frame)
+        try XCTUnwrap(manager.panel(for: "door")).setFrameOrigin(NSPoint(x: area.minX + 40, y: area.minY + 200))
         manager.screensChanged()
         XCTAssertEqual(try XCTUnwrap(manager.panel(for: "door")).frame.maxX, area.maxX - AlertCorner.margin)
     }

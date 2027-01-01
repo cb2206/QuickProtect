@@ -453,7 +453,11 @@ final class ProtectService: NSObject, ObservableObject {
         let owner: StreamAllocationLedger.Owner = pinned ? .pinned : .popover
 
         allocations.beginCreate(key)
-        let first = await postRtspStream(for: camera, quality: quality)
+        // A window can close at any moment, an alert's by itself. Its request is
+        // still seen through: aborted, it could leave an allocation nobody knows of.
+        let first = pinned
+            ? await Task { await postRtspStream(for: camera, quality: quality) }.value
+            : await postRtspStream(for: camera, quality: quality)
         var (outcome, allocated) = (first.outcome, first.allocated)
         // The panel-open burst (camera list, one POST per tile, placeholder
         // snapshots) can brush the controller's 10 req/s limit. A tile whose
