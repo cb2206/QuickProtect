@@ -89,6 +89,12 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(wallMonitorDisplay, forKey: Keys.wallMonitorDisplay) }
     }
 
+    /// Whether links into the Protect web UI open at the console's local
+    /// address (default) or at unifi.ui.com (see `protectURL(_:on:)`).
+    @Published var browserTarget: BrowserTarget {
+        didSet { defaults.set(browserTarget.rawValue, forKey: Keys.browserTarget) }
+    }
+
     /// Bottom-left corner (screen coordinates) where a kept-open panel was last
     /// left; nil until it has been shown once in that mode.
     var panelOrigin: NSPoint? {
@@ -239,6 +245,7 @@ final class AppSettings: ObservableObject {
         static let highlightActivity = "unifi.highlightActivity"
         static let wallMonitorDisplay = "unifi.wallMonitorDisplay"
         static let panelOrigin = "unifi.panelOrigin"
+        static let browserTarget = "unifi.browserTarget"
         static let lastPromotedUpdateVersion = "unifi.lastPromotedUpdateVersion"
     }
 
@@ -288,6 +295,7 @@ final class AppSettings: ObservableObject {
         shapePanelToGrid = defaults.object(forKey: Keys.shapePanelToGrid) as? Bool ?? true
         highlightActivity = defaults.object(forKey: Keys.highlightActivity) as? Bool ?? true
         wallMonitorDisplay = defaults.string(forKey: Keys.wallMonitorDisplay)
+        browserTarget = BrowserTarget(rawValue: defaults.string(forKey: Keys.browserTarget) ?? "") ?? .local
         activeProfileID = defaults.string(forKey: Keys.activeProfileID) ?? Self.defaultProfileID
         migrateLayoutProfilesIfNeeded()
         sites = loadSites()

@@ -13,6 +13,7 @@ extension SettingsView {
             // Re-created per site so field and test state never carry over.
             SiteConnectionSection(site: selectedSite, settings: settings, hub: service)
                 .id(selectedSite.id)
+            CameraLinksSection(settings: settings)
 
             AuroraSettingsSection(String(localized: "Streams")) {
                 AuroraSettingsRow(
