@@ -9,6 +9,25 @@ final class StreamTiersTests: XCTestCase {
         return tiers
     }
 
+    func testAStoppedStreamHandsBackItsQualityOnce() {
+        var tiers = playing(.low)
+        XCTAssertEqual(tiers.stop(), .low)
+        XCTAssertFalse(tiers.uses(.low))
+        XCTAssertNil(tiers.stop())
+    }
+
+    /// The stream died while a switch was warming up: the switch decides
+    /// nothing any more, and its allocation can go.
+    func testStoppingSupersedesASwitch() {
+        var tiers = playing(.low)
+        let id = tiers.beginSwitch(to: .high)
+        XCTAssertEqual(tiers.stop(), .low)
+        XCTAssertFalse(tiers.isNewest(id))
+        XCTAssertFalse(tiers.allocated(id, requested: .high, served: .high))
+        XCTAssertFalse(tiers.uses(.high))
+        XCTAssertNil(tiers.finishSwitch(id, adopted: nil))
+    }
+
     func testAFinishedSwitchFreesTheOldQuality() {
         var tiers = playing(.low)
         let id = tiers.beginSwitch(to: .medium)
