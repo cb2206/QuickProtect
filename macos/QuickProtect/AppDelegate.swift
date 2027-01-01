@@ -148,6 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Instantiate before the first fetch so the manager's camera-list
         // subscription is in place to restore persisted pins when cameras load.
         appState.pinnedWindows = pinnedWindows
+        service.needsCamerasInBackground = { [weak self] in self?.pinnedWindows.hasMissingWindows ?? false }
         sleepMonitor = SleepWakeMonitor(onSleep: { [weak self] in self?.suspendStreamsForSleep() },
                                         onWake: { [weak self] in self?.resumeStreamsAfterWake() })
         siteReconnectedSubscription = service.siteReconnected
