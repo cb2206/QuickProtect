@@ -62,6 +62,25 @@ public class CameraJsonTests
         Assert.True(cam.CanZoom);
     }
 
+    [Theory]
+    // Protect reports ratio 22 with empty steps for every third-party (ONVIF)
+    // camera, including fixed ones: no PTZ controls for those.
+    [InlineData("false", 22, "null", false, false)]
+    [InlineData("false", 3, "1000", true, true)]
+    [InlineData("true", 22, "null", true, true)]
+    public void Placeholder_zoom_ratio_is_not_a_zoom_lens(
+        string isPtz, int ratio, string maxStep, bool expectPtz, bool expectZoom)
+    {
+        var json = $$"""
+        { "id": "cam1", "name": "Garage", "state": "CONNECTED",
+          "featureFlags": { "isPtz": {{isPtz}}, "canOpticalZoom": false,
+            "zoom": { "ratio": {{ratio}}, "steps": { "min": null, "max": {{maxStep}}, "step": null } } } }
+        """;
+        var cam = JsonSerializer.Deserialize<Camera>(json)!;
+        Assert.Equal(expectPtz, cam.IsPtz);
+        Assert.Equal(expectZoom, cam.CanZoom);
+    }
+
     [Fact]
     public void Missing_fields_do_not_throw()
     {

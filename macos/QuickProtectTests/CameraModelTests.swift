@@ -85,6 +85,42 @@ final class CameraModelTests: XCTestCase {
         XCTAssertTrue(camera.canZoom, "zoom.ratio > 1 should set canZoom")
     }
 
+    func testDecodeThirdPartyPlaceholderZoomIsNotPtz() throws {
+        // Protect reports ratio 22 with empty steps for every third-party
+        // (ONVIF) camera, including fixed ones.
+        let camera = try decodeCamera(isPtz: false, ratio: 22, maxStep: "null")
+        XCTAssertFalse(camera.isPtz, "a placeholder ratio must not show PTZ controls")
+        XCTAssertFalse(camera.canZoom)
+    }
+
+    func testDecodeZoomStepsWithoutPtzIsZoom() throws {
+        let camera = try decodeCamera(isPtz: false, ratio: 3, maxStep: "1000")
+        XCTAssertTrue(camera.canZoom)
+    }
+
+    func testDecodeThirdPartyPtzKeepsZoom() throws {
+        let camera = try decodeCamera(isPtz: true, ratio: 22, maxStep: "null")
+        XCTAssertTrue(camera.isPtz)
+        XCTAssertTrue(camera.canZoom)
+    }
+
+    private func decodeCamera(isPtz: Bool, ratio: Int, maxStep: String) throws -> Camera {
+        let json = """
+        {
+            "id": "cam1",
+            "name": "Garage",
+            "state": "CONNECTED",
+            "channels": [],
+            "featureFlags": {
+                "isPtz": \(isPtz),
+                "canOpticalZoom": false,
+                "zoom": { "ratio": \(ratio), "steps": { "min": null, "max": \(maxStep), "step": null } }
+            }
+        }
+        """
+        return try JSONDecoder().decode(Camera.self, from: Data(json.utf8))
+    }
+
     func testDecodeZoomRatioOneIsNotZoom() throws {
         // Fixed-lens cameras report zoom.ratio = 1 with null steps.
         let json = """
