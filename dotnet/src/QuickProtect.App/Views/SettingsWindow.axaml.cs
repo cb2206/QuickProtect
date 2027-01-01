@@ -10,7 +10,7 @@ public partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
-        Icon = ApertureIcon.Create(64);
+        Icon = ApertureIcon.CreateForWindow();
         // Hyprland would tile Settings beside the floating panel overlay; float it
         // centered above, like the panel.
         if (Platform.Hyprland.IsRunning)

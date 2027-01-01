@@ -60,7 +60,7 @@ dotnet/
                    ISecretStore, ILaunchAtLogin, UpdateChecker, AppPaths, Log
     QuickProtect.App/              # Avalonia desktop app
       Program.cs, App.axaml(.cs)   # tray agent shell (≈ AppDelegate)
-      ApertureIcon.cs              # the tray mark, drawn at runtime
+      ApertureIcon.cs              # the tray and window icons, drawn at runtime
       Platform/                    # global hotkey, launch-at-login, image clipboard, Hyprland,
                                    # display sleep
       Services/    PinnedWindowManager, SnapshotService, WallMonitorController
@@ -111,7 +111,7 @@ dotnet run --project src/QuickProtect.App          # host-arch build
 dotnet publish src/QuickProtect.App -c Release -r win-x64 --self-contained
 ```
 
-Or use the repo scripts, which build, replace any running instance, and launch:
+Or use the repo scripts, which build, launch and replace any running instance:
 `scripts\windows\run.ps1` (Windows) / `scripts/linux/run.sh` (Linux), from the
 repo root.
 

@@ -51,7 +51,7 @@ public partial class PinnedCameraWindow : Window
         CameraId = cameraId;
         InitializeComponent();
         AspectRatio = PinnedWindowGeometry.FallbackAspect;
-        Icon = ApertureIcon.Create(64);
+        Icon = ApertureIcon.CreateForWindow();
 
         // Persist position/size as the user moves or resizes.
         PositionChanged += (_, _) => FrameChanged?.Invoke(this);

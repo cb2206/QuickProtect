@@ -7,6 +7,6 @@ public partial class OnboardingWindow : Window
     public OnboardingWindow()
     {
         InitializeComponent();
-        Icon = ApertureIcon.Create(64);
+        Icon = ApertureIcon.CreateForWindow();
     }
 }

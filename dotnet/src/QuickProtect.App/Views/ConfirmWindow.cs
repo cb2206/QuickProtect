@@ -14,6 +14,7 @@ public sealed class ConfirmWindow : Window
     private ConfirmWindow(string title, string message, string confirm)
     {
         Title = "QuickProtect";
+        Icon = ApertureIcon.CreateForWindow();
         SizeToContent = SizeToContent.WidthAndHeight;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

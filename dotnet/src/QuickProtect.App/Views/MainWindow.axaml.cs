@@ -17,7 +17,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        Icon = ApertureIcon.Create(64);
+        Icon = ApertureIcon.CreateForWindow();
         // Hyprland: a floating overlay instead of a focus-dismissed popover
         // (see Platform/Hyprland.cs for why focus loss can't be trusted there).
         if (IsOverlay) Hyprland.FloatWindow(this);

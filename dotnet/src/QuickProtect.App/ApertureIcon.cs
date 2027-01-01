@@ -8,22 +8,32 @@ namespace QuickProtect.App;
 
 /// <summary>
 /// Draws the Aurora aperture mark (outer ring + quick-shutter top arc + inner lens)
-/// at runtime and wraps it as a <see cref="WindowIcon"/> for the tray — a port of
+/// at runtime and wraps it as a <see cref="WindowIcon"/> — a port of
 /// the macOS <c>makeApertureTemplate</c>, so no binary icon asset is shipped.
 /// </summary>
 public static class ApertureIcon
 {
-    public static WindowIcon Create(int size = 32)
+    /// <summary>The bare white mark, for the tray.</summary>
+    public static WindowIcon Create(int size = 32) => Draw(size, tile: false);
+
+    /// <summary>The mark on a dark tile: a title bar can be light or dark.</summary>
+    public static WindowIcon CreateForWindow(int size = 64) => Draw(size, tile: true);
+
+    private static readonly IBrush TileBrush = new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x1E)).ToImmutable();
+
+    private static WindowIcon Draw(int size, bool tile)
     {
         var pixel = new PixelSize(size, size);
         var dpi = new Vector(96, 96);
         using var rtb = new RenderTargetBitmap(pixel, dpi);
         using (var ctx = rtb.CreateDrawingContext())
         {
+            if (tile) ctx.DrawRectangle(TileBrush, null, new Rect(0, 0, size, size), size * 0.22, size * 0.22);
+
             var stroke = Brushes.White;
             var pen = new Pen(stroke, Math.Max(1.0, size * 0.10)) { LineCap = PenLineCap.Round };
 
-            var inset = Math.Max(1.0, size * 0.10);
+            var inset = Math.Max(1.0, size * (tile ? 0.20 : 0.10));
             var bounds = new Rect(inset, inset, size - 2 * inset, size - 2 * inset);
             var center = bounds.Center;
 
