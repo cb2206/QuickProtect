@@ -69,6 +69,8 @@ extension AppDelegate {
         guard AppSettings.shared.highlightActivity, service.gridState == .cameras,
               let panel, panel.isVisible, panel.attachedSheet == nil, panel.occlusionState.contains(.visible),
               panel.level.rawValue >= NSWindow.Level.floating.rawValue else { return false }
+        // After sleep the tile is there before its picture is.
+        guard service.service(forCameraID: cameraID).map({ service.isHeld($0.siteID) }) != true else { return false }
         return appState.gridViewport?.shows(cameraID, scrolledBy: appState.gridScrollOffset) ?? false
     }
 
@@ -77,6 +79,7 @@ extension AppDelegate {
     /// Brings the panel forward with this camera enlarged, also when the
     /// layout or a search hides it. The grid takes the request once it has the camera.
     func openCamera(_ cameraID: String) {
+        sleepMonitor?.userIsPresent()
         service.focusRequest = .init(cameraID: cameraID)
         if let panel, panel.isVisible {
             panel.makeKeyAndOrderFront(nil)

@@ -276,44 +276,64 @@ final class ActivityFeed: ObservableObject {
     private var tracker = ActivityTracker()
     private var listener: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
+    /// The pause before the next connection attempt.
+    private var retryWait: Task<Void, any Error>?
     /// Opens the console's event socket; nil while the site isn't configured.
     private let connect: @MainActor () -> URLSessionWebSocketTask?
     private let pingInterval: TimeInterval
     private let pongTimeout: TimeInterval
+    private let retryDelay: (_ backoff: TimeInterval, _ sinceStart: TimeInterval) -> TimeInterval
     /// Every message about a camera event, merged with the earlier ones.
     var onDetection: ((CameraDetection) -> Void)?
     /// Message shapes already in the debug log (see `note`).
     private var notedSignatures: Set<String> = []
 
+    /// Started on waking, a feed is usually ahead of the network; what happens
+    /// until the next attempt goes unheard, so they stay close for a while.
+    nonisolated static func retryDelay(backoff: TimeInterval, sinceStart: TimeInterval) -> TimeInterval {
+        sinceStart < 300 ? min(backoff, 10) : backoff
+    }
+
     init(pingInterval: TimeInterval = 30, pongTimeout: TimeInterval = 10,
+         retryDelay: @escaping (TimeInterval, TimeInterval) -> TimeInterval = ActivityFeed.retryDelay,
          connect: @escaping @MainActor () -> URLSessionWebSocketTask?) {
         self.pingInterval = pingInterval
         self.pongTimeout = pongTimeout
+        self.retryDelay = retryDelay
         self.connect = connect
     }
 
     var isRunning: Bool { listener != nil }
 
-    func start() {
+    func start(now: Date = Date()) {
         guard listener == nil else { return }
-        tracker.feedStart = Date()
+        tracker.feedStart = now
         listener = Task { [weak self] in
             var backoff = StreamRecoveryBackoff()
             while !Task.isCancelled {
                 if await self?.listen() == true { backoff.recovered() }
                 guard !Task.isCancelled, let delay = backoff.failed() else { return }
-                do {
-                    try await Task.sleep(for: .seconds(delay))
-                } catch {
-                    return  // cancelled by stop()
-                }
+                await self?.waitToRetry(backoff: delay, startedAt: now)
             }
         }
     }
 
+    private func waitToRetry(backoff: TimeInterval, startedAt: Date) async {
+        let delay = retryDelay(backoff, Date().timeIntervalSince(startedAt))
+        let wait = Task { try await Task.sleep(for: .seconds(delay)) }
+        retryWait = wait
+        _ = await wait.result  // a failure means it was cut short
+        if retryWait == wait { retryWait = nil }
+    }
+
+    /// The console has just answered something else: no need to wait any longer.
+    func retryNow() { retryWait?.cancel() }
+
     func stop() {
         listener?.cancel()
         listener = nil
+        retryWait?.cancel()
+        retryWait = nil
         expiry?.cancel()
         expiry = nil
         tracker.removeAll()

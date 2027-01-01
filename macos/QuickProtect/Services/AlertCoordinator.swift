@@ -1,7 +1,7 @@
 import Foundation
 
 /// One detection the user is to be told about.
-struct CameraAlert {
+struct CameraAlert: Sendable {
     let eventID: String
     let camera: Camera
     /// The most urgent of the detection types the user chose for the camera.

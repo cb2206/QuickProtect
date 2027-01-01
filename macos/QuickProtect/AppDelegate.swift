@@ -47,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// the user's choice and aren't saved.
     private var panelAdjustments = 0
     private var gridShapeSubscription: AnyCancellable?
+    private(set) var sleepMonitor: SleepWakeMonitor?
+    private var siteReconnectedSubscription: AnyCancellable?
     /// Keeps the wall monitor's display awake.
     var wallMonitorActivity: NSObjectProtocol?
     let alertNotifications = AlertNotifications()
@@ -138,6 +140,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Instantiate before the first fetch so the manager's camera-list
         // subscription is in place to restore persisted pins when cameras load.
         appState.pinnedWindows = pinnedWindows
+        sleepMonitor = SleepWakeMonitor(onSleep: { [weak self] in self?.suspendStreamsForSleep() },
+                                        onWake: { [weak self] in self?.resumeStreamsAfterWake() })
+        siteReconnectedSubscription = service.siteReconnected
+            .sink { [weak self] siteID in self?.pinnedWindows.resumeAfterSleep(siteID: siteID) }
         let s = AppSettings.shared
         if s.sites.contains(where: \.isConfigured) {
             Task { await service.fetchCameras() }
@@ -154,7 +160,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         connectionSettingsSubscription = connectionChanges
             .sink { [weak self] siteID in
                 self?.pendingConnectionChanges.insert(siteID)
-                self?.teardownStreamsNow()
+                // An open panel's tiles wait for the refetch below, rather than
+                // retry against an address that is still being typed.
+                self?.service.holdStreams(editing: siteID)
+                self?.teardownStreamsNow(keepingClients: self?.panel != nil)
                 self?.pinnedWindows.suspendForConnectionChange(siteID: siteID)
             }
         connectionRefetchSubscription = connectionChanges
@@ -169,6 +178,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         await self.service.refetchForNewConnection(siteID: siteID)
                         self.pinnedWindows.resumeAfterConnectionChange(siteID: siteID)
                     }
+                    // Unless a newer edit holds them for its own refetch.
+                    if self.pendingConnectionChanges.isEmpty { self.service.releaseStreams() }
                 }
             }
         if !s.hasCompletedOnboarding {
@@ -302,6 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func togglePanel() {
+        sleepMonitor?.userIsPresent()
         if let p = panel, p.isVisible {
             closePanel()
         } else {
@@ -666,14 +678,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Immediate stream teardown: the in-flight camera fetch, all RTSP sockets,
     /// and the server-side allocations (DELETE per stream). Runs on grace
-    /// expiry, app quit, and connection-settings changes.
-    private func teardownStreamsNow() {
-        RTSPClient.log("[Panel] keep-alive expired — tearing streams down")
+    /// expiry, app quit, sleep and connection-settings changes. The last two may
+    /// come with the panel open: `keepingClients` leaves its tiles theirs.
+    private func teardownStreamsNow(keepingClients: Bool = false) {
+        RTSPClient.log("[Panel] tearing streams down")
         streamTeardownWork?.cancel()
         streamTeardownWork = nil
         service.cancelFetch()
-        clientManager.disconnectAll()
+        if keepingClients {
+            clientManager.disconnectKeepingClients()
+        } else {
+            clientManager.disconnectAll()
+        }
         service.cleanupStreams()
+    }
+
+    // MARK: - Sleep
+
+    /// The connections wouldn't survive sleep, and the controller would stream
+    /// into them until it noticed. Ends every stream while the network is up.
+    private func suspendStreamsForSleep() {
+        RTSPClient.log("[Sleep] going to sleep — suspending streams")
+        service.suspendForSleep()
+        teardownStreamsNow(keepingClients: panel != nil)
+        pinnedWindows.suspendForSleep()
+        service.waitForStreamReleases(timeout: 1.0)
+    }
+
+    private func resumeStreamsAfterWake() {
+        RTSPClient.log("[Sleep] awake — reconnecting")
+        service.resumeAfterWake()
+        pinnedWindows.resumeAfterSleep()
     }
 
     private func savedPanelSize() -> NSSize {

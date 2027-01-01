@@ -133,6 +133,24 @@ final class ProtectService: NSObject, ObservableObject {
     private var _lastPtzEnrich: ControllerRequestPolicy.PtzEnrichRecord?
     private var alertImagePacer = ControllerRequestPolicy.Pacer(interval: ControllerRequestPolicy.alertImageInterval)
 
+    /// How the last camera-list request ended, for the reconnect after sleep.
+    enum FetchOutcome: Equatable {
+        case succeeded
+        /// The network or the console isn't up (yet): worth trying again.
+        case unreachable
+        /// The console answered and won't serve us until something is changed.
+        case rejected
+        /// Called off; says nothing about the console.
+        case cancelled
+    }
+    private var _lastFetchOutcome: FetchOutcome?
+    /// Call before waiting for a new answer, so an old one isn't taken for it.
+    func forgetFetchOutcome() { lastFetchOutcome = nil }
+    private(set) var lastFetchOutcome: FetchOutcome? {
+        get { fetchLock.lock(); defer { fetchLock.unlock() }; return _lastFetchOutcome }
+        set { fetchLock.lock(); _lastFetchOutcome = newValue; fetchLock.unlock() }
+    }
+
     /// What identifies "the controller" for a fetch: a different address or
     /// API key may answer with different cameras (or not at all).
     private struct Connection: Equatable {
@@ -235,12 +253,17 @@ final class ProtectService: NSObject, ObservableObject {
     private func performFetch(forced: Bool) async {
         RTSPClient.log("[API] fetchCameras called")
         let connection = self.connection
-        guard await validate() else { RTSPClient.log("[API] validate failed"); return }
+        guard await validate() else {
+            RTSPClient.log("[API] validate failed")
+            lastFetchOutcome = .rejected
+            return
+        }
         await setLoading(true)
 
         do {
             let cameras = try await requestCameraList()
             markFetchSucceeded(connection: connection)
+            lastFetchOutcome = .succeeded
             await applySuccess(cameras)
 
             // If classic API credentials are configured, enrich PTZ flags.
@@ -261,10 +284,13 @@ final class ProtectService: NSObject, ObservableObject {
             switch Self.classifyFetchFailure(error, taskCancelled: Task.isCancelled,
                                              certificateChanged: certificateChange != nil) {
             case .ignore:
+                lastFetchOutcome = .cancelled
                 await setLoading(false)
             case .certificateChanged:
+                lastFetchOutcome = .rejected
                 await applyErrorMessage(Self.certificateChangedMessage, logging: error)
             case .failed:
+                lastFetchOutcome = Self.isTransient(error) ? .unreachable : .rejected
                 await applyErrorMessage(ControllerErrors.describe(error), logging: error)
             }
         }
@@ -1147,6 +1173,16 @@ final class ProtectService: NSObject, ObservableObject {
         if certificateChanged { return .certificateChanged }
         if (error as? URLError)?.code == .cancelled { return .ignore }
         return .failed
+    }
+
+    /// Whether the same request may well succeed a little later: no network, no
+    /// console, or a console that is busy or still starting.
+    nonisolated static func isTransient(_ error: Error) -> Bool {
+        switch error {
+        case let error as URLError: return ![.badURL, .unsupportedURL].contains(error.code)
+        case APIError.http(let status, _): return status == 429 || status >= 500
+        default: return false
+        }
     }
 
     private func applyErrorMessage(_ message: String, logging error: Error) async {

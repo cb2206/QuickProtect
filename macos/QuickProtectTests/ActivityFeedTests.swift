@@ -18,7 +18,7 @@ final class ActivityFeedTests: XCTestCase {
         server = try SocketServer(answersPings: answersPings)
         let port = try await server.start()
         let url = try XCTUnwrap(URL(string: "ws://127.0.0.1:\(port)"))
-        feed = ActivityFeed(pingInterval: 0.1, pongTimeout: pongTimeout) { [unowned self] in
+        feed = ActivityFeed(pingInterval: 0.1, pongTimeout: pongTimeout, retryDelay: { _, _ in 0.05 }) { [unowned self] in
             let socket = URLSession.shared.webSocketTask(with: url)
             self.sockets.append(socket)
             return socket
@@ -39,7 +39,24 @@ final class ActivityFeedTests: XCTestCase {
         try await startFeed(answersPings: false, pongTimeout: 0.3)
         let closed = try await firstSocket(reaches: .completed, within: 5)
         XCTAssertTrue(closed)
-        XCTAssertTrue(feed.isRunning, "it reconnects by itself")
+        for _ in 0..<250 where sockets.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertGreaterThanOrEqual(sockets.count, 2, "it reconnects by itself")
+    }
+
+    func testRetriesStayCloseForAWhileAndCanBeBroughtForward() async throws {
+        XCTAssertEqual(ActivityFeed.retryDelay(backoff: 5, sinceStart: 0), 5)
+        XCTAssertEqual(ActivityFeed.retryDelay(backoff: 60, sinceStart: 100), 10)
+        XCTAssertEqual(ActivityFeed.retryDelay(backoff: 60, sinceStart: 301), 60)
+
+        var attempts = 0
+        feed = ActivityFeed(retryDelay: { _, _ in 600 }) { attempts += 1; return nil }
+        feed.start()
+        for _ in 0..<100 where attempts < 1 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(attempts, 1)
+        feed.retryNow()
+        for _ in 0..<100 where attempts < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(attempts, 2)
     }
 
     func testAnAnsweredPingKeepsItOpenAndStopClosesIt() async throws {
@@ -51,6 +68,27 @@ final class ActivityFeedTests: XCTestCase {
         feed.stop()
         let stopped = try await firstSocket(reaches: .completed, within: 5)
         XCTAssertTrue(stopped, "a stopped feed leaves no socket behind")
+    }
+
+    /// Sleep stops the feed. What the console reports afterwards about the time
+    /// in between is no news; what begins from then on is.
+    func testEventsFromWhileItWasStoppedAreMarked() {
+        feed = ActivityFeed { nil }
+        var seen: [String: Bool] = [:]
+        feed.onDetection = { seen[$0.eventID] = $0.predatesFeed }
+        let now = Date()
+        func hear(_ id: String, began: TimeInterval) {
+            var event = ProtectEvent(id: id, type: "smartDetectZone", cameraID: "cam", detected: ["person"])
+            event.startedAt = now.addingTimeInterval(began)
+            feed.apply(event)
+        }
+        feed.start(now: now.addingTimeInterval(-100))
+        hear("awake", began: -90)
+        feed.stop()
+        feed.start(now: now.addingTimeInterval(-10))
+        hear("asleep", began: -50)
+        hear("awake again", began: -5)
+        XCTAssertEqual(seen, ["awake": false, "asleep": true, "awake again": false])
     }
 
     func testEveryMessageAboutAnEventIsHandedOnWithWhatIsKnown() {

@@ -70,9 +70,7 @@ extension RTSPClient {
         if let conn = connection { installStateHandler(on: conn) }
 
         // Audio is negotiated per session: rebuild the renderer for the new track.
-        audioRenderer?.stop()
-        audioRenderer = nil
-        aacDepacketizer = nil
+        stopAudioRenderer()
         if audioActive, inRTPMode { startAudioRenderer() }
 
         // The new session anchors its own pause/replay state.
@@ -120,6 +118,9 @@ extension RTSPClient {
         h264SPS           = child.h264SPS
         h264PPS           = child.h264PPS
         pendingNALs       = child.pendingNALs
+        // The running timer now watches the new connection, which starts out fresh.
+        watchdog          = child.watchdog
+        certificateRejected = child.certificateRejected
     }
 
     /// Abandon a warm-up in flight, keeping the current stream. Queue-only.

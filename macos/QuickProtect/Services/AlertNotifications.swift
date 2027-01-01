@@ -38,19 +38,28 @@ final class AlertNotifications: NSObject, ObservableObject {
     }
 
     func refreshPermission() async {
-        let status = await center.notificationSettings().authorizationStatus
-        switch status {
+        switch await Self.authorizationStatus() {
         case .denied:        permission = .denied
         case .notDetermined: permission = permission == .unavailable ? .unavailable : .notAsked
         default:             permission = .allowed
         }
     }
 
+    // UserNotifications' own types stay off the main actor: older compilers
+    // don't know them as Sendable.
+    private nonisolated static func authorizationStatus() async -> UNAuthorizationStatus {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    private nonisolated static func askForAuthorization() async throws {
+        _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+    }
+
     /// Lets macOS ask the user, once; afterwards this only reads the answer.
     func requestPermission() async {
         var refused = false
         do {
-            _ = try await center.requestAuthorization(options: [.alert, .sound])
+            try await Self.askForAuthorization()
         } catch {
             RTSPClient.log("[Alerts] permission request failed: \(error.localizedDescription)")
             refused = true
@@ -61,6 +70,15 @@ final class AlertNotifications: NSObject, ObservableObject {
 
     /// `image` is a JPEG still; without one the notification is text only.
     func post(_ alert: CameraAlert, siteName: String?, sound: Bool, image: Data?) async {
+        do {
+            try await Self.deliver(alert, siteName: siteName, sound: sound, image: image)
+        } catch {
+            RTSPClient.log("[Alerts] notification refused: \(error.localizedDescription)")
+            await refreshPermission()
+        }
+    }
+
+    private nonisolated static func deliver(_ alert: CameraAlert, siteName: String?, sound: Bool, image: Data?) async throws {
         let content = UNMutableNotificationContent()
         content.title = "\(alert.kind.label) · \(alert.camera.name)"
         if let siteName { content.body = siteName }
@@ -68,19 +86,20 @@ final class AlertNotifications: NSObject, ObservableObject {
         content.categoryIdentifier = Keys.category
         content.threadIdentifier = alert.camera.id
         content.userInfo = [Keys.camera: alert.camera.id, Keys.startedAt: alert.startedAt.timeIntervalSince1970]
-        let attachment = image.flatMap(Self.attachment)
-        content.attachments = attachment.map { [$0] } ?? []
+        let still = image.flatMap(attachment)
+        let file = still?.url
+        content.attachments = still.map { [$0] } ?? []
         do {
-            try await center.add(UNNotificationRequest(identifier: alert.eventID, content: content, trigger: nil))
+            try await UNUserNotificationCenter.current()
+                .add(UNNotificationRequest(identifier: alert.eventID, content: content, trigger: nil))
         } catch {
-            RTSPClient.log("[Alerts] notification refused: \(error.localizedDescription)")
-            if let attachment { Self.removeLeftover(attachment.url) }
-            await refreshPermission()
+            if let file { removeLeftover(file) }
+            throw error
         }
     }
 
     /// The notification center moves the file into its own store.
-    private static func attachment(_ jpeg: Data) -> UNNotificationAttachment? {
+    private nonisolated static func attachment(_ jpeg: Data) -> UNNotificationAttachment? {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
         do {
             try jpeg.write(to: file)
@@ -92,7 +111,7 @@ final class AlertNotifications: NSObject, ObservableObject {
         }
     }
 
-    private static func removeLeftover(_ file: URL) {
+    private nonisolated static func removeLeftover(_ file: URL) {
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         do {
             try FileManager.default.removeItem(at: file)

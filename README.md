@@ -54,6 +54,7 @@ Already in the development version, not in the downloads yet:
 - **Fit all cameras** — every camera visible at once, as large as the panel allows, in a window or fullscreen, or kept on a separate display as a wall monitor
 - **Activity highlights** — cameras with motion, a detection or a doorbell ring stand out in the grid
 - **Detection alerts** *(macOS)* — a notification with a still image when a camera you choose sees a person, vehicle, animal or package, notices motion, hears something, or its doorbell rings; click it to open that camera
+- **Streams that recover** *(macOS; Windows and Linux already retry)* — a camera whose stream drops or freezes reconnects by itself, and after sleep the cameras come back shortly after the network does
 - **Fix** — no more PTZ controls on third-party cameras that can't move
 
 ## Repository layout

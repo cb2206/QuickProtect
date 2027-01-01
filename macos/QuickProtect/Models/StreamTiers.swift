@@ -50,6 +50,16 @@ struct StreamTiers {
         playing = served
     }
 
+    /// The stream ended. Returns the quality whose allocation it held. A switch
+    /// under way is superseded and gives its own allocation back.
+    mutating func stop() -> StreamQuality? {
+        newest += 1
+        let held = playing
+        playing = nil
+        pending = nil
+        return held
+    }
+
     /// Starts a switch; the result identifies it in the calls below.
     mutating func beginSwitch(to desired: StreamQuality) -> Int {
         newest += 1
