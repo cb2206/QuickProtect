@@ -41,12 +41,23 @@ extension SettingsView {
                     String(localized: "Keep the panel open"),
                     // The catalog key is the full English sentence.
                     // swiftlint:disable:next line_length
-                    hint: String(localized: "Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open."),
+                    hint: String(localized: "Clicking elsewhere no longer closes it. It reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open."),
                     labelExpands: true
                 ) {
                     Toggle("", isOn: $settings.keepPanelOpen)
                         .toggleStyle(.switch)
                         .labelsHidden()
+                }
+                if settings.keepPanelOpen {
+                    AuroraSettingsRow(
+                        String(localized: "Always on top"),
+                        hint: String(localized: "The panel floats above the windows of other apps. Turn this off to let them cover it."),
+                        labelExpands: true
+                    ) {
+                        Toggle("", isOn: $settings.panelAlwaysOnTop)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                    }
                 }
                 AuroraSettingsRow(
                     String(localized: "Match the panel to the cameras"),

@@ -13,11 +13,13 @@ import Combine
 final class PinnedWindowManager {
     private var controllers: [String: PinnedCameraController] = [:]
     private weak var hub: ProtectHub?
+    private let settings: AppSettings
     private var camerasCancellable: AnyCancellable?
     private var siteRemovedCancellable: AnyCancellable?
 
-    init(hub: ProtectHub) {
+    init(hub: ProtectHub, settings: AppSettings = .shared) {
         self.hub = hub
+        self.settings = settings
         // Reconcile whenever the camera list changes: this restores persisted
         // pins once their camera is known on launch, and refreshes the camera
         // data (e.g. PTZ enrichment, name changes) for open windows.
@@ -35,7 +37,7 @@ final class PinnedWindowManager {
 
     /// True when a live window exists or the camera is persisted as pinned.
     func isPinned(_ cameraId: String) -> Bool {
-        controllers[cameraId] != nil || AppSettings.shared.isPinned(cameraId)
+        controllers[cameraId] != nil || settings.isPinned(cameraId)
     }
 
     /// Whether a pinned camera's window can't be shown, as no site lists it yet.
@@ -49,9 +51,9 @@ final class PinnedWindowManager {
 
     func pin(_ camera: Camera) {
         guard controllers[camera.id] == nil, let service = hub?.service(for: camera) else { return }
-        AppSettings.shared.setPinned(camera.id)
+        settings.setPinned(camera.id)
         let controller = PinnedCameraController(
-            camera: camera, service: service,
+            camera: camera, service: service, settings: settings,
             cascadeIndex: controllers.count,
             onClose: { [weak self] id in self?.unpin(id) }
         )
@@ -60,7 +62,7 @@ final class PinnedWindowManager {
     }
 
     func unpin(_ cameraId: String) {
-        AppSettings.shared.removePinned(cameraId)
+        settings.removePinned(cameraId)
         controllers.removeValue(forKey: cameraId)?.teardown()
     }
 
@@ -71,13 +73,13 @@ final class PinnedWindowManager {
     private func reconcile(with cameras: [Camera]) {
         guard let hub else { return }
         let byId = Dictionary(cameras.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for state in AppSettings.shared.pinnedCameras() {
+        for state in settings.pinnedCameras() {
             guard let camera = byId[state.cameraId] else { continue }
             if let existing = controllers[state.cameraId] {
                 existing.updateCamera(camera)
             } else if let service = hub.service(for: camera) {
                 let controller = PinnedCameraController(
-                    camera: camera, service: service,
+                    camera: camera, service: service, settings: settings,
                     cascadeIndex: controllers.count,
                     onClose: { [weak self] id in self?.unpin(id) }
                 )
@@ -139,10 +141,12 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
     private var camera: Camera
     /// The camera's own site service — a pinned window never talks to the hub.
     private weak var service: ProtectService?
+    private let settings: AppSettings
     private let onClose: (String) -> Void
 
     private let client = RTSPClient()
-    private let panel: NSPanel
+    let panel: PinnedPanel
+    private var host: PinnedHostingView?
     private var streamTask: Task<Void, Never>?
     private var connectedQuality: String?
     private var dimsCancellable: AnyCancellable?
@@ -163,17 +167,18 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
     /// Suppresses frame persistence while we programmatically resize.
     private var isAdjustingFrame = false
 
-    init(camera: Camera, service: ProtectService, cascadeIndex: Int,
+    init(camera: Camera, service: ProtectService, settings: AppSettings = .shared, cascadeIndex: Int,
          onClose: @escaping (String) -> Void) {
         self.cameraId = camera.id
         self.siteID = service.siteID
         self.camera = camera
         self.service = service
+        self.settings = settings
         self.onClose = onClose
 
-        let aspect = AppSettings.shared.cachedAspectRatio(for: camera.id)
+        let aspect = settings.cachedAspectRatio(for: camera.id)
             ?? PinnedWindowGeometry.fallbackAspect
-        let saved = AppSettings.shared.pinnedCameras().first { $0.cameraId == camera.id }?.frame
+        let saved = settings.pinnedCameras().first { $0.cameraId == camera.id }?.frame
         let frame = Self.initialFrame(saved: saved, aspect: aspect, cascadeIndex: cascadeIndex)
         self.restoredSavedFrame = saved != nil
 
@@ -203,7 +208,9 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
 
         super.init()
 
-        panel.contentViewController = NSHostingController(rootView: makeView())
+        let host = PinnedHostingView(rootView: makeView())
+        panel.install(host)
+        self.host = host
         panel.delegate = self
 
         dimsCancellable = client.$videoDimensions
@@ -231,8 +238,8 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
 
     /// "Front Door · Cabin" while several sites are configured.
     private var displayName: String {
-        guard AppSettings.shared.hasMultipleSites,
-              let site = AppSettings.shared.site(id: siteID) else { return camera.name }
+        guard settings.hasMultipleSites,
+              let site = settings.site(id: siteID) else { return camera.name }
         return "\(camera.name) · \(site.displayName)"
     }
 
@@ -261,7 +268,7 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
         let cameWonline = camera.isOnline && !self.camera.isOnline
         self.camera = camera
         if nameChanged {
-            (panel.contentViewController as? NSHostingController<PinnedCameraView>)?.rootView = makeView()
+            host?.rootView = makeView()
         }
         // Pinned at launch while offline, or offline long enough to fail →
         // start streaming as soon as it comes online, without waiting out a
@@ -290,7 +297,8 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
         releaseAllocation()
         panel.delegate = nil
         panel.orderOut(nil)
-        panel.contentViewController = nil
+        panel.contentView = nil
+        host = nil
     }
 
     // MARK: Stream
@@ -299,7 +307,7 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
         guard let service, camera.isOnline, !recovery.isStopped else { return }
         // A pinned window is a dedicated viewing surface, so resolve `.auto` as
         // if focused (high). Explicit per-camera qualities are honoured as set.
-        let quality = AppSettings.shared.effectiveStreamQuality(for: cameraId)
+        let quality = settings.effectiveStreamQuality(for: cameraId)
             .resolve(focused: true)
         let camera = self.camera
         // The attempt shows the spinner; a failure brings the overlay back.
@@ -419,7 +427,7 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
         guard dims.width > 0, dims.height > 0 else { return }
         let ar = dims.width / dims.height
         panel.contentAspectRatio = NSSize(width: dims.width, height: dims.height)
-        AppSettings.shared.cacheVideoDimensions(dims, for: cameraId)
+        settings.cacheVideoDimensions(dims, for: cameraId)
         // Resize to the true aspect only once, and only when we didn't restore a
         // user-sized frame — otherwise respect what the user (or last session)
         // chose and just keep the ratio locked from here on.
@@ -482,7 +490,7 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
     }
 
     private func persistFrame() {
-        AppSettings.shared.setPinnedFrame(panel.frame, for: cameraId)
+        settings.setPinnedFrame(panel.frame, for: cameraId)
     }
 
     // MARK: NSWindowDelegate
@@ -645,6 +653,8 @@ struct PinnedCameraView: View {
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .background(Color.black.opacity(0.6))
                 .clipShape(Capsule())
+                // Only a label: the window drags from here too.
+                .allowsHitTesting(false)
 
                 Spacer(minLength: 4)
 
@@ -703,15 +713,41 @@ struct PinnedCameraView: View {
 /// background drags through the hosting view on macOS 27, and a view's own
 /// `mouseDown` isn't reliable either — the hosting view swallowed about a
 /// third of the clicks that hit-tested to `WindowDragNSView`.
-private final class PinnedPanel: NSPanel {
+final class PinnedPanel: NSPanel {
+    /// Shows `host` without letting it change the panel's frame. By default a
+    /// hosting view sizes its window to the SwiftUI content. The video has no
+    /// size of its own, so the panel would collapse to its minimum and `show()`
+    /// would save that over the user's frame.
+    func install(_ host: PinnedHostingView) {
+        let frame = self.frame
+        host.sizingOptions = []
+        contentView = host
+        setFrame(frame, display: false)
+    }
+
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .leftMouseDown, let content = contentView,
-           content.hitTest(content.convert(event.locationInWindow, from: nil)) is WindowDragNSView {
+        if event.type == .leftMouseDown, startsDrag(at: event.locationInWindow) {
             performDrag(with: event)
             return
         }
         super.sendEvent(event)
     }
+
+    /// Whether a click at `location` (window coordinates) lands on the video
+    /// rather than on a control. `hitTest` takes a point in the superview's
+    /// coordinates; the hosting view is flipped and its superview is not, so
+    /// converting to the hosting view itself tests the vertically mirrored
+    /// point and takes the toolbar's clicks for drags.
+    func startsDrag(at location: NSPoint) -> Bool {
+        guard let content = contentView, let container = content.superview else { return false }
+        return content.hitTest(container.convert(location, from: nil)) is WindowDragNSView
+    }
+}
+
+/// Takes the click that arrives while another app is active, so the toolbar
+/// and the failure overlay's buttons act at once.
+final class PinnedHostingView: NSHostingView<PinnedCameraView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// Marks where a drag moves the window: everywhere over the video that the
@@ -722,7 +758,7 @@ private struct WindowDragArea: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
-private final class WindowDragNSView: NSView {
+final class WindowDragNSView: NSView {
     // `PinnedPanel` starts the drag; don't let AppKit start a second one.
     override var mouseDownCanMoveWindow: Bool { false }
     // The pinned panel is non-activating; accept the first click without focus.
@@ -760,9 +796,15 @@ private struct WindowResizeHandle: NSViewRepresentable {
 /// stays anchored, so the window grows toward the cursor. `setFrame` isn't bound
 /// by `contentAspectRatio` (that only constrains the system's own resize), so we
 /// constrain explicitly via `PinnedWindowGeometry`.
-private final class ResizeHandleNSView: NSView {
+final class ResizeHandleNSView: NSView {
     private var anchorLeft: CGFloat = 0
     private var anchorTop: CGFloat = 0
+    /// True only between this view's own mouse-down and mouse-up. `PinnedPanel`
+    /// keeps the mouse-down of a window move to itself, so AppKit sends that
+    /// gesture's drag events to the view that took the previous one. After a
+    /// resize that is this view, which would resize from its old anchor while
+    /// the window moves.
+    private var isResizing = false
 
     // Don't let `isMovableByWindowBackground` hijack the drag as a window move.
     override var mouseDownCanMoveWindow: Bool { false }
@@ -775,10 +817,13 @@ private final class ResizeHandleNSView: NSView {
         guard let window else { return }
         anchorLeft = window.frame.minX
         anchorTop = window.frame.maxY
+        isResizing = true
     }
 
+    override func mouseUp(with event: NSEvent) { isResizing = false }
+
     override func mouseDragged(with event: NSEvent) {
-        guard let window else { return }
+        guard isResizing, let window else { return }
         let ca = window.contentAspectRatio
         let aspect = (ca.width > 0 && ca.height > 0)
             ? ca.width / ca.height : PinnedWindowGeometry.fallbackAspect
