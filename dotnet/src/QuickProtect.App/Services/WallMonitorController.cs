@@ -265,6 +265,9 @@ public sealed class WallMonitorController : IDisposable
                 Log.Line($"[WallMonitor] showing the cameras on {display!.Name}");
                 _panel()?.Hide(); // an open panel starts over on that display
                 _active = true;
+                // Opened there at once: a panel shown before, then mapped on one
+                // display and moved to another, was seen to get no keys (Escape).
+                if (asked) Hyprland.FocusMonitor(display.Id);
                 var panel = _openPanel(!asked);
                 if (panel.DataContext is MainViewModel vm)
                 {

@@ -226,32 +226,57 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Center the overlay on the monitor Hyprland has focused, clear of the bar.
-    /// XWayland's screens don't know about the bar's reserved strip, so it comes
-    /// from Hyprland (in logical pixels) and is scaled into the screen's own.
+    /// Puts the overlay where the user left it, else centers it on the monitor
+    /// Hyprland has focused. Hyprland is about to map it on the focused monitor,
+    /// so the one it belongs on gets the focus first. The wall monitor finds its
+    /// display by itself, and a panel nobody asked for leaves the focus alone.
     /// </summary>
     private void PositionAsOverlay()
     {
         if (WindowState == WindowState.FullScreen) return;
         if (OverlayPosition(new GridSize(Width, Height)) is not { } place) return;
-        Position = place.Position;
         if (place.Centered) _centeredAt = place.Position;
+        _putAt = place.Position;
+        if (place.Display is { } display && !OpensQuietly && !App.Instance.WallMonitor.IsActive)
+            Hyprland.FocusMonitor(display);
+        Position = place.Position;
+        // Not what Position says now: until X11 has answered, that is the old place.
+        ExpectPosition(place.Position, place.Display);
     }
 
-    private (PixelPoint Position, bool Centered)? OverlayPosition(GridSize panel)
+    /// <summary>Where the overlay was put, not by the user; null once it was arranged by hand.</summary>
+    private PixelPoint? _putAt;
+
+    /// <summary>
+    /// Whether a restored place is on this screen: its corner always is. The
+    /// screen's right edge is where the next one begins.
+    /// </summary>
+    internal static bool IsPlacedOn(PixelRect screen, PixelPoint corner) => screen.ContainsExclusive(corner);
+
+    /// <summary>
+    /// The saved position, or the middle of the focused monitor, clear of the bar.
+    /// XWayland's screens don't know about the bar's reserved strip, so it comes
+    /// from Hyprland (in logical pixels) and is scaled into the screen's own.
+    /// </summary>
+    private (PixelPoint Position, bool Centered, string? Display)? OverlayPosition(GridSize panel)
     {
         // Reopen where the user left it, as long as that spot is still on a screen.
         var size = new PixelSize((int)Math.Round(panel.Width * RenderScaling), (int)Math.Round(panel.Height * RenderScaling));
         if (QuickProtect.Core.Services.AppSettings.Shared.PanelPosition() is { } saved
             && RestorablePosition(new PixelPoint(saved.X, saved.Y), size, Screens.All.Select(s => s.Bounds))
                 is { } restored)
-            return (restored, false);
+            return (restored, false, Screens.All.FirstOrDefault(s => IsPlacedOn(s.Bounds, restored))?.DisplayName);
         var monitor = Hyprland.FocusedMonitor();
-        if (OpeningScreen(monitor) is not { } screen) return null;
+        return OpeningScreen(monitor) is { } screen
+            ? (CenteredOn(screen, panel, monitor), true, screen.DisplayName) : null;
+    }
+
+    private static PixelPoint CenteredOn(Avalonia.Platform.Screen screen, GridSize panel, Hyprland.Monitor? monitor = null)
+    {
         var area = OverlayArea(screen, monitor);
         var w = (int)Math.Round(panel.Width * screen.Scaling);
         var h = (int)Math.Round(panel.Height * screen.Scaling);
-        return (new PixelPoint(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2), true);
+        return new PixelPoint(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2);
     }
 
     /// <summary>Hyprland's focused monitor; elsewhere the primary one.</summary>
@@ -286,28 +311,77 @@ public partial class MainWindow : Window
 
     /// <summary>Where the overlay belongs, while Hyprland is mapping it or taking it out of fullscreen.</summary>
     private PixelPoint? _placedAt;
+    /// <summary>The display that place is on, when the overlay may have to get there first.</summary>
+    private string? _placedOn;
+    /// <summary>Asked for that place once more; only once, so as not to fight over it.</summary>
+    private bool _corrected;
     private IDisposable? _placedTimeout;
 
     /// <summary>
-    /// Hyprland takes a new X11 window's position for its own logical
-    /// coordinates, so with displays of different scales (or beside a scaled
-    /// one) the window lands elsewhere; leaving fullscreen brings it back
-    /// there. Moves in between are converted correctly: ask once more.
+    /// Hyprland doesn't keep a new X11 window's position when that is on
+    /// another display than the focused one, and leaving fullscreen can bring
+    /// the window back elsewhere. Later moves are converted with the scale of
+    /// the display the window is on: once it is on the right one, ask again.
     /// </summary>
-    private void ExpectPosition(PixelPoint position)
+    private void ExpectPosition(PixelPoint position, string? display = null)
     {
         _placedAt = position;
+        _placedOn = display;
+        _corrected = false;
         _placedTimeout?.Dispose();
         _placedTimeout = Avalonia.Threading.DispatcherTimer.RunOnce(() => _placedAt = null, TimeSpan.FromSeconds(1));
     }
 
     private void CorrectPosition()
     {
-        if (_placedAt is not { } placed || Position == placed || PanelIsMoving || WindowState != WindowState.Normal) return;
-        _placedAt = null;
-        if (Vm is { IsWallMonitor: true }) return;
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => Position = placed);
+        if (!IsMisplaced) return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (!IsMisplaced || _placedAt is not { } placed) return;
+            // Before it is mapped this is the old place, or Hyprland's rounding: where it opens is still to come.
+            var mapped = _placedOn == null || Hyprland.OwnWindow(Title ?? "") != null;
+            _corrected = mapped;
+            if (mapped && _placedOn is { } display && !BringToDisplay(display))
+            {
+                // Stays where Hyprland opened it, which is on a display at least.
+                _putAt = Position;
+                return;
+            }
+            Position = placed;
+        });
     }
+
+    private bool IsMisplaced => _placedAt is { } placed && !_corrected && !SamePlace(Position, placed)
+        && !PanelIsMoving && WindowState == WindowState.Normal && Vm is not { IsWallMonitor: true };
+
+    /// <summary>
+    /// The focus moved on before Hyprland mapped the overlay (the pointer went
+    /// back to the other display), or wasn't to be touched. False when the
+    /// overlay can't be moved to that display.
+    /// </summary>
+    private bool BringToDisplay(string display)
+    {
+        var title = Title ?? "";
+        if (Hyprland.IsOnMonitor(title, display)) return true;
+        if (!Hyprland.MoveToMonitor(title, display) || !Hyprland.IsOnMonitor(title, display)) return false;
+        // Hyprland keeps the logical size, which is another one in pixels there.
+        _returningToNormal = true;
+        ScheduleShape(ShapeDelay);
+        if (!OpensQuietly) Hyprland.FocusWindow(title);
+        return true;
+    }
+
+    /// <summary>
+    /// Whether the overlay is where the user wants it. Not while it is still on
+    /// its way to its place (<paramref name="expected"/>), nor where it was put
+    /// (<paramref name="putAt"/>): centered because its display is gone, or
+    /// pulled onto one that is too small for it, isn't where it was left.
+    /// </summary>
+    internal static bool IsUsersPosition(PixelPoint now, PixelPoint? expected, PixelPoint? putAt)
+        => (expected is not { } e || SamePlace(now, e)) && (putAt is not { } p || !SamePlace(now, p));
+
+    /// <summary>Converting to Hyprland's logical pixels and back can be off by a pixel or two.</summary>
+    private static bool SamePlace(PixelPoint a, PixelPoint b) => Math.Abs(a.X - b.X) <= 2 && Math.Abs(a.Y - b.Y) <= 2;
 
     /// <summary>
     /// A saved panel position that still makes sense: the screen holding the
@@ -420,7 +494,6 @@ public partial class MainWindow : Window
                 if (IsOverlay)
                 {
                     PositionAsOverlay();
-                    ExpectPosition(Position);
                     if (!OpensQuietly) FocusOnceMapped();
                 }
                 else PlaceAsWindow();

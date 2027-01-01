@@ -314,17 +314,26 @@ resize ends, so the panel may take the grid's shape during a pause of more than
     past the panel lost focus to the window beneath once the pointer crossed
     onto it, which dismissed the menu and ended with Hyprland closing the panel.
   - position: the panel reopens where it was last left (screen pixels, pulled
-    back onto its screen, centered if that monitor is gone).
+    back onto its screen, centered if that monitor is gone), also when another
+    display has the focus: Hyprland maps a new window on the focused display, so
+    the panel's own display gets the focus first (`Hyprland.FocusMonitor`).
+    That takes the pointer there too, and both stay there after closing. If the
+    window still ends up elsewhere, it is moved over IPC
+    (`MainWindow.BringToDisplay`). The spot is saved on hide only once the user
+    has moved or resized the panel: until then it opens centered on the focused
+    display, and one pulled back from an edge, or centered because its display
+    is gone, keeps the spot it was left at.
   - resizing: Hyprland ignores an XWayland client's `_NET_WM_MOVERESIZE`, so
     the edge grips run the drag themselves — pointer from Hyprland's
     `cursorpos`, frame applied as ordinary size/position requests (which it
     honors for floating windows). SUPER + right-drag works too.
   - camera overview (verified on Hyprland 0.57 with two virtual displays of
     different scale, 2026-12-25):
-    - Hyprland reads the position of a *new* X11 window as its own logical
-      coordinates, and puts the window back there when it leaves fullscreen.
-      Beside a display of another scale that is the wrong spot, so the panel
-      asks for its position once more (`MainWindow.ExpectPosition`).
+    - Hyprland doesn't keep the position of a *new* X11 window that is on
+      another display than the focused one, and leaving fullscreen can put the
+      window back elsewhere, so the panel asks for its position once more
+      (`MainWindow.ExpectPosition`). Avalonia's `Position` still returns the old
+      place until X11 has answered a move, so it can't tell what was asked for.
     - It converts later moves with the scale and origin of the display the
       window is *on*, so an X11 client can't move itself to a display of
       another scale. The wall monitor is moved over IPC
@@ -338,7 +347,10 @@ resize ends, so the panel may take the grid's shape during a pause of more than
       monitor closed by the window manager is therefore remembered for 20 s
       before the mode ends, so it resumes at the next login while SUPER+W still
       ends it.
-    - A wall monitor the user picks gets the keyboard. One that resumes at
+    - A wall monitor the user picks gets the keyboard, and its display the focus
+      before the window opens: a panel that had been shown before, mapped on the
+      focused display and then moved, was seen to get no keys, Escape included
+      (Hyprland 0.57.2 doesn't always renew X11's input focus). One that resumes at
       launch or comes back with its display doesn't take it from the window in
       use; it gets it once the pointer has been on it.
   - global hotkey: Hyprland registers portal shortcuts but never assigns keys,

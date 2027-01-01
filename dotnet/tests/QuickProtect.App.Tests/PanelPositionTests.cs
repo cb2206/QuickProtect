@@ -42,4 +42,48 @@ public class PanelPositionTests
     {
         Assert.Null(MainWindow.RestorablePosition(new PixelPoint(3300, 200), Panel, [Laptop]));
     }
+
+    /// <summary>A panel bigger than its display is pulled to the display's corner, which stays on that display.</summary>
+    [Fact]
+    public void PanelTooBigForItsScreenKeepsItsCornerOnIt()
+    {
+        var small = new PixelRect(3024, 0, 1920, 1080);
+        Assert.Equal(new PixelPoint(3024, 0),
+            MainWindow.RestorablePosition(new PixelPoint(3520, 266), new PixelSize(1936, 1336), [Laptop, small]));
+        // Laptop ends where the small one begins.
+        Assert.False(MainWindow.IsPlacedOn(Laptop, new PixelPoint(3024, 0)));
+        Assert.True(MainWindow.IsPlacedOn(small, new PixelPoint(3024, 0)));
+    }
+
+    [Fact]
+    public void PositionTheUserMovedThePanelToIsSaved()
+    {
+        Assert.True(MainWindow.IsUsersPosition(new(500, 300), expected: null, putAt: new PixelPoint(400, 200)));
+        Assert.True(MainWindow.IsUsersPosition(new(403, 200), expected: null, putAt: new PixelPoint(400, 200)));
+    }
+
+    /// <summary>Resized by hand: the place it was put at is the user's now.</summary>
+    [Fact]
+    public void PositionOfAPanelArrangedByHandIsSaved()
+    {
+        Assert.True(MainWindow.IsUsersPosition(new(500, 300), expected: null, putAt: null));
+        Assert.True(MainWindow.IsUsersPosition(new(500, 300), expected: new PixelPoint(500, 300), putAt: null));
+    }
+
+    /// <summary>The way through Hyprland's logical pixels can cost a pixel or two.</summary>
+    [Theory]
+    [InlineData(3024, 0)]
+    [InlineData(3023, 1)]
+    [InlineData(3026, 2)]
+    public void PlaceThePanelWasPutAtIsNotSaved(int x, int y)
+    {
+        Assert.False(MainWindow.IsUsersPosition(new(x, y), expected: null, putAt: new PixelPoint(3024, 0)));
+    }
+
+    [Fact]
+    public void PlaceThePanelHasNotReachedYetIsNotSaved()
+    {
+        Assert.False(MainWindow.IsUsersPosition(new(3274, 125), expected: new PixelPoint(400, 200), putAt: new PixelPoint(400, 200)));
+        Assert.False(MainWindow.IsUsersPosition(new(3274, 125), expected: new PixelPoint(400, 200), putAt: null));
+    }
 }

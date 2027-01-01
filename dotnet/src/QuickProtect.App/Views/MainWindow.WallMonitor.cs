@@ -84,8 +84,7 @@ public partial class MainWindow
     private bool IsOn(WallMonitorController.Display display)
     {
         if (!IsOverlay) return Screens.ScreenFromWindow(this)?.Bounds == display.Bounds;
-        return Hyprland.OwnWindow(Title ?? "") is { } client
-               && Hyprland.Monitors().Any(m => m.Name == display.Id && m.Id == client.MonitorId);
+        return Hyprland.IsOnMonitor(Title ?? "", display.Id);
     }
 
     /// <summary>

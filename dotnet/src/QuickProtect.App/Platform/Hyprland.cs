@@ -189,6 +189,21 @@ internal static class Hyprland
     }
 
     /// <summary>
+    /// Focuses a monitor, unless it has the focus already: Hyprland opens new
+    /// windows on the focused one, whatever position they ask for.
+    /// </summary>
+    public static void FocusMonitor(string monitorName)
+    {
+        // Safe to quote: the name is one Hyprland just gave for a monitor.
+        if (Monitors().FirstOrDefault(m => m.Name == monitorName) is { Focused: false } monitor)
+            Dispatch($"hl.dsp.focus({{ monitor = \"{monitor.Name}\" }})", $"focusmonitor {monitor.Name}");
+    }
+
+    /// <summary>Whether this process's window titled <paramref name="title"/> is on that monitor.</summary>
+    public static bool IsOnMonitor(string title, string monitorName)
+        => OwnWindow(title) is { } client && Monitors().Any(m => m.Name == monitorName && m.Id == client.MonitorId);
+
+    /// <summary>
     /// Moves this process's window titled <paramref name="title"/> to a monitor,
     /// without taking the keyboard focus along. An X11 client can't do that
     /// itself when the monitors' scales differ: Hyprland converts the position

@@ -107,6 +107,7 @@ public partial class MainWindow
         var current = new GridSize(ClientSize.Width, ClientSize.Height);
         if (Same(target, current)) return;
         var position = PositionFor(target);
+        if (_putAt is { } put && SamePlace(Position, put)) _putAt = position;
         MovePanel(new Rect(Position.X, Position.Y, current.Width, current.Height),
                   new Rect(position.X, position.Y, target.Width, target.Height));
     }
@@ -135,7 +136,7 @@ public partial class MainWindow
         }
         _requested = size;
         _applied = size;
-        _centeredAt = null; // arranged by hand: it stays where it is
+        _centeredAt = _putAt = null; // arranged by hand: it stays where it is
         AppSettings.Shared.SetPanelSize(size.Width, size.Height);
         return false;
     }
@@ -156,10 +157,12 @@ public partial class MainWindow
         var now = Position;
         if (IsOverlay && _centeredAt == now)
         {
-            if (OverlayPosition(size) is not { } overlay) return now;
-            _centeredAt = overlay.Centered ? overlay.Position : null;
-            if (_placedAt != null) _placedAt = overlay.Position;
-            return overlay.Position;
+            // On the display it is on, wherever the focus has gone since.
+            if (Screens.ScreenFromWindow(this) is not { } own) return now;
+            var centered = CenteredOn(own, size);
+            _centeredAt = centered;
+            if (_placedAt != null) _placedAt = centered;
+            return centered;
         }
         if (!KeepsOpen) return NearTrayPosition(size) ?? now;
         if (Screens.ScreenFromWindow(this) is not { } screen) return now;
@@ -185,7 +188,8 @@ public partial class MainWindow
         var normal = WindowState == WindowState.Normal && !PanelIsMoving && !_sizeMove.IsUnderWay && !_returningToNormal && Vm is not { IsWallMonitor: true };
         if (normal) TakeUserSize();
         AppSettings.Shared.SetPanelSize(_requested.Width, _requested.Height);
-        if (KeepsOpen && normal) AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);
+        if (KeepsOpen && normal && (!IsOverlay || IsUsersPosition(Position, expected: _placedAt, putAt: _putAt)))
+            AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);
     }
 
     /// <summary>
