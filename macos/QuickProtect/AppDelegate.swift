@@ -61,7 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Keeps the wall monitor's display awake.
     var wallMonitorActivity: NSObjectProtocol?
     let alertNotifications = AlertNotifications()
-    var alertSubscription: AnyCancellable?
+    let liveAlerts = LiveAlertManager()
+    var alertSubscriptions: Set<AnyCancellable> = []
     /// Keeps App Nap away while an event feed runs for alerts.
     var alertActivity: NSObjectProtocol?
     /// State shared with the SwiftUI views (fullscreen flag, pinned windows).
@@ -178,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.service.holdStreams(editing: siteID)
                 self?.teardownStreamsNow(keepingClients: self?.panel != nil)
                 self?.pinnedWindows.suspendForConnectionChange(siteID: siteID)
+                self?.liveAlerts.closeAll(siteID: siteID)
             }
         connectionRefetchSubscription = connectionChanges
             .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
@@ -222,6 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         teardownStreamsNow()
         // Pinned windows hold their own streams — tear them down too. Their
         // persistence is kept so they reopen on next launch.
+        liveAlerts.closeAll()
         pinnedWindows.closeAll()
         // The DELETEs run asynchronously; wait a bounded moment for them to
         // reach the controller before the process exits (returns early once
@@ -743,6 +746,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         service.suspendForSleep()
         teardownStreamsNow(keepingClients: panel != nil)
         pinnedWindows.suspendForSleep()
+        liveAlerts.closeAll()
         service.waitForStreamReleases(timeout: 1.0)
     }
 

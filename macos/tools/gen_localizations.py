@@ -1544,6 +1544,21 @@ for _k, (_de, _fr, _es, _nl, _it, _pt) in _grid.items():
 # Detection alerts (Settings > Alerts, notifications, status menu). German
 # keeps the informal du. Each entry: key -> (de, fr, es, nl, it, pt-BR).
 _alerts = {
+    "Close": ("Schließen", "Fermer", "Cerrar", "Sluiten", "Chiudi", "Fechar"),
+    "Live video": ("Live-Video", "Vidéo en direct", "Vídeo en directo", "Livevideo", "Video in diretta", "Vídeo ao vivo"),
+    "Live windows open at": ("Live-Fenster öffnen sich", "Position des fenêtres en direct", "Posición de las ventanas en directo", "Plek van livevensters", "Posizione delle finestre in diretta", "Posição das janelas ao vivo"),
+    "They close by themselves shortly after the detection, but not while the pointer is over them.":
+        ("Sie schließen sich kurz nach der Erkennung von selbst, aber nicht, solange der Mauszeiger darüber ist.",
+         "Elles se ferment d'elles-mêmes peu après la détection, sauf si le pointeur est dessus.",
+         "Se cierran solas poco después de la detección, pero no mientras el puntero esté encima.",
+         "Ze sluiten vanzelf kort na de detectie, maar niet zolang de aanwijzer erop staat.",
+         "Si chiudono da sole poco dopo il rilevamento, ma non finché il puntatore è sopra.",
+         "Elas se fecham sozinhas pouco depois da detecção, mas não enquanto o ponteiro estiver sobre elas."),
+    "Top left": ("Oben links", "En haut à gauche", "Arriba a la izquierda", "Linksboven", "In alto a sinistra", "Superior esquerdo"),
+    "Top right": ("Oben rechts", "En haut à droite", "Arriba a la derecha", "Rechtsboven", "In alto a destra", "Superior direito"),
+    "Bottom left": ("Unten links", "En bas à gauche", "Abajo a la izquierda", "Linksonder", "In basso a sinistra", "Inferior esquerdo"),
+    "Bottom right": ("Unten rechts", "En bas à droite", "Abajo a la derecha", "Rechtsonder", "In basso a destra", "Inferior direito"),
+    "Show in the camera panel": ("Im Kamera-Panel zeigen", "Afficher dans le panneau des caméras", "Mostrar en el panel de cámaras", "Tonen in het camerapaneel", "Mostra nel pannello delle telecamere", "Mostrar no painel de câmeras"),
     "Alerts": ("Hinweise", "Alertes", "Alertas", "Meldingen", "Avvisi", "Alertas"),
     "Notification": ("Mitteilung", "Notification", "Notificación", "Melding", "Notifica", "Notificação"),
     "Get an alert when a camera detects something. A camera you can already see in the panel is only highlighted there.":
@@ -1571,13 +1586,13 @@ _alerts = {
          "Usa il suono di notifica del tuo Mac.",
          "Usa o som de notificação do seu Mac."),
     "All cameras": ("Alle Kameras", "Toutes les caméras", "Todas las cámaras", "Alle camera's", "Tutte le telecamere", "Todas as câmeras"),
-    "Notifications are turned off for QuickProtect, so no alert can appear.":
-        ("Mitteilungen sind für QuickProtect ausgeschaltet, deshalb kann kein Hinweis erscheinen.",
-         "Les notifications sont désactivées pour QuickProtect : aucune alerte ne peut s'afficher.",
-         "Las notificaciones están desactivadas para QuickProtect, así que no puede aparecer ninguna alerta.",
-         "Meldingen staan uit voor QuickProtect, dus er kan geen melding verschijnen.",
-         "Le notifiche sono disattivate per QuickProtect, quindi non può comparire alcun avviso.",
-         "As notificações estão desativadas para o QuickProtect, então nenhum alerta pode aparecer."),
+    "Notifications are turned off for QuickProtect, so none can appear.":
+        ("Mitteilungen sind für QuickProtect ausgeschaltet, deshalb kann keine erscheinen.",
+         "Les notifications sont désactivées pour QuickProtect : aucune ne peut s'afficher.",
+         "Las notificaciones están desactivadas para QuickProtect, así que no puede aparecer ninguna.",
+         "Meldingen staan uit voor QuickProtect, dus er kunnen er geen verschijnen.",
+         "Le notifiche sono disattivate per QuickProtect, quindi non può comparirne nessuna.",
+         "As notificações estão desativadas para o QuickProtect, então nenhuma pode aparecer."),
     "macOS doesn't accept notifications from QuickProtect where it is now. Move it to the Applications folder and open it again.":
         ("macOS nimmt von QuickProtect an seinem jetzigen Ort keine Mitteilungen an. Bewege es in den Ordner „Programme“ und öffne es erneut.",
          "macOS n'accepte pas les notifications de QuickProtect depuis son emplacement actuel. Placez-le dans le dossier Applications et rouvrez-le.",

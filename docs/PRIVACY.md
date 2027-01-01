@@ -37,7 +37,8 @@ HTTPS and RTSP/RTSPS, to list cameras, stream video, and fetch the still images 
 while its stream starts (held in memory only, never saved). If you turn on
 alerts for a camera (Mac only), the app also listens for that controller's detections
 while its panel is closed and fetches one still image per alert. It hands that
-image to macOS, which keeps it with the notification on your Mac. This connection is made
+image to macOS, which keeps it with the notification on your Mac, or, if you chose
+live video, opens the camera's stream in a small window and keeps nothing. This connection is made
 on your local network (or through a VPN you set up yourself). The app does not
 connect to any developer-operated servers and does not transmit your data
 anywhere else.

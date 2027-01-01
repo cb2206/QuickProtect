@@ -100,6 +100,15 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(alertSound, forKey: Keys.alertSound) }
     }
 
+    /// Where the live windows of alerts open, and how wide the user made them.
+    @Published var alertCorner: AlertCorner {
+        didSet { defaults.set(alertCorner.rawValue, forKey: Keys.alertCorner) }
+    }
+    var alertWindowWidth: CGFloat {
+        get { (defaults.object(forKey: Keys.alertWindowWidth) as? Double).map { CGFloat($0) } ?? 400 }
+        set { defaults.set(Double(newValue), forKey: Keys.alertWindowWidth) }
+    }
+
     /// The display showing the grid as a wall monitor (a display UUID, stable
     /// across restarts), or nil when that mode is off. Resumed at launch.
     @Published var wallMonitorDisplay: String? {
@@ -266,6 +275,8 @@ final class AppSettings: ObservableObject {
         static let alertKinds = "unifi.alertKinds"
         static let alertsPaused = "unifi.alertsPaused"
         static let alertSound = "unifi.alertSound"
+        static let alertCorner = "unifi.alertCorner"
+        static let alertWindowWidth = "unifi.alertWindowWidth"
         static let rungCameras = "unifi.rungCameras"
         static let wallMonitorDisplay = "unifi.wallMonitorDisplay"
         static let panelOrigin = "unifi.panelOrigin"
@@ -321,6 +332,7 @@ final class AppSettings: ObservableObject {
         highlightActivity = defaults.object(forKey: Keys.highlightActivity) as? Bool ?? true
         alertsPaused = defaults.bool(forKey: Keys.alertsPaused)
         alertSound = defaults.object(forKey: Keys.alertSound) as? Bool ?? true
+        alertCorner = AlertCorner(rawValue: defaults.string(forKey: Keys.alertCorner) ?? "") ?? .bottomRight
         wallMonitorDisplay = defaults.string(forKey: Keys.wallMonitorDisplay)
         browserTarget = BrowserTarget(rawValue: defaults.string(forKey: Keys.browserTarget) ?? "") ?? .local
         activeProfileID = defaults.string(forKey: Keys.activeProfileID) ?? Self.defaultProfileID

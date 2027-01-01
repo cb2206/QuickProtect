@@ -50,6 +50,13 @@ enum PinnedWindowGeometry {
         return NSSize(width: w, height: (w / ar).rounded())
     }
 
+    /// The size of an alert's window: as wide as the user likes them, but never
+    /// larger than `limit`.
+    static func alertSize(aspectRatio: CGFloat, width: CGFloat, limit: CGSize) -> NSSize {
+        let ar = aspectRatio > 0 ? aspectRatio : fallbackAspect
+        return defaultSize(aspectRatio: ar, targetWidth: min(width, limit.width, (limit.height * ar).rounded(.down)))
+    }
+
     /// Constrain a proposed size to `aspectRatio`, driving from width so a
     /// corner drag keeps the camera's proportions. Width is clamped to range.
     static func constrain(_ proposed: NSSize, toAspectRatio aspectRatio: CGFloat) -> NSSize {

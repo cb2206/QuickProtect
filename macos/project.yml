@@ -141,6 +141,7 @@ targets:
       # The floating camera window, with the few views it is built from
       # (PinnedWindowTests; the certificate alert is stubbed there).
       - path: QuickProtect/Views/PinnedCameraWindow.swift
+      - path: QuickProtect/Views/LiveAlertManager.swift
       - path: QuickProtect/Views/ProtectStreamView.swift
       - path: QuickProtect/Views/AuroraStates.swift
       - path: QuickProtect/Views/AuroraFocusOverlay.swift

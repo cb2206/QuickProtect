@@ -44,8 +44,12 @@ final class PinnedWindowManager {
         if isPinned(camera.id) { unpin(camera.id) } else { pin(camera) }
     }
 
+    /// Called before a camera's window opens; an alert's window for it makes way.
+    var onPin: ((String) -> Void)?
+
     func pin(_ camera: Camera) {
         guard controllers[camera.id] == nil, let service = hub?.service(for: camera) else { return }
+        onPin?(camera.id)
         settings.setPinned(camera.id)
         let controller = PinnedCameraController(
             camera: camera, service: service, settings: settings,
@@ -125,6 +129,26 @@ final class PinnedWindowManager {
 
 // MARK: - Controller
 
+/// What makes a floating window an alert's: it opens and closes by itself, is
+/// placed by `LiveAlertManager` and leaves no trace in the pinned windows.
+struct AlertWindowOptions {
+    enum FrameChange { case fitted, moved, resized }
+
+    /// Always visible, such as "Person detected · Front Door".
+    let caption: String
+    let width: CGFloat
+    /// The window is never larger than this.
+    let limit: CGSize
+    /// Shows the camera in the panel.
+    let onOpen: () -> Void
+    /// Taken the video's shape, or changed by the user.
+    let onFrameChange: (FrameChange) -> Void
+
+    func size(aspectRatio: CGFloat) -> NSSize {
+        PinnedWindowGeometry.alertSize(aspectRatio: aspectRatio, width: width, limit: limit)
+    }
+}
+
 /// Owns one borderless, always-on-top floating window plus its own RTSPClient,
 /// independent of the popover's client manager. Handles stream lifecycle,
 /// aspect-ratio locking, and frame persistence.
@@ -138,6 +162,8 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
     private weak var service: ProtectService?
     private let settings: AppSettings
     private let onClose: (String) -> Void
+    /// Nil for a window the user pinned.
+    private let alert: AlertWindowOptions?
 
     private let client = RTSPClient()
     let panel: PinnedPanel
@@ -163,8 +189,9 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
     private var isAdjustingFrame = false
 
     init(camera: Camera, service: ProtectService, settings: AppSettings = .shared, cascadeIndex: Int,
-         onClose: @escaping (String) -> Void) {
+         alert: AlertWindowOptions? = nil, onClose: @escaping (String) -> Void) {
         self.cameraId = camera.id
+        self.alert = alert
         self.siteID = service.siteID
         self.camera = camera
         self.service = service
@@ -173,8 +200,9 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
 
         let aspect = settings.cachedAspectRatio(for: camera.id)
             ?? PinnedWindowGeometry.fallbackAspect
-        let saved = settings.pinnedCameras().first { $0.cameraId == camera.id }?.frame
-        let frame = Self.initialFrame(saved: saved, aspect: aspect, cascadeIndex: cascadeIndex)
+        let saved = alert != nil ? nil : settings.pinnedCameras().first { $0.cameraId == camera.id }?.frame
+        let frame = alert.map { NSRect(origin: .zero, size: $0.size(aspectRatio: aspect)) }
+            ?? Self.initialFrame(saved: saved, aspect: aspect, cascadeIndex: cascadeIndex)
         self.restoredSavedFrame = saved != nil
 
         let panel = PinnedPanel(
@@ -186,7 +214,8 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
         panel.isFloatingPanel = true
         // Sit one step above the popover (`.popUpMenu`) so a freshly pinned
         // window is never hidden behind the open grid.
-        panel.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 1)
+        // An alert also shows over the fullscreen grid (`.screenSaver`).
+        panel.level = NSWindow.Level(rawValue: (alert == nil ? NSWindow.Level.popUpMenu : .screenSaver).rawValue + 1)
         panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
@@ -202,6 +231,7 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
         self.panel = panel
 
         super.init()
+        streamState.caption = alert?.caption
 
         let host = PinnedHostingView(rootView: makeView())
         panel.install(host)
@@ -248,9 +278,24 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
                 guard let service = self?.service else { return }
                 CertificateReviewAlert.present(service: service)
             },
-            onClose: { [weak self] in self?.requestClose() }
+            onClose: { [weak self] in self?.requestClose() },
+            onOpen: alert?.onOpen
         )
     }
+
+    // MARK: Alerts
+
+    /// Moves the window without that counting as the user's doing.
+    func place(_ frame: NSRect) {
+        isAdjustingFrame = true
+        panel.setFrame(frame, display: true)
+        isAdjustingFrame = false
+    }
+
+    func setCaption(_ caption: String) { streamState.caption = caption }
+
+    /// A still to look at until the video starts.
+    func setPlaceholder(_ image: NSImage) { streamState.placeholder = image }
 
     func show() {
         panel.orderFrontRegardless()
@@ -299,11 +344,13 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
     // MARK: Stream
 
     private func startStream() {
-        guard let service, camera.isOnline, !recovery.isStopped else { return }
+        // A camera that has just detected something is online, whatever the last list said.
+        guard let service, camera.isOnline || alert != nil, !recovery.isStopped else { return }
         // A pinned window is a dedicated viewing surface, so resolve `.auto` as
         // if focused (high). Explicit per-camera qualities are honoured as set.
+        // An alert's window is small and should be there quickly.
         let quality = settings.effectiveStreamQuality(for: cameraId)
-            .resolve(focused: true)
+            .resolve(focused: alert == nil, grid: .medium)
         let camera = self.camera
         // The attempt shows the spinner; a failure brings the overlay back.
         streamState.isFailed = false
@@ -429,7 +476,7 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
         guard !lockedAspect else { return }
         lockedAspect = true
         guard !restoredSavedFrame else { return }
-        let size = PinnedWindowGeometry.defaultSize(aspectRatio: ar)
+        let size = alert?.size(aspectRatio: ar) ?? PinnedWindowGeometry.defaultSize(aspectRatio: ar)
         guard size != panel.frame.size else { return }
         isAdjustingFrame = true
         // Keep the top-left corner anchored while the height changes.
@@ -439,6 +486,7 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
         panel.setFrame(Self.clamp(frame), display: true)
         isAdjustingFrame = false
         persistFrame()
+        alert?.onFrameChange(.fitted)
     }
 
     // MARK: Geometry helpers
@@ -485,6 +533,7 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
     }
 
     private func persistFrame() {
+        guard alert == nil else { return }
         settings.setPinnedFrame(panel.frame, for: cameraId)
     }
 
@@ -493,11 +542,15 @@ final class PinnedCameraController: NSObject, NSWindowDelegate {
     func windowDidMove(_ notification: Notification) {
         guard !isAdjustingFrame else { return }
         persistFrame()
+        alert?.onFrameChange(.moved)
     }
 
     func windowDidResize(_ notification: Notification) {
         guard !isAdjustingFrame else { return }
+        // The alert's window now has the user's size; don't fit it to the video later.
+        if alert != nil { lockedAspect = true }
         persistFrame()
+        alert?.onFrameChange(.resized)
     }
 }
 
@@ -513,6 +566,10 @@ final class PinnedStreamState: ObservableObject {
     @Published var reason: String?
     /// The controller's certificate changed; the failure overlay offers review.
     @Published var certificateChanged = false
+    /// What an alert's window is about; nil for a pinned one.
+    @Published var caption: String?
+    /// An alert's still image, shown until the first frame.
+    @Published var placeholder: NSImage?
 }
 
 /// The contents of a pinned floating window: the live feed plus hover chrome
@@ -525,6 +582,8 @@ struct PinnedCameraView: View {
     let onReconnect: () -> Void
     let onReviewCertificate: () -> Void
     let onClose: () -> Void
+    /// Only in an alert's window.
+    var onOpen: (() -> Void)?
 
     @State private var hover = false
     @State private var toast: String?
@@ -534,6 +593,9 @@ struct PinnedCameraView: View {
         ZStack {
             Color.black
             ProtectStreamView(displayLayer: client.displayLayer, videoGravity: .resizeAspect)
+            if !client.hasFrame, let still = stream.placeholder {
+                Image(nsImage: still).resizable().scaledToFit().allowsHitTesting(false)
+            }
             // Drag anywhere outside the controls to move the window.
             WindowDragArea()
 
@@ -552,6 +614,8 @@ struct PinnedCameraView: View {
                 .opacity(hover ? 1 : 0)
                 .animation(.easeInOut(duration: 0.15), value: hover)
                 .allowsHitTesting(hover)
+
+            if let caption = stream.caption { captionLabel(caption) }
 
             if let toast {
                 VStack {
@@ -575,6 +639,32 @@ struct PinnedCameraView: View {
         )
         .onHover { hover = $0 }
         .preferredColorScheme(.dark)
+    }
+
+    private func captionLabel(_ text: String) -> some View {
+        VStack {
+            HStack {
+                nameLabel(text)
+                // Room for the toolbar.
+                Spacer(minLength: 104)
+            }
+            Spacer()
+        }
+        .padding(8)
+        .allowsHitTesting(false)
+    }
+
+    private func nameLabel(_ text: String) -> some View {
+        HStack(spacing: 5) {
+            if client.hasFrame { AuroraRecDot(size: 5) }
+            Text(text)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 7).padding(.vertical, 3)
+        .background(Color.black.opacity(0.6))
+        .clipShape(Capsule())
     }
 
     /// Shown between recovery attempts. Only the button takes clicks, so the
@@ -638,22 +728,20 @@ struct PinnedCameraView: View {
     private var chrome: some View {
         VStack {
             HStack(spacing: 6) {
-                HStack(spacing: 5) {
-                    if client.hasFrame { AuroraRecDot(size: 5) }
-                    Text(cameraName)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
+                if stream.caption == nil {
+                    nameLabel(cameraName)
+                        // Only a label: the window drags from here too.
+                        .allowsHitTesting(false)
                 }
-                .padding(.horizontal, 7).padding(.vertical, 3)
-                .background(Color.black.opacity(0.6))
-                .clipShape(Capsule())
-                // Only a label: the window drags from here too.
-                .allowsHitTesting(false)
 
                 Spacer(minLength: 4)
 
                 HStack(spacing: 1) {
+                    if let onOpen {
+                        AuroraFocusIconButton(systemName: "arrow.up.left.and.arrow.down.right",
+                                              help: String(localized: "Show in the camera panel"),
+                                              action: onOpen)
+                    }
                     if client.hasAudio {
                         AuroraFocusIconButton(
                             systemName: client.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
@@ -664,7 +752,8 @@ struct PinnedCameraView: View {
                                           help: String(localized: "Save snapshot"),
                                           action: captureSnapshot)
                     AuroraFocusIconButton(systemName: "xmark",
-                                          help: String(localized: "Unpin Floating Window"),
+                                          help: onOpen == nil ? String(localized: "Unpin Floating Window")
+                                                              : String(localized: "Close"),
                                           action: onClose)
                 }
                 .padding(2)

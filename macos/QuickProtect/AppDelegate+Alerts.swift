@@ -18,13 +18,24 @@ extension AppDelegate {
             isInView: { [weak self] in self?.isTileInView($0) ?? false },
             present: { [weak self] in self?.present($0, as: $1) }
         )
-        alertSubscription = service.detections.sink { coordinator.handle($0) }
+        service.detections.sink { [liveAlerts] in
+            coordinator.handle($0)
+            liveAlerts.hear($0)
+        }.store(in: &alertSubscriptions)
+        // Before the site's service is gone, which ends the streams.
+        service.siteRemoved.sink { [liveAlerts] in liveAlerts.closeAll(siteID: $0) }.store(in: &alertSubscriptions)
+        liveAlerts.onOpenCamera = { [weak self] in self?.openCamera($0) }
+        pinnedWindows.onPin = { [weak self] in self?.liveAlerts.close($0) }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.liveAlerts.screensChanged() }
+        }
         updateActivityWatch()
-        let alertsAreOn = !AppSettings.shared.alertingCameraIDs.isEmpty
+        let notificationsAreOn = AppSettings.shared.usesAlertMode(.notification)
         Task { [alertNotifications] in
             await alertNotifications.refreshPermission()
             // Settings carried over from another build, which macOS asks about again.
-            if alertsAreOn, alertNotifications.permission == .notAsked { await alertNotifications.requestPermission() }
+            if notificationsAreOn, alertNotifications.permission == .notAsked { await alertNotifications.requestPermission() }
         }
     }
 
@@ -34,6 +45,9 @@ extension AppDelegate {
         let settings = AppSettings.shared
         service.watchActivity(highlights: service.isPopoverOpen && settings.highlightActivity,
                               alerts: settings.alertsPaused ? [] : settings.alertingCameraIDs)
+        // Paused or switched off while open, or another corner chosen.
+        liveAlerts.closeAll { !settings.alertsPaused && settings.alertMode(for: $0) == .liveVideo }
+        liveAlerts.arrange()
         // App Nap would hold back the events of an app without a window.
         let needsToStayAwake = !settings.alertsPaused && !settings.alertingCameraIDs.isEmpty
         if needsToStayAwake, alertActivity == nil {
@@ -46,7 +60,29 @@ extension AppDelegate {
     }
 
     private func present(_ alert: CameraAlert, as mode: AlertMode) {
-        guard mode == .notification else { return }
+        switch mode {
+        case .off:          break
+        case .notification: notify(alert)
+        case .liveVideo:    showLive(alert)
+        }
+    }
+
+    private func showLive(_ alert: CameraAlert) {
+        let camera = alert.camera
+        guard !pinnedWindows.isPinned(camera.id) else {
+            RTSPClient.log("[Alerts] no live window: \(camera.name) has a floating one")
+            return
+        }
+        guard let site = service.service(for: camera),
+              liveAlerts.show(alert, siteName: service.siteBadge(for: camera), service: site) else { return }
+        if AppSettings.shared.alertSound { NSSound.beep() }
+        Task {
+            guard let still = await service.fetchAlertImage(for: camera).flatMap(NSImage.init(data:)) else { return }
+            liveAlerts.setPlaceholder(still, for: camera.id)
+        }
+    }
+
+    private func notify(_ alert: CameraAlert) {
         Task {
             await alertNotifications.refreshPermission()
             guard alertNotifications.permission == .allowed else {
