@@ -157,13 +157,21 @@ final class GridLayoutTests: XCTestCase {
     }
 
     /// Laid out on every step of a live resize, so it has to stay cheap.
-    func testLayoutIsFastEnoughForLiveResize() {
+    /// Measured in processor time of this thread: on a busy machine, elapsed
+    /// time mostly counts the other processes. The best of three sweeps,
+    /// because a slow layout is slow in each of them and a hiccup is not.
+    func testLayoutIsFastEnoughForLiveResize() throws {
         let many = items(24)
-        let start = Date()
-        for width in 0..<20 {
-            _ = GridLayout(items: many, mode: .featured, viewport: CGSize(width: 900 + width * 40, height: 900))
+        let sweeps = (0..<3).map { _ in
+            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            for width in 0..<20 {
+                _ = GridLayout(items: many, mode: .featured, viewport: CGSize(width: 900 + width * 40, height: 900))
+            }
+            return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1_000_000_000
         }
-        XCTAssertLessThan(Date().timeIntervalSince(start) / 20, 0.05)
+        let best = try XCTUnwrap(sweeps.min())
+        XCTAssertGreaterThan(best, 0, "the clock must be running")
+        XCTAssertLessThan(best / 20, 0.05)
     }
 
     func testFeaturedFallsBackToTheFirstCameraWhenItsChoiceIsGone() throws {
