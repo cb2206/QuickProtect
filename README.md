@@ -82,6 +82,10 @@ scripts\windows\build.ps1
 scripts\windows\run.ps1
 ```
 
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how: branch from `dev`, and keep each pull request to one topic.
+
 ## License
 
 Released under the [MIT License](LICENSE) — Copyright (c) 2026 Christian Bartels.
