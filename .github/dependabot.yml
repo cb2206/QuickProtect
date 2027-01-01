@@ -5,8 +5,8 @@
 #
 # PRs target `dev`, where work happens; `main` only receives merges from it.
 #
-# NuGet PRs that touch src/ projects fail CI with NU1004: Dependabot rewrites
-# the changed project's packages.lock.json but not the lock files of the
+# NuGet PRs that touch src/ projects can fail CI with NU1004: Dependabot may
+# rewrite the changed project's packages.lock.json but not the lock files of the
 # projects referencing it (the test projects, the App for a Core bump). Fix on
 # the PR branch with `dotnet restore dotnet/QuickProtect.sln --force-evaluate`
 # (no -r: the lock files carry all RIDs) and commit the lock-file diff.
@@ -28,11 +28,16 @@ updates:
     schedule:
       interval: weekly
     labels: [dependencies]
+    # The NuGet updater puts a package in every group it matches, not just the
+    # first, so the groups must not overlap: minor and patch updates all come in
+    # one PR, and the named groups only keep major updates together.
     groups:
       avalonia:
         patterns: ["Avalonia*"]
+        update-types: [major]
       test:
         patterns: ["Microsoft.NET.Test.Sdk", "xunit*"]
+        update-types: [major]
       minor-and-patch:
         update-types: [minor, patch]
     ignore:

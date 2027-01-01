@@ -153,11 +153,16 @@ Bumping FFmpeg means updating the pinned tag + checksums in both
   to `WasapiPlayerBuilder`, verified by listening on a Windows machine (2.4
   already made `BufferDuration` constructor-only; `AudioSink` passes it
   there). **Tmds.DBus.Protocol** stays at the version Avalonia.FreeDesktop
-  asks for (0.94.1 as of Avalonia 12.1.6): the explicit reference overrides
+  asks for (0.94.1 as of Avalonia 12.2.2): the explicit reference overrides
   Avalonia's own D-Bus use (tray, portals) too.
-- Dependabot NuGet PRs fail CI with NU1004 when they touch a `src/` project:
-  regenerate every lock file on the PR branch with
+- Dependabot NuGet PRs can fail CI with NU1004 when they touch a `src/`
+  project: regenerate every lock file on the PR branch with
   `dotnet restore QuickProtect.sln --force-evaluate` (no `-r`) and commit.
+- Before the next release, check Avalonia 12.2.2 by hand (it changed windowing
+  and rendering code no test covers). Linux/Hyprland: tooltips and menus,
+  moving and resizing the panel, saved positions of pinned windows, the tray
+  icon. Windows: smooth video on the wall monitor, resizing, and a panel hidden
+  while fullscreen (does `MainWindow.OpenedAsWindow` still need its reset?).
 - Native Wayland (issue #4): branch `spike/avalonia-wayland` adds
   `Avalonia.Wayland` behind `QUICKPROTECT_WAYLAND=1` with
   `UseWaylandWithFallback()`. Untested on Linux; the checklist in the issue

@@ -49,7 +49,7 @@ NOTICES.txt); it is copied into every published build by the App project.
    Managed P/Invoke bindings used unmodified as NuGet packages.
 
 
-3. Avalonia 12.1.6 (Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent,
+3. Avalonia 12.2.2 (Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent,
    Avalonia.Fonts.Inter and the platform packages they bring: Avalonia.Skia,
    Avalonia.HarfBuzz, Avalonia.X11, Avalonia.Win32, Avalonia.FreeDesktop,
    Avalonia.FreeDesktop.AtSpi, Avalonia.Native, Avalonia.Remote.Protocol)
@@ -78,7 +78,7 @@ NOTICES.txt); it is copied into every published build by the App project.
    Copyright (c) Tom Deseyn. https://github.com/tmds/Tmds.DBus
 
 
-8. System.Security.Cryptography.ProtectedData 10.0.15 and the .NET runtime
+8. System.Security.Cryptography.ProtectedData 10.0.16 and the .NET runtime
    — MIT License
    ---------------------------------------------------------------------------
    Copyright (c) .NET Foundation and Contributors. https://github.com/dotnet
@@ -92,7 +92,7 @@ NOTICES.txt); it is copied into every published build by the App project.
    https://github.com/mono/SkiaSharp
 
 
-10. MicroCom.Runtime 0.11.6 (brought by Avalonia) — MIT License
+10. MicroCom.Runtime 0.11.7 (brought by Avalonia) — MIT License
    ---------------------------------------------------------------------------
    Copyright (c) 2021 Nikita Tsukanov. https://github.com/kekekeks/MicroCom
 
