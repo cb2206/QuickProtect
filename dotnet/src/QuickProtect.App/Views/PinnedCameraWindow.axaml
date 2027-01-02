@@ -20,14 +20,22 @@
       <DockPanel>
         <!-- Drag handle + controls, docked above the video surface. -->
         <Border DockPanel.Dock="Top" Background="{DynamicResource QpChip}" PointerPressed="Move_Drag" Name="Header">
-          <Grid ColumnDefinitions="*,Auto,Auto" Margin="8,4">
-            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <TextBlock Text="●" Foreground="{DynamicResource QpStatusRed}" FontSize="8" VerticalAlignment="Center"
+          <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="8,4">
+            <DockPanel Grid.Column="0" VerticalAlignment="Center" HorizontalSpacing="6">
+              <TextBlock DockPanel.Dock="Left" Text="●" Foreground="{DynamicResource QpStatusRed}" FontSize="8" VerticalAlignment="Center"
                          IsVisible="{Binding IsOnline}" />
-              <TextBlock Text="{Binding DisplayTitle}" Foreground="{DynamicResource QpTextPrimary}" FontSize="11" />
-            </StackPanel>
+              <TextBlock Name="TitleText" Text="{Binding DisplayTitle}" Foreground="{DynamicResource QpTextPrimary}"
+                         FontSize="11" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+            <!-- Only in an alert's window -->
+            <Button Name="PanelButton" Grid.Column="1" Click="Panel_Click" IsVisible="False"
+                    Background="Transparent" Foreground="{DynamicResource QpTextSecondary}" BorderThickness="0"
+                    Padding="6,0" ToolTip.Tip="{loc:Loc 'Show in the camera panel'}"
+                    AutomationProperties.Name="{loc:Loc 'Show in the camera panel'}">
+              <PathIcon Data="{StaticResource Icon.Fullscreen}" Width="12" Height="12" />
+            </Button>
             <!-- Window-local mute (starts muted; does not touch the global speaker setting) -->
-            <Button Grid.Column="1" Click="Mute_Click" IsVisible="{Binding HasAudio}"
+            <Button Grid.Column="2" Click="Mute_Click" IsVisible="{Binding HasAudio}"
                     Background="Transparent" Foreground="{DynamicResource QpTextSecondary}" BorderThickness="0"
                     Padding="6,0" FontSize="11" ToolTip.Tip="{loc:Loc 'Toggle audio'}">
               <Panel>
@@ -35,7 +43,7 @@
                 <PathIcon Data="{StaticResource Icon.SpeakerMuted}" Width="12" Height="12" IsVisible="{Binding IsMuted}" />
               </Panel>
             </Button>
-            <Button Grid.Column="2" Click="Unpin_Click"
+            <Button Name="CloseButton" Grid.Column="3" Click="Close_Click"
                     Background="Transparent" Foreground="{DynamicResource QpTextSecondary}" BorderThickness="0"
                     Padding="6,0" ToolTip.Tip="{loc:Loc 'Unpin'}">
               <PathIcon Data="{StaticResource Icon.Close}" Width="10" Height="10" />

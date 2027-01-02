@@ -19,10 +19,14 @@ public partial class App
 
     private void SetupAlerts()
     {
-        Alerts = new AlertController(Settings, Hub, AlertNotifierFactory.Create(), new AlertController.Surroundings(
+        var live = new LiveAlertManager(Settings, camera => new LiveAlertWindow(camera, Hub, Settings));
+        PinnedWindows.Opening += live.Close;
+        Alerts = new AlertController(Settings, Hub, AlertNotifierFactory.Create(), live, new AlertController.Surroundings(
             IsInView: id => Settings.HighlightActivity && _mainWindow?.ShowsCamera(id) == true,
+            HasWindow: PinnedWindows.HasWindow,
             OpenCamera: OpenCamera,
-            OpenUrl: UrlOpener.Open));
+            OpenUrl: UrlOpener.Open,
+            PlaySound: AlertSound.Play));
         if (OperatingSystem.IsLinux() && !Hyprland.IsRunning) ScreenLock = new LinuxScreenLock();
         if (!OperatingSystem.IsWindows()) return;
         _alertLinks = AlertLinkChannel.Listen(AlertLinkChannel.Name, text =>

@@ -67,20 +67,32 @@ public class AlertControllerTests
             };
             if (fetch) Harness.Refetch();
             before?.Invoke(this);
-            Alerts = new AlertController(Harness.Settings, Harness.Hub, Notifier,
-                new AlertController.Surroundings(InView.Contains, Opened.Add, Urls.Add));
+            Live = new LiveAlertManager(Harness.Settings, camera =>
+            {
+                Windows.Add(new FakeLiveWindow(camera));
+                return Windows[^1];
+            });
+            Alerts = new AlertController(Harness.Settings, Harness.Hub, Notifier, Live,
+                new AlertController.Surroundings(InView.Contains, Pinned.Contains, Opened.Add, Urls.Add, () => Sounds++));
         }
 
         public ViewModelHarness Harness { get; }
         public AppSettings Settings => Harness.Settings;
         public FakeNotifier Notifier { get; } = new();
         public AlertController Alerts { get; }
+        public LiveAlertManager Live { get; }
+        public List<FakeLiveWindow> Windows { get; } = new();
+        public int Sounds { get; private set; }
         public HashSet<string> InView { get; } = new();
+        public HashSet<string> Pinned { get; } = new();
         public List<string> Opened { get; } = new();
         public List<string> Urls { get; } = new();
 
         public void Detect(string camera, string id, string kind = "person")
             => _messages.Add($$"""{"type":"add","item":{"id":"{{id}}","type":"smartDetectZone","device":"{{camera}}","smartDetectTypes":["{{kind}}"]} }""");
+
+        public void End(string camera, string id)
+            => _messages.Add($$"""{"type":"update","item":{"id":"{{id}}","type":"smartDetectZone","device":"{{camera}}","smartDetectTypes":["person"],"end":1} }""");
 
         public void Dispose()
         {
@@ -89,6 +101,87 @@ public class AlertControllerTests
             Harness.Dispose();
         }
     }
+
+    private static void Watch(Setup s) => s.Settings.SetAlertMode(AlertMode.LiveVideo, ["cam1", "cam2"]);
+
+    [Fact]
+    public void A_detection_opens_a_live_window_with_a_sound_and_a_still_image() => UiThread.Run(() =>
+    {
+        using var s = new Setup(Watch);
+        Assert.Equal(0, s.Notifier.Refreshes); // no notifications, so no permission for them
+        s.Detect("cam1", "e1");
+        PumpUntil(() => s.Windows is [{ Still: not null }]);
+        s.Detect("cam1", "e2");
+        PumpUntil(() => s.Windows[0].Captions.Count == 2);
+        Assert.Equal($"{Loc.Get("Person detected")} · Drive", s.Windows[0].Captions[0]);
+        Assert.Equal("still", Encoding.UTF8.GetString(s.Windows[0].Still!));
+        Assert.Single(s.Windows);
+        Assert.Equal(1, s.Sounds);
+        Assert.Empty(s.Notifier.Posted);
+    });
+
+    [Fact]
+    public void A_camera_on_screen_already_gets_no_live_window() => UiThread.Run(() =>
+    {
+        using var s = new Setup(Watch);
+        s.Pinned.Add("cam1");
+        s.InView.Add("cam2");
+        s.Detect("cam1", "a");
+        s.Detect("cam2", "b");
+        PumpFor(TimeSpan.FromMilliseconds(500));
+        Assert.Empty(s.Windows);
+        Assert.Equal(0, s.Sounds);
+    });
+
+    private static void OpenLive(Setup s, params string[] cameras)
+    {
+        foreach (var camera in cameras) s.Detect(camera, $"event of {camera}");
+        PumpUntil(() => s.Live.OpenCameras.Count == cameras.Length);
+    }
+
+    [Fact]
+    public void Live_windows_close_when_switched_off_or_paused() => UiThread.Run(() =>
+    {
+        using var s = new Setup(Watch);
+        OpenLive(s, "cam1", "cam2");
+        s.Settings.SetAlertMode(AlertMode.Notification, ["cam1"]);
+        Assert.Equal(new[] { "cam2" }, s.Live.OpenCameras);
+        s.Settings.AlertsPaused = true;
+        Assert.Empty(s.Live.OpenCameras);
+        Assert.All(s.Windows, w => Assert.True(w.IsClosed));
+    });
+
+    [Fact]
+    public void The_button_of_a_live_window_shows_the_camera_in_the_panel() => UiThread.Run(() =>
+    {
+        using var s = new Setup(Watch);
+        OpenLive(s, "cam2");
+        s.Windows[0].AskForPanel();
+        Assert.Empty(s.Live.OpenCameras);
+        Assert.Equal(new[] { "cam2" }, s.Opened);
+    });
+
+    [Fact]
+    public void A_removed_site_takes_its_live_windows_along() => UiThread.Run(() =>
+    {
+        using var s = new Setup(Watch);
+        OpenLive(s, "cam1");
+        s.Settings.AddSite("Cabin");
+        s.Settings.RemoveSite(s.Settings.Sites[0].Id);
+        PumpUntil(() => s.Windows[0].IsClosed);
+        Assert.Empty(s.Live.OpenCameras);
+    });
+
+    [Fact]
+    public void The_end_of_a_detection_reaches_its_live_window() => UiThread.Run(() =>
+    {
+        using var s = new Setup(Watch);
+        s.Detect("cam1", "e1");
+        PumpUntil(() => s.Windows.Count == 1);
+        Assert.Equal(LiveAlertTiming.Maximum, s.Live.StaysFor("cam1"));
+        s.End("cam1", "e1");
+        PumpUntil(() => s.Live.StaysFor("cam1") == LiveAlertTiming.Minimum);
+    });
 
     private static void Notify(Setup s) => s.Settings.SetAlertMode(AlertMode.Notification, ["cam1"]);
 
@@ -100,6 +193,8 @@ public class AlertControllerTests
         s.Detect("cam2", "off"); // alerts are off for it
         s.Detect("cam1", "e1");
         s.Detect("cam1", "e1"); // the same event again
+        // One after the other: each alert waits for a picture of its own.
+        PumpUntil(() => s.Notifier.Posted.Count >= 1);
         s.Detect("cam1", "e2", "package");
         PumpUntil(() => s.Notifier.Posted.Count >= 2);
         PumpFor(TimeSpan.FromMilliseconds(200));

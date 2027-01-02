@@ -256,6 +256,32 @@ public class AlertFeedTests
         Assert.Empty(c2.Controller.To(Events));
     }
 
+    /// <summary>Nobody could release it through the hub any more, and the console would stream to no one.</summary>
+    [Fact]
+    public async Task A_stream_granted_after_its_site_was_removed_is_given_back()
+    {
+        await using var c1 = Console("i1");
+        await using var c2 = Console("b1");
+        using var asked = new ManualResetEventSlim();
+        using var answer = new ManualResetEventSlim();
+        c2.Override = r =>
+        {
+            if (r.Route != FakeProtectConsole.CreateStream("b1")) return null;
+            asked.Set();
+            answer.Wait(TimeSpan.FromSeconds(10));
+            return FakeResponse.Json("""{"medium":"rtsps://console:7441/b1"}""");
+        };
+        var (hub, settings, _, cabin) = TwoSites(c1, c2);
+        using var owned = hub;
+        await hub.FetchCamerasAsync(forced: true);
+        var request = Task.Run(() => hub.CreatePinnedStreamUrlAsync(hub.Cameras.Single(c => c.Id == "b1"), "medium"));
+        Assert.True(await Task.Run(() => asked.Wait(TimeSpan.FromSeconds(10))));
+        settings.RemoveSite(cabin);
+        answer.Set();
+        Assert.Null(await request);
+        await Eventually(() => c2.Controller.Requests.Any(r => r.Method == "DELETE"), "the release of the stream");
+    }
+
     [Fact]
     public async Task A_removed_site_takes_its_alert_choices_along()
     {

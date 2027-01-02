@@ -8,8 +8,8 @@ using QuickProtect.Core.Services;
 namespace QuickProtect.App.Services;
 
 /// <summary>
-/// Detection alerts: which event feeds run for them, the notification, and where
-/// clicking it leads. Which detections become an alert is
+/// Detection alerts: which event feeds run for them, the notification or live
+/// window, and where clicking it leads. Which detections become an alert is
 /// <see cref="AlertCoordinator"/>'s to say. Port of the macOS
 /// <c>AppDelegate+Alerts</c>. Everything here runs on the UI thread.
 /// </summary>
@@ -17,8 +17,10 @@ public sealed class AlertController : IDisposable
 {
     /// <summary>What the alerts need from the windows around them.</summary>
     /// <param name="IsInView">Somebody can see this camera's highlighted tile right now.</param>
+    /// <param name="HasWindow">The camera has a pinned window.</param>
     /// <param name="OpenCamera">Brings up the panel with this camera enlarged.</param>
-    public sealed record Surroundings(Func<string, bool> IsInView, Action<string> OpenCamera, Action<string> OpenUrl);
+    public sealed record Surroundings(Func<string, bool> IsInView, Func<string, bool> HasWindow, Action<string> OpenCamera,
+        Action<string> OpenUrl, Action PlaySound);
 
     private readonly AppSettings _settings;
     private readonly ProtectHub _hub;
@@ -26,11 +28,12 @@ public sealed class AlertController : IDisposable
     private readonly AlertCoordinator _coordinator;
     private bool _disposed;
 
-    public AlertController(AppSettings settings, ProtectHub hub, IAlertNotifier notifier, Surroundings app)
+    public AlertController(AppSettings settings, ProtectHub hub, IAlertNotifier notifier, LiveAlertManager live, Surroundings app)
     {
         _settings = settings;
         _hub = hub;
         Notifier = notifier;
+        Live = live;
         _app = app;
         _coordinator = new AlertCoordinator(settings, new AlertCoordinator.Surroundings(
             Camera: FindCamera,
@@ -38,8 +41,10 @@ public sealed class AlertController : IDisposable
             IsInView: app.IsInView,
             Present: Present));
         _hub.Detected += OnDetected;
+        _hub.SiteRemoved += OnSiteRemoved;
         _settings.PropertyChanged += OnSettingChanged;
         notifier.Clicked += OnClicked;
+        live.PanelRequested += app.OpenCamera;
         ApplyWatch();
         // Asked at once, so Settings can say what's wrong before the first alert.
         // Not without need: on Windows this registers the app for notifications.
@@ -48,20 +53,31 @@ public sealed class AlertController : IDisposable
 
     public IAlertNotifier Notifier { get; }
 
+    public LiveAlertManager Live { get; }
+
     /// <summary>The notification being prepared, so tests can await it.</summary>
     internal Task LastNotification { get; private set; } = Task.CompletedTask;
+
+    internal Task LastStill { get; private set; } = Task.CompletedTask;
 
     private Camera? FindCamera(string id) => _hub.Cameras.FirstOrDefault(c => c.Id == id);
 
     private void OnDetected(CameraDetection detection) => Dispatcher.UIThread.Post(() =>
     {
-        if (!_disposed) _coordinator.Handle(detection);
+        if (_disposed) return;
+        _coordinator.Handle(detection);
+        Live.Hear(detection);
     });
+
+    private void OnSiteRemoved(object? sender, string siteId) => Dispatcher.UIThread.Post(() => Live.CloseSite(siteId));
 
     private void OnSettingChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(AppSettings.AlertCorner)) Live.Arrange();
+        if (e.PropertyName == nameof(AppSettings.CachedAspectRatio)) Live.FitToVideo();
         if (e.PropertyName is not (nameof(AppSettings.AlertsPaused) or nameof(AppSettings.AlertModeFor))) return;
         ApplyWatch();
+        Live.CloseAll(camera => !WantsLive(camera));
         if (e.PropertyName == nameof(AppSettings.AlertModeFor) && _settings.UsesAlertMode(AlertMode.Notification))
             _ = Notifier.RefreshAccessAsync();
     }
@@ -73,6 +89,29 @@ public sealed class AlertController : IDisposable
     private void Present(CameraAlert alert, AlertMode mode)
     {
         if (mode == AlertMode.Notification) LastNotification = NotifyAsync(alert);
+        else if (mode == AlertMode.LiveVideo) ShowLive(alert);
+    }
+
+    private bool WantsLive(Camera camera)
+        => !_settings.AlertsPaused && _settings.AlertModeFor(camera.Id) == AlertMode.LiveVideo;
+
+    private string? SiteName(Camera camera) => _hub.SiteBadge(camera) is { Length: > 0 } site ? site : null;
+
+    private void ShowLive(CameraAlert alert)
+    {
+        if (_app.HasWindow(alert.Camera.Id))
+        {
+            Log.Line($"[Alerts] no live window: {alert.Camera.Name} has a floating one");
+            return;
+        }
+        if (!Live.Show(alert, SiteName(alert.Camera))) return;
+        if (_settings.AlertSound) _app.PlaySound();
+        LastStill = ShowStillAsync(alert.Camera);
+    }
+
+    private async Task ShowStillAsync(Camera camera)
+    {
+        if (await _hub.FetchAlertImageAsync(camera) is { } jpeg) Live.SetStill(camera.Id, jpeg);
     }
 
     private async Task NotifyAsync(CameraAlert alert)
@@ -82,7 +121,7 @@ public sealed class AlertController : IDisposable
         if (_disposed || _settings.AlertsPaused || _settings.AlertModeFor(alert.Camera.Id) != AlertMode.Notification) return;
         await Notifier.PostAsync(new AlertNotice(alert.EventId, alert.Camera.Id,
             $"{CameraTileViewModel.LabelFor(alert.Kind)} · {alert.Camera.Name}",
-            _hub.SiteBadge(alert.Camera) is { Length: > 0 } site ? site : null,
+            SiteName(alert.Camera),
             alert.StartedAt, _settings.AlertSound, image));
     }
 
@@ -114,8 +153,11 @@ public sealed class AlertController : IDisposable
     {
         _disposed = true;
         _hub.Detected -= OnDetected;
+        _hub.SiteRemoved -= OnSiteRemoved;
         _settings.PropertyChanged -= OnSettingChanged;
         Notifier.Clicked -= OnClicked;
         Notifier.Dispose();
+        Live.PanelRequested -= _app.OpenCamera;
+        Live.Dispose();
     }
 }

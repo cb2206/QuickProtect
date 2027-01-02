@@ -261,6 +261,47 @@ public class VideoStreamCoordinatorTests
         Assert.True(await svc.WaitFor(c => c.Contains("release-pinned a high")));
     }
 
+    /// <summary>
+    /// All of a camera's floating windows share one claim on the console, so the
+    /// answer to a closed window's request can't end its successor's stream.
+    /// </summary>
+    [Theory]
+    [InlineData("medium")]
+    [InlineData("high")]
+    public async Task A_late_answer_for_a_closed_floating_window_serves_its_successor(string next)
+    {
+        var svc = new FakeAllocator { Gate = new() };
+        using var coord = Coord(svc);
+
+        var closed = coord.Acquire(Cam("a"), "medium", pinned: true);
+        Assert.True(await svc.WaitFor(c => c.Contains("create-pinned a medium")));
+        closed.Dispose();
+        using var successor = coord.Acquire(Cam("a"), next, pinned: true);
+        svc.Gate.SetResult();
+        svc.Gate = null;
+
+        Assert.True(await svc.WaitFor(c => c.Contains($"create-pinned a {next}") && successor.Client.State != VideoState.Idle));
+        await Task.Delay(500);
+        Assert.DoesNotContain($"release-pinned a {next}", svc.Snapshot());
+        successor.Dispose();
+        Assert.True(await svc.WaitFor(c => c.Contains($"release-pinned a {next}")));
+        // Every allocation was given back once, no matter who asked for it.
+        Assert.Equal(svc.Snapshot().Count(c => c.StartsWith("create-pinned")), svc.Snapshot().Count(c => c.StartsWith("release-pinned")));
+    }
+
+    [Fact]
+    public async Task A_floating_window_closed_before_the_console_answers_gives_the_stream_back()
+    {
+        var svc = new FakeAllocator { Gate = new() };
+        using var coord = Coord(svc);
+        var closed = coord.Acquire(Cam("a"), "medium", pinned: true);
+        Assert.True(await svc.WaitFor(c => c.Contains("create-pinned a medium")));
+        closed.Dispose();
+        Assert.DoesNotContain("release-pinned a medium", svc.Snapshot());
+        svc.Gate.SetResult();
+        Assert.True(await svc.WaitFor(c => c.Contains("release-pinned a medium")));
+    }
+
     [Fact]
     public async Task Lenses_are_independent_streams()
     {

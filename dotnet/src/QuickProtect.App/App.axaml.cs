@@ -459,6 +459,7 @@ public partial class App : Application
         // The service decides which in-flight fetch is stale (see RefetchForNewConnectionAsync).
         TeardownStreamsNow(cancelFetch: false);
         PinnedWindows.SuspendForConnectionChange(siteId);
+        Alerts.Live.CloseSite(siteId);
         await Hub.RefetchForNewConnectionAsync(siteId);
         PinnedWindows.ResumeAfterConnectionChange(siteId);
         if (_mainWindow is { IsVisible: true, DataContext: MainViewModel vm }
@@ -500,6 +501,7 @@ public partial class App : Application
     private void SuspendStreamsForSleep()
     {
         Log.Line("[Sleep] going to sleep — ending streams");
+        Alerts.Live.CloseAll();
         Hub.SuspendForSleep();
         // A camera must not go on turning because the key was never released.
         (_mainWindow?.DataContext as MainViewModel)?.FocusTile?.PtzStopAll();

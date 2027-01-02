@@ -459,12 +459,24 @@ public sealed partial class ProtectHub : INotifyPropertyChanged, IStreamAllocato
     // MARK: - Per-camera routing
 
     public Task<(string url, string quality)?> CreateRtspStreamUrlAsync(Camera camera, string quality = "medium")
-        => ServiceFor(camera)?.CreateRtspStreamUrlAsync(camera, quality)
-           ?? Task.FromResult<(string url, string quality)?>(null);
+        => CreateStreamAsync(camera, s => s.CreateRtspStreamUrlAsync(camera, quality), (s, q) => s.ReleaseStream(camera.Id, q));
 
     public Task<(string url, string quality)?> CreatePinnedStreamUrlAsync(Camera camera, string quality = "high")
-        => ServiceFor(camera)?.CreatePinnedStreamUrlAsync(camera, quality)
-           ?? Task.FromResult<(string url, string quality)?>(null);
+        => CreateStreamAsync(camera, s => s.CreatePinnedStreamUrlAsync(camera, quality), (s, q) => s.ReleasePinnedStream(camera.Id, q));
+
+    /// <summary>
+    /// A site removed while its console was still answering: nobody could release
+    /// the stream through the hub any more, so it is given back here.
+    /// </summary>
+    private async Task<(string url, string quality)?> CreateStreamAsync(Camera camera,
+        Func<ProtectService, Task<(string url, string quality)?>> create, Action<ProtectService, string> release)
+    {
+        if (ServiceFor(camera) is not { } service) return null;
+        var stream = await create(service).ConfigureAwait(false);
+        if (stream is not { } granted || AllServices().Contains(service)) return stream;
+        release(service, granted.quality);
+        return null;
+    }
 
     public void ReleaseStream(string cameraId, string quality)
         => ServiceForCameraId(cameraId)?.ReleaseStream(cameraId, quality);

@@ -183,6 +183,7 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
 
     private readonly DigitalZoom _digitalZoom = new();
     private readonly bool _pinned;
+    private readonly bool _alert;
     private string? _fixedQuality;
 
     /// <param name="pinned">
@@ -193,12 +194,16 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     /// When set (e.g. "package"), the tile streams exactly this quality instead of
     /// resolving from settings — used for the secondary-lens picture-in-picture.
     /// </param>
+    /// <param name="alert">
+    /// A pinned tile in an alert's live window: small, and wanted quickly.
+    /// </param>
     public CameraTileViewModel(Camera camera, ProtectHub service, AppSettings settings,
-                               bool pinned = false, string? fixedQuality = null)
+                               bool pinned = false, string? fixedQuality = null, bool alert = false)
     {
         _service = service;
         _settings = settings;
         _pinned = pinned;
+        _alert = alert;
         _fixedQuality = fixedQuality;
         Camera = camera;
         _name = camera.Name;
@@ -472,11 +477,12 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     /// <summary>Resolve the effective quality for the current view state and start playback.</summary>
     public Task StartAsync()
     {
-        if (!FfmpegEngine.IsAvailable || !Camera.IsOnline) return Task.CompletedTask;
+        // A camera that has just detected something is online, whatever the last list said.
+        if (!FfmpegEngine.IsAvailable || !(Camera.IsOnline || _alert)) return Task.CompletedTask;
 
         var quality = _fixedQuality
             ?? _settings.EffectiveStreamQuality(Camera.Id)
-                .Resolve(focused: IsFocused || _pinned, grid: GridQuality)
+                .Resolve(focused: IsFocused || (_pinned && !_alert), grid: _alert ? StreamQuality.Medium : GridQuality)
                 .ApiValue();
 
         RefreshGridPip();
@@ -496,6 +502,12 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
         ApplyAudioRouting();
         if (!handle.Client.HasFrame) IsLoading = true;
         ShowState(handle.Client, handle.Client.State); // another view may be showing it already
+        if (_alert)
+        {
+            // The last picture of an earlier alert must not pass for this one.
+            IsStale = handle.Client.HasFrame && handle.Client.State != VideoState.Playing;
+            ApplyStill();
+        }
         // Package lens: bridge the stream's keyframe wait (2 fps → the first
         // IDR can be many seconds out) with a controller snapshot, drawn by
         // VideoSurface until the first decoded frame replaces it.
@@ -511,6 +523,21 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     {
         var jpeg = await _service.FetchPackageSnapshotAsync(Camera).ConfigureAwait(false);
         if (jpeg != null && !client.HasFrame) client.SetPlaceholder(jpeg);
+    }
+
+    private byte[]? _still;
+
+    /// <summary>An alert's picture, to look at until the video starts.</summary>
+    public void ShowStill(byte[] jpeg)
+    {
+        _still = jpeg;
+        ApplyStill();
+    }
+
+    private void ApplyStill()
+    {
+        if (_still is { } still && Client is { } client && client.SetPlaceholder(still))
+            ShowsPlaceholder = client.State != VideoState.Playing;
     }
 
     /// <summary>

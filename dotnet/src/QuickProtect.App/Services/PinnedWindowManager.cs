@@ -47,6 +47,12 @@ public sealed class PinnedWindowManager
         _service.SiteRemoved += (_, siteId) => Dispatcher.UIThread.Post(() => UnpinAll(siteId));
     }
 
+    /// <summary>A camera's window is about to open; an alert's window for it makes way.</summary>
+    public event Action<string>? Opening;
+
+    /// <summary>The camera is on screen in a window of its own.</summary>
+    public bool HasWindow(string cameraId) => _open.ContainsKey(cameraId);
+
     public bool IsPinned(string cameraId) => _open.ContainsKey(cameraId) || _settings.IsPinned(cameraId);
 
     /// <summary>Pin a camera: persist it and open its floating window if not already open.</summary>
@@ -81,6 +87,7 @@ public sealed class PinnedWindowManager
 
     private void OpenWindow(Camera camera, AppSettings.PinnedCameraState state)
     {
+        Opening?.Invoke(camera.Id);
         var tile = new CameraTileViewModel(camera, _service, _settings, pinned: true);
 
         // Size from the saved frame, else default to the cached aspect ratio.
@@ -110,7 +117,7 @@ public sealed class PinnedWindowManager
                 DispatcherPriority.Background);
         }
 
-        window.Unpinned += Unpin;
+        window.CloseRequested += Unpin;
         window.FrameChanged += PersistFrame;
         window.Closed += (_, _) =>
         {
@@ -176,7 +183,7 @@ public sealed class PinnedWindowManager
     {
         if (!_open.Remove(cameraId, out var entry)) return;
         entry.tile.Stop();          // releases the pinned server allocation
-        entry.window.Unpinned -= Unpin;
+        entry.window.CloseRequested -= Unpin;
         entry.window.FrameChanged -= PersistFrame;
         // Flush a pending frame write so the last position survives the close.
         if (_dirtyFrames.Remove(entry.window)) PersistFrameNow(entry.window);

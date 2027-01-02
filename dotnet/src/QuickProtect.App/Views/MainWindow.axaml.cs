@@ -287,7 +287,7 @@ public partial class MainWindow : Window
            ?? Screens.Primary ?? Screens.All.FirstOrDefault();
 
     /// <summary>The part of <paramref name="screen"/> the bar leaves free, in the screen's pixels.</summary>
-    private static PixelRect OverlayArea(Avalonia.Platform.Screen screen, Hyprland.Monitor? monitor = null)
+    internal static PixelRect OverlayArea(Avalonia.Platform.Screen screen, Hyprland.Monitor? monitor = null)
     {
         var area = screen.Bounds;
         monitor ??= Hyprland.Monitors().FirstOrDefault(m => m.Name == screen.DisplayName);
