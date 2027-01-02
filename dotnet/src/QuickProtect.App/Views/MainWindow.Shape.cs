@@ -106,6 +106,12 @@ public partial class MainWindow
     private void Shape()
     {
         if (!IsVisible || WindowState != WindowState.Normal || UserIsResizing || PanelIsMoving || Vm is { IsWallMonitor: true }) return;
+        if (IsMisplaced)
+        {
+            // Still on its way to its place, for a second at most: where it is now isn't the user's choice.
+            ScheduleShape(ShapeDelay);
+            return;
+        }
         var screen = CurrentScreen();
         // To another display, or this one has another scale now.
         var moved = IsOverlay && (screen?.DisplayName != _shapedOn || Math.Abs(UnitsPerLogicalOn(screen) - _unitsPerLogical) > 0.01);
@@ -246,15 +252,9 @@ public partial class MainWindow
         if (CurrentScreen() is not { } screen) return now;
         var area = IsOverlay ? OverlayArea(screen) : screen.WorkingArea;
         var k = screen.Scaling;
-        // A place past the left or top edge is none to go back to, whatever the size.
-        var chosen = _place.Chosen(now);
-        chosen = new PixelPoint(Math.Max(chosen.X, area.X), Math.Max(chosen.Y, area.Y));
-        var frame = PanelShape.ResizedFrame(
-            new GridRect(chosen.X, chosen.Y, 0, 0), new GridSize(size.Width * k, size.Height * k),
-            new GridRect(area.X, area.Y, area.Width, area.Height));
-        var position = _place.Put(chosen, new PixelPoint((int)Math.Round(frame.X), (int)Math.Round(frame.Y)));
-        // Going back to the user's place: that is where it belongs from now on.
-        if (_placedAt != null && chosen != now) _placedAt = position;
+        var position = _place.Resized(now, new GridSize(size.Width * k, size.Height * k), area);
+        // That is where it belongs from now on.
+        if (_placedAt != null) _placedAt = position;
         return position;
     }
 

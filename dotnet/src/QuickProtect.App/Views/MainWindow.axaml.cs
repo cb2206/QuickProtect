@@ -290,9 +290,7 @@ public partial class MainWindow : Window
         // As long as that spot is still on the screen, which may have another resolution by now.
         var size = new PixelSize((int)Math.Round(panel.Width * screen.Scaling), (int)Math.Round(panel.Height * screen.Scaling));
         var bounds = ClearOfNeighbour(screen.Bounds, monitor != null ? Hyprland.PixelsPerLogical(screen.Bounds, monitor) : 1);
-        // Before the cameras are known the panel can be twice as tall as it was left: then its center is off, but not its corner.
-        return SavedPositionOn(screen) is { } saved
-            && (RestorablePosition(saved, size, [bounds]) ?? (bounds.ContainsExclusive(saved) ? PulledOnto(bounds, saved, size) : null)) is { } restored
+        return SavedPositionOn(screen) is { } saved && RestorablePositionOn(bounds, saved, size) is { } restored
             ? (_place.Put(saved, restored), false, screen.DisplayName)
             : (CenteredOn(screen, panel, monitor), true, screen.DisplayName);
     }
@@ -471,6 +469,14 @@ public partial class MainWindow : Window
         }
         return null;
     }
+
+    /// <summary>
+    /// The same for the overlay, whose places are kept per display: any part on
+    /// that one is enough. Before the cameras are known the panel can be twice as
+    /// tall as it was left, and its center past the edge.
+    /// </summary>
+    internal static PixelPoint? RestorablePositionOn(PixelRect display, PixelPoint saved, PixelSize size)
+        => display.Intersects(new PixelRect(saved, size)) ? PulledOnto(display, saved, size) : null;
 
     private static PixelPoint PulledOnto(PixelRect area, PixelPoint corner, PixelSize size)
         => new(Math.Clamp(corner.X, area.X, Math.Max(area.X, area.Right - size.Width)),

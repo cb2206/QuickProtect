@@ -7,16 +7,10 @@ namespace QuickProtect.App.Tests;
 
 public class PanelPlaceTests
 {
-    private static readonly GridRect Screen = new(0, 0, 1920, 1032);
+    private static readonly PixelRect Screen = new(0, 0, 1920, 1032);
     private readonly PanelPlace _place = new();
 
-    /// <summary>What the window does when it takes another size where it is.</summary>
-    private PixelPoint Resized(PixelPoint now, GridSize size)
-    {
-        var chosen = _place.Chosen(now);
-        var frame = PanelShape.ResizedFrame(new GridRect(chosen.X, chosen.Y, 0, 0), size, Screen);
-        return _place.Put(chosen, new PixelPoint((int)frame.X, (int)frame.Y));
-    }
+    private PixelPoint Resized(PixelPoint now, GridSize size) => _place.Resized(now, size, Screen);
 
     [Fact]
     public void A_panel_pushed_up_before_its_cameras_are_known_goes_back_down_with_them()
@@ -51,5 +45,15 @@ public class PanelPlaceTests
         _place.Forget();
         Assert.Equal(now, _place.Chosen(now));
         Assert.Equal(now, Resized(now, new GridSize(900, 500)));
+    }
+
+    [Fact]
+    public void A_place_past_the_left_or_top_edge_is_not_gone_back_to()
+    {
+        var now = Resized(new PixelPoint(-200, 520), new GridSize(900, 714));
+        Assert.Equal(new PixelPoint(0, 318), now);
+        Assert.Equal(new PixelPoint(0, 520), _place.Chosen(now));
+        Assert.Equal(new PixelPoint(0, 520), Resized(now, new GridSize(900, 500)));
+        Assert.Equal(new PixelPoint(30, 0), Resized(new PixelPoint(30, -5), new GridSize(900, 500)));
     }
 }
