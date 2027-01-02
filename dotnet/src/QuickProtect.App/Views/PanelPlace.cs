@@ -23,6 +23,6 @@ internal sealed class PanelPlace
     public PixelPoint Chosen(PixelPoint now)
         => _pushed is { } pushed && MainWindow.SamePlace(now, pushed.PutAt) ? pushed.Chosen : now;
 
-    /// <summary>The user arranged the panel as it is now.</summary>
+    /// <summary>The panel was arranged by the user, or is about to be placed anew.</summary>
     public void Forget() => _pushed = null;
 }

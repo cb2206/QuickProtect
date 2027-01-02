@@ -312,7 +312,8 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
         // last time (see WatchStartAsync).
         IsStale = client.HasFrame && (state == VideoState.Failed
             || (state == VideoState.Connecting && (IsPlaying || IsStale)));
-        IsStreamLost = state == VideoState.Failed || (state == VideoState.Connecting && (IsPlaying || IsStreamLost));
+        IsStreamLost = state == VideoState.Failed || (state == VideoState.Connecting
+            && (IsPlaying || IsStreamLost || client.IsRetrying));
         IsPlaying = state == VideoState.Playing;
         if (state is VideoState.Playing or VideoState.Failed) IsLoading = false;
         if (state == VideoState.Playing) ShowsPlaceholder = false;

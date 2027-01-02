@@ -234,6 +234,7 @@ public partial class MainWindow : Window
     private void PositionAsOverlay()
     {
         if (WindowState == WindowState.FullScreen) return;
+        _place.Forget(); // where it is put now counts
         if (OverlayPosition(new GridSize(Width, Height)) is not { } place) return;
         if (place.Centered) _centeredAt = place.Position;
         _putAt = place.Position;
@@ -439,6 +440,7 @@ public partial class MainWindow : Window
     /// <summary>Off Hyprland: a kept-open panel where it was left, a popover near the tray.</summary>
     private void PlaceAsWindow()
     {
+        _place.Forget(); // where it is put now counts
         if (!KeepsOpen || !RestoreSavedPosition()) PositionNearTray();
     }
 

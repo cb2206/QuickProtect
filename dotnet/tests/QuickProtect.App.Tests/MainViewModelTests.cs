@@ -27,7 +27,7 @@ public class MainViewModelTests
         using var h = new ViewModelHarness(ThreeCameras);
         h.Settings.SetCameraOrder(new[] { "cam3", "cam1", "cam2" });
         h.Settings.SetHidden(true, "cam2");
-        using var streams = StreamsFrom(new VideoStreamCoordinatorTests.FakeAllocator()); // none of them is refused
+        using var streams = StreamsFrom(new VideoStreamCoordinatorTests.FakeAllocator { Gate = new() }); // they only begin
         using var vm = new MainViewModel(h.Hub, h.Settings);
 
         Assert.Equal(new[] { "cam3", "cam1" }, Ids(vm));
@@ -49,7 +49,7 @@ public class MainViewModelTests
     public void A_new_camera_list_updates_tiles_in_place() => UiThread.Run(() =>
     {
         using var h = new ViewModelHarness(ThreeCameras);
-        using var streams = StreamsFrom(new VideoStreamCoordinatorTests.FakeAllocator()); // none of them is refused
+        using var streams = StreamsFrom(new VideoStreamCoordinatorTests.FakeAllocator { Gate = new() }); // they only begin
         using var vm = new MainViewModel(h.Hub, h.Settings);
         var driveway = Tile(vm, "cam1");
         var door = Tile(vm, "cam3");

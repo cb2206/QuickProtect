@@ -150,6 +150,30 @@ public class LostStreamTileTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public void A_stream_that_never_opens_is_lost_to_the_status_pill_too() => OnUi(stage =>
+    {
+        using var h = new ViewModelHarness();
+        using var streams = StreamsFrom(new VideoStreamCoordinatorTests.FakeAllocator(), stage.NewClient);
+        stage.Break(); // before the view model, which starts the streams
+        using var vm = new MainViewModel(h.Hub, h.Settings);
+        var cameras = vm.Tiles.Count;
+        vm.PanelShown();
+        PumpUntil(() => vm.StreamCount == 0);
+        Assert.True(vm.HasTrouble);
+        Assert.All(vm.Tiles, t => Assert.True(t.IsLoading)); // nothing to show but that it tries
+
+        // Enlarging one doesn't make it look new.
+        using var focused = new CameraTileViewModel(vm.Tiles[0].Camera, h.Hub, h.Settings);
+        focused.SetFocused(true);
+        _ = focused.StartAsync();
+        Assert.True(focused.IsStreamLost);
+
+        stage.Play();
+        PumpUntil(() => vm.Tiles.All(t => t.IsPlaying));
+        Assert.Equal((cameras, false), (vm.StreamCount, vm.HasTrouble));
+    });
+
+    [Fact]
     public void A_camera_that_comes_back_online_starts_by_itself() => OnUi(stage =>
     {
         using var h = new ViewModelHarness(CameraList(("cam1", "Front", "CONNECTED"), ("cam2", "Yard", "DISCONNECTED")));
