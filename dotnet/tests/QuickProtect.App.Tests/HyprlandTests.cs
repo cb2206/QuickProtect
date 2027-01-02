@@ -110,4 +110,15 @@ public class HyprlandTests
         var json = $$"""[{"address":"0xa","pid":42,"title":"QuickProtect","pinned":false,"fullscreen":{{state}},"monitor":3}]""";
         Assert.Equal(new Hyprland.Client("0xa", false, fullscreen, 3), Hyprland.FindClient(json, 42, "QuickProtect"));
     }
+
+    /// <summary>A bool now, an int in older versions.</summary>
+    [Theory]
+    [InlineData("""{"option": "xwayland:force_zero_scaling", "bool": true, "set": true }""", true)]
+    [InlineData("""{"option": "xwayland:force_zero_scaling", "bool": false, "set": false }""", false)]
+    [InlineData("""{"option": "xwayland:force_zero_scaling", "int": 1, "set": true }""", true)]
+    [InlineData("""{"option": "xwayland:force_zero_scaling", "int": 0, "set": false }""", false)]
+    public void ReadsAnOnOffOption(string json, bool on)
+    {
+        Assert.Equal(on, Hyprland.ParseSwitch(json));
+    }
 }

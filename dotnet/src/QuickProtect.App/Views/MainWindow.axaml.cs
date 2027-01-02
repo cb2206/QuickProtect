@@ -238,6 +238,8 @@ public partial class MainWindow : Window
         if (place.Centered) _centeredAt = place.Position;
         _putAt = place.Position;
         Position = place.Position;
+        // On a display with another scale that brought back the size from before.
+        SetSize(_applied);
         // Not what Position says now: until X11 has answered, that is the old place.
         ExpectPosition(place.Position, place.Display);
     }
@@ -284,6 +286,19 @@ public partial class MainWindow : Window
         var w = (int)Math.Round(panel.Width * screen.Scaling);
         var h = (int)Math.Round(panel.Height * screen.Scaling);
         return new PixelPoint(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2);
+    }
+
+    /// <summary>
+    /// The middle of Hyprland's focused monitor, for another window about to open.
+    /// Hyprland would put it there too, but only after Avalonia has chosen the
+    /// scale to draw it at: that of the display it was on before, or the primary one.
+    /// </summary>
+    internal static PixelPoint? MiddleOfFocusedDisplay(Window window)
+    {
+        if (Hyprland.FocusedMonitor() is not { } monitor
+            || window.Screens.All.FirstOrDefault(s => s.DisplayName == monitor.Name) is not { } screen) return null;
+        var (area, middle) = (OverlayArea(screen, monitor), CenteredOn(screen, new GridSize(window.Width, window.Height), monitor));
+        return new PixelPoint(Math.Max(area.X, middle.X), Math.Max(area.Y, middle.Y));
     }
 
     /// <summary>Hyprland's focused monitor; elsewhere the primary one.</summary>

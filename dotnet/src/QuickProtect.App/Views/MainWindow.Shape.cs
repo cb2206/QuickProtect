@@ -27,9 +27,9 @@ public partial class MainWindow
     private GridSize _requested;
     /// <summary>
     /// How many of the window's units make one of <see cref="_requested"/>. In the
-    /// overlay that one is in Hyprland's logical pixels: XWayland apps are drawn at
-    /// one scale on every display, so the same number of their units can be a much
-    /// larger part of the next one.
+    /// overlay that one is in Hyprland's logical pixels. Mostly the same, but not on
+    /// a display connected or rescaled after the start, or with a scale the user
+    /// set for the app (<see cref="LinuxDisplayScaling"/>).
     /// </summary>
     private double _unitsPerLogical = 1;
     /// <summary>The user's size in the window's units, on the display it was last worked out for.</summary>
@@ -48,6 +48,8 @@ public partial class MainWindow
     private string? _shapedOn;
     /// <summary>The display X11 had it on then, which can be another one while it hangs over an edge.</summary>
     private string? _seenOn;
+    /// <summary>Where it was last asked to go because it was drawn for the wrong display; only once.</summary>
+    private PixelPoint? _pulledTo;
     private DispatcherTimer? _shapeTimer;
     /// <summary>Windows only: a drag it runs itself. Nothing takes or saves a size meanwhile.</summary>
     private readonly WindowsSizeMove _sizeMove = new();
@@ -117,6 +119,16 @@ public partial class MainWindow
             _applied = PanelShape.Scaled(_applied, _unitsPerLogical / unitsBefore);
         }
         _seenOn = Screens.ScreenFromWindow(this)?.DisplayName;
+        if (!IsDrawnForAnotherDisplay) _pulledTo = null;
+        else if (PulledIn(_applied) is var inside && inside != Position && inside != _pulledTo)
+        {
+            // The size that came with the scale is nobody's choice either.
+            _returningToNormal = true;
+            _pulledTo = inside;
+            Position = inside;
+            ScheduleShape(ShapeDelay);
+            return;
+        }
         var refused = TakeUserSize();
         var returning = _returningToNormal;
         _returningToNormal = false;
@@ -275,11 +287,18 @@ public partial class MainWindow
     /// <summary>Since the last look at its size the overlay got to another display, where Hyprland gives it another one.</summary>
     private bool IsOnUnseenDisplay => IsOverlay && Screens.ScreenFromWindow(this) is { } screen && screen.DisplayName != _seenOn;
 
+    /// <summary>
+    /// Avalonia draws a window at the scale of the display its top left corner is
+    /// on for X11. Hanging over the left edge, that is whichever one X11 has there.
+    /// </summary>
+    private bool IsDrawnForAnotherDisplay => IsOverlay
+        && Screens.All.FirstOrDefault(s => s.DisplayName == _shapedOn) is { } screen && Math.Abs(screen.Scaling - RenderScaling) > 0.01;
+
     private void SaveGeometry()
     {
         // Between displays the wall monitor has sizes and positions nobody chose;
         // so does a panel on its way to another shape.
-        var normal = WindowState == WindowState.Normal && !PanelIsMoving && !_sizeMove.IsUnderWay && !_returningToNormal && !IsOnUnseenDisplay && Vm is not { IsWallMonitor: true };
+        var normal = WindowState == WindowState.Normal && !PanelIsMoving && !_sizeMove.IsUnderWay && !_returningToNormal && !IsOnUnseenDisplay && !IsDrawnForAnotherDisplay && Vm is not { IsWallMonitor: true };
         if (normal) TakeUserSize();
         AppSettings.Shared.SetPanelSize(_requested.Width, _requested.Height);
         if (!KeepsOpen || !normal) return;

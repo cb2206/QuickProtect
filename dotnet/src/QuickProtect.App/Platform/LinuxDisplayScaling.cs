@@ -26,11 +26,16 @@ namespace QuickProtect.App.Platform;
 /// size those GTK neighbours render at. Anyone who wants the fractional value
 /// can set <c>AVALONIA_GLOBAL_SCALE_FACTOR</c> themselves; an explicit setting
 /// always wins.
+///
+/// One number can't suit two displays, though: what is right at 200 % is far too
+/// large beside it at 125 %. Hyprland tells the scale of each display, and the
+/// app then follows that, like a native Wayland window.
 /// </summary>
 [SupportedOSPlatform("linux")]
 internal static class LinuxDisplayScaling
 {
     private const string AvaloniaGlobalScale = "AVALONIA_GLOBAL_SCALE_FACTOR";
+    private const string AvaloniaScreenScales = "AVALONIA_SCREEN_SCALE_FACTORS";
 
     /// <summary>
     /// The scaling inputs Avalonia's X11 backend reads on its own. Any of them
@@ -39,13 +44,14 @@ internal static class LinuxDisplayScaling
     /// </summary>
     private static readonly string[] ScaleVariablesAvaloniaReads =
     {
-        AvaloniaGlobalScale, "AVALONIA_SCREEN_SCALE_FACTORS", "QT_SCALE_FACTOR", "QT_SCREEN_SCALE_FACTORS",
+        AvaloniaGlobalScale, AvaloniaScreenScales, "QT_SCALE_FACTOR", "QT_SCREEN_SCALE_FACTORS",
     };
 
     /// <summary>
     /// Sets <c>AVALONIA_GLOBAL_SCALE_FACTOR</c> from the desktop's own scaling
-    /// hint when nothing else has. Must run before the Avalonia platform
-    /// initializes — the X11 backend reads the variable once, at startup.
+    /// hint when nothing else has, and the scale of each display where the
+    /// compositor tells it. Must run before the Avalonia platform initializes —
+    /// the X11 backend reads the variables once, at startup.
     /// </summary>
     internal static void Apply()
     {
@@ -53,6 +59,26 @@ internal static class LinuxDisplayScaling
 
         Environment.SetEnvironmentVariable(AvaloniaGlobalScale, factor.ToString(CultureInfo.InvariantCulture));
         Log.Line($"[Display] scaling the UI by {factor}x to match the desktop (GDK_SCALE)");
+
+        if (!Hyprland.IsRunning || !Hyprland.LeavesXWaylandUnscaled()) return;
+        if (ScreenFactors(factor, Hyprland.Monitors()) is not { } factors) return;
+        Environment.SetEnvironmentVariable(AvaloniaScreenScales, factors);
+        Log.Line($"[Display] scaling each display as Hyprland does: {factors} (times {factor.ToString(CultureInfo.InvariantCulture)})");
+    }
+
+    /// <summary>
+    /// Avalonia's list of factors per display, or <c>null</c> when the one for all
+    /// will do. Avalonia multiplies them by <paramref name="global"/>, which alone
+    /// counts for a display that isn't in the list because it is connected later.
+    /// On a desktop that scales nothing itself, GDK_SCALE is the user's own wish
+    /// for larger apps and stays.
+    /// </summary>
+    internal static string? ScreenFactors(double global, IReadOnlyList<Hyprland.Monitor> monitors)
+    {
+        if (monitors.All(m => m.Scale <= 1)) return null;
+        return string.Join(';', monitors
+            .Where(m => m.Name.Length > 0 && m.Name.IndexOfAny(['=', ';']) < 0 && m.Scale > 0)
+            .Select(m => string.Create(CultureInfo.InvariantCulture, $"{m.Name}={m.Scale / global}")));
     }
 
     /// <summary>

@@ -308,6 +308,8 @@ public partial class App : Application
             _settingsWindow = new SettingsWindow { DataContext = new SettingsViewModel(Hub, Settings, Trust, Updater) };
             _settingsWindow.Closing += (_, e) => { e.Cancel = true; _settingsWindow!.Hide(); };
         }
+        if (!_settingsWindow.IsVisible && MainWindow.MiddleOfFocusedDisplay(_settingsWindow) is { } middle)
+            _settingsWindow.Position = middle;
         _settingsWindow.Show();
         if (beside != null)
             _settingsWindow.Position = new PixelPoint(

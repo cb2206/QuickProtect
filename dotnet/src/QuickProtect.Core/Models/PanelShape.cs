@@ -68,9 +68,12 @@ public static class PanelShape
             : Same(size, requested) && !byHand ? SizeChange.WentBack
             : SizeChange.Chosen;
 
-    /// <summary>Equal but for rounding.</summary>
+    /// <summary>
+    /// Equal but for rounding. Hyprland rounds a window's place and its size to
+    /// logical pixels, so at 125 % it comes back up to two real ones off.
+    /// </summary>
     public static bool Same(GridSize a, GridSize b)
-        => Math.Abs(a.Width - b.Width) <= 1 && Math.Abs(a.Height - b.Height) <= 1;
+        => Math.Abs(a.Width - b.Width) <= 2 && Math.Abs(a.Height - b.Height) <= 2;
 
     /// <summary>
     /// The frame for a panel changing to <paramref name="size"/> in place: the

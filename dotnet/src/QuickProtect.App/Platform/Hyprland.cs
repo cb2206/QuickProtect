@@ -111,6 +111,33 @@ internal static class Hyprland
         monitor.Width > 0 ? screenBounds.Width / (monitor.Width / monitor.Scale) : 1;
 
     /// <summary>
+    /// X11 apps get a display's real pixels and have to scale themselves
+    /// (<c>force_zero_scaling</c>); otherwise Hyprland enlarges what they draw.
+    /// </summary>
+    public static bool LeavesXWaylandUnscaled()
+    {
+        var json = Request("j/getoption xwayland:force_zero_scaling");
+        if (json == null) return false;
+        try
+        {
+            return ParseSwitch(json);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            Log.Line($"[Hyprland] unreadable option: {e.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>An on/off option: a bool, an int in older versions.</summary>
+    internal static bool ParseSwitch(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("bool", out var on) ? on.GetBoolean()
+            : doc.RootElement.GetProperty("int").GetInt32() != 0;
+    }
+
+    /// <summary>
     /// The pointer in Hyprland's global logical coordinates. Unlike positions an
     /// X11 client reports relative to its own window, it stays exact while that
     /// window is being moved underneath the pointer.

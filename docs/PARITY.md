@@ -369,13 +369,21 @@ Both platforms still need:
     starting the app again bring the panel over instead of closing it unseen;
     the next click closes it. Fullscreen and the wall monitor aren't brought
     over: a click closes them, as before.
-  - size: equally large on every display, in Hyprland's logical pixels.
-    XWayland apps are drawn at one scale everywhere (Omarchy's `GDK_SCALE`), so
-    the same size in the app's own units filled a display at 125 % beside one
-    at 200 %. Text and buttons do look larger there, and so is the smallest
-    panel (400×300 of the app's units). Up to 1.6 the size was saved in those
-    units: on a display where the two scales differ, the panel has another size
-    once after the update. It is never larger than the free area of the display
+  - drawing scale: each display's own, as Hyprland has it, in every window
+    (`LinuxDisplayScaling`). `GDK_SCALE` is one whole number for all displays
+    (Omarchy sets 2), so the panel used to be far too large on a display at
+    125 % beside one at 200 %, and a bit too large on a single one at 160 %.
+    Avalonia reads the scales once, at launch: on a display that is connected or
+    rescaled later, text and buttons have the right size after a restart. A
+    scale set for the app itself (`AVALONIA_GLOBAL_SCALE_FACTOR` and the like)
+    still counts for all displays.
+    Avalonia goes by the display X11 has at a window's top left corner, so the
+    panel can't stay past the left edge where X11 has a display of another scale
+    there (it comes back to the edge), and Settings is placed before it opens.
+  - size: equally large on every display, in Hyprland's logical pixels. Up to
+    1.6 the size was saved in the app's own units: on a display where the two
+    scales differed, the panel has another size once after the update. It is
+    never larger than the free area of the display
     it is on, or the rest would show on the next one. The size the user chose
     is kept and comes back on a display with room for it, unless they resize
     the panel in between. Which display that is, Hyprland says (`MainWindow.CurrentScreen`).
