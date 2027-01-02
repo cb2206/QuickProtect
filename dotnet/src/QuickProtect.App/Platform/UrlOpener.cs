@@ -27,7 +27,7 @@ public static class UrlOpener
         }
         catch (Exception ex)
         {
-            Log.Line($"[UrlOpener] failed to open {url}: {ex.Message}");
+            Log.Line($"[UrlOpener] failed to open {Log.RedactUrl(url)}: {ex.Message}");
         }
     }
 }
