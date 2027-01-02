@@ -705,7 +705,7 @@
                     <ItemsControl ItemsSource="{Binding Cameras}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:AlertCameraViewModel">
-                          <Border Background="{DynamicResource QpSubtleSurface}" CornerRadius="6" Padding="10,6" Margin="0,3"
+                          <Border Background="{DynamicResource QpSubtleSurface}" CornerRadius="6" Padding="14,6" Margin="0,3"
                                   BorderBrush="{DynamicResource QpChipBorder}" BorderThickness="1">
                             <StackPanel Spacing="6">
                               <Grid ColumnDefinitions="*,Auto">
