@@ -246,12 +246,6 @@ public partial class MainWindow : Window
     private PixelPoint? _putAt;
 
     /// <summary>
-    /// Whether a restored place is on this screen: its corner always is. The
-    /// screen's right edge is where the next one begins.
-    /// </summary>
-    internal static bool IsPlacedOn(PixelRect screen, PixelPoint corner) => screen.ContainsExclusive(corner);
-
-    /// <summary>
     /// The place saved for the focused monitor, or its middle, clear of the bar.
     /// XWayland's screens don't know about the bar's reserved strip, so it comes
     /// from Hyprland (in logical pixels) and is scaled into the screen's own.
@@ -282,8 +276,7 @@ public partial class MainWindow : Window
     /// </summary>
     public bool IsOnAnotherDisplay
         => IsOverlay && IsVisible && WindowState == WindowState.Normal && Vm is not { IsWallMonitor: true }
-           && Hyprland.FocusedMonitor() is { } focused
-           && Hyprland.OwnWindow(Title ?? "") is { } client && client.MonitorId != focused.Id;
+           && Hyprland.MonitorOf(Title ?? "") is { Focused: false };
 
     private static PixelPoint CenteredOn(Avalonia.Platform.Screen screen, GridSize panel, Hyprland.Monitor? monitor = null)
     {

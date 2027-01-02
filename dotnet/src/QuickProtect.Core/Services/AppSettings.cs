@@ -349,8 +349,9 @@ public sealed class AppSettings : INotifyPropertyChanged
 
     /// <summary>
     /// Where the user last left the camera panel, in screen pixels — used where
-    /// the panel is a movable window rather than anchored to the tray (Hyprland's
-    /// overlay mode, or <see cref="KeepPanelOpen"/>).
+    /// the panel is a movable window rather than anchored to the tray
+    /// (<see cref="KeepPanelOpen"/>). Hyprland's overlay mode has a place per
+    /// display instead (<see cref="PanelPositionOn"/>).
     /// </summary>
     public (int X, int Y)? PanelPosition()
     {
@@ -371,7 +372,7 @@ public sealed class AppSettings : INotifyPropertyChanged
     public (int X, int Y)? PanelPositionOn(string display, GridRect bounds)
     {
         var all = PanelPositions();
-        if (all.TryGetValue(display, out var p) && p.TryGetValue("x", out var x) && p.TryGetValue("y", out var y))
+        if (all.TryGetValue(display, out var p) && p != null && p.TryGetValue("x", out var x) && p.TryGetValue("y", out var y))
             return ((int)bounds.X + x, (int)bounds.Y + y);
         if (all.Count > 0 || PanelPosition() is not { } old
             || old.X < bounds.X || old.X >= bounds.Right || old.Y < bounds.Y || old.Y >= bounds.Bottom) return null;

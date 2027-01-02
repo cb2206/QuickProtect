@@ -201,7 +201,11 @@ internal static class Hyprland
 
     /// <summary>Whether this process's window titled <paramref name="title"/> is on that monitor.</summary>
     public static bool IsOnMonitor(string title, string monitorName)
-        => OwnWindow(title) is { } client && Monitors().Any(m => m.Name == monitorName && m.Id == client.MonitorId);
+        => MonitorOf(title)?.Name == monitorName;
+
+    /// <summary>The monitor this process's window titled <paramref name="title"/> is on; null while it isn't mapped.</summary>
+    public static Monitor? MonitorOf(string title)
+        => OwnWindow(title) is { } client ? Monitors().FirstOrDefault(m => m.Id == client.MonitorId) : null;
 
     /// <summary>
     /// Moves this process's window titled <paramref name="title"/> to a monitor,

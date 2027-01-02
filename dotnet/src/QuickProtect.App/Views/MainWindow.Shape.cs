@@ -91,6 +91,16 @@ public partial class MainWindow
     private void Shape()
     {
         if (!IsVisible || WindowState != WindowState.Normal || UserIsResizing || PanelIsMoving || Vm is { IsWallMonitor: true }) return;
+        var screen = CurrentScreen();
+        var moved = IsOverlay && screen?.DisplayName != _shapedOn;
+        if (moved)
+        {
+            // Hyprland keeps the logical size, which is another one in pixels here.
+            _returningToNormal = true;
+            // Its display is gone: where Hyprland put it instead is nobody's choice.
+            if (_shapedOn is { } before && Screens.All.All(s => s.DisplayName != before)) _putAt = Position;
+            _shapedOn = screen?.DisplayName;
+        }
         var refused = TakeUserSize();
         var returning = _returningToNormal;
         _returningToNormal = false;
@@ -98,15 +108,12 @@ public partial class MainWindow
         if (vm.IsFocusMode)
         {
             // Hyprland remembers an older size than the one before fullscreen.
-            if (returning) SetSize(_applied);
+            if (returning) SetSize(FittedTo(screen, _applied));
+            if (moved) Position = PositionFor(_applied);
             if (!_profileSwitched) return;
         }
         _profileSwitched = false;
-        var screen = Screens.ScreenFromWindow(this);
-        // Its display is gone: where Hyprland put it instead is nobody's choice.
-        if (IsOverlay && _shapedOn is { } before && Screens.All.All(s => s.DisplayName != before)) _putAt = Position;
-        _shapedOn = screen?.DisplayName;
-        var target = vm.IsFocusMode ? RequestedOn(screen) : ShapedSize(screen);
+        var target = vm.IsFocusMode ? FittedTo(screen, _requested) : ShapedSize(screen);
         // The window manager won't have this size (a tiled window): asking
         // again would go on forever.
         if (refused && Same(target, _applied)) return;
@@ -120,21 +127,31 @@ public partial class MainWindow
 
     private GridSize ShapedSize(Avalonia.Platform.Screen? screen)
     {
-        var requested = RequestedOn(screen);
+        var requested = FittedTo(screen, _requested);
         return Vm?.ShapedPanelSize(requested, _chromeHeight, MinimumPanelSize) ?? requested;
     }
 
     /// <summary>
-    /// The user's size, as far as this display has room for it. The overlay opens
-    /// on any of them, and past the edge it would show on the next one. Only for
-    /// now: the size that is saved stays the user's.
+    /// The size, as far as this display has room for it. The overlay opens on any
+    /// of them, and past the edge it would show on the next one. Only for now:
+    /// the size that is saved stays the user's.
     /// </summary>
-    private GridSize RequestedOn(Avalonia.Platform.Screen? screen)
+    private static GridSize FittedTo(Avalonia.Platform.Screen? screen, GridSize size)
     {
-        if (!IsOverlay || screen == null) return _requested;
+        if (!IsOverlay || screen == null) return size;
         var area = OverlayArea(screen);
-        return PanelShape.Within(_requested, new GridSize(area.Width / screen.Scaling, area.Height / screen.Scaling));
+        return PanelShape.Within(size, new GridSize(area.Width / screen.Scaling, area.Height / screen.Scaling));
     }
+
+    /// <summary>
+    /// The display the panel is on. Hyprland decides that for the overlay: X11 can
+    /// have the displays in another order, and then something that hangs over an
+    /// edge here counts for a display on the other side.
+    /// </summary>
+    private Avalonia.Platform.Screen? CurrentScreen()
+        => IsOverlay && Hyprland.MonitorOf(Title ?? "") is { } monitor
+            && Screens.All.FirstOrDefault(s => s.DisplayName == monitor.Name) is { } screen
+            ? screen : Screens.ScreenFromWindow(this);
 
     /// <summary>The button is still down, however long the pointer rests.</summary>
     private bool UserIsResizing => Grips.IsResizing || _sizeMove.IsUnderWay;
@@ -180,14 +197,14 @@ public partial class MainWindow
         if (IsOverlay && _centeredAt == now)
         {
             // On the display it is on, wherever the focus has gone since.
-            if (Screens.ScreenFromWindow(this) is not { } own) return now;
+            if (CurrentScreen() is not { } own) return now;
             var centered = CenteredOn(own, size);
             _centeredAt = centered;
             if (_placedAt != null) _placedAt = centered;
             return centered;
         }
         if (!KeepsOpen) return NearTrayPosition(size) ?? now;
-        if (Screens.ScreenFromWindow(this) is not { } screen) return now;
+        if (CurrentScreen() is not { } screen) return now;
         var area = IsOverlay ? OverlayArea(screen) : screen.WorkingArea;
         var k = screen.Scaling;
         var frame = PanelShape.ResizedFrame(
@@ -211,7 +228,7 @@ public partial class MainWindow
     private void ShapeOnNewDisplay()
     {
         if (!IsOverlay || !IsVisible || Screens.ScreenFromWindow(this) is not { } screen || screen.DisplayName == _shapedOn) return;
-        // Hyprland keeps the logical size, which is another one in pixels there.
+        // Closed before that, neither its size nor its place is the user's.
         _returningToNormal = true;
         ScheduleShape(ForeignResizeDelay);
     }
@@ -226,8 +243,9 @@ public partial class MainWindow
         if (!KeepsOpen || !normal) return;
         if (IsOverlay)
         {
+            // Hyprland no longer knows a closed window's display; this one is up to date.
             if (!IsUsersPosition(Position, expected: _placedAt, putAt: _putAt)
-                || Screens.ScreenFromWindow(this) is not { DisplayName: { } display } screen) return;
+                || _shapedOn is not { } display || Screens.All.FirstOrDefault(s => s.DisplayName == display) is not { } screen) return;
             AppSettings.Shared.SetPanelPositionOn(display, BoundsOf(screen), Position.X, Position.Y);
         }
         AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);

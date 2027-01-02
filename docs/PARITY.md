@@ -367,10 +367,12 @@ Both platforms still need:
     it was left at.
   - open on another display than the focused one: the tray icon, the hotkey and
     starting the app again bring the panel over instead of closing it unseen;
-    the next click closes it. Fullscreen and the wall monitor stay where they are.
+    the next click closes it. Fullscreen and the wall monitor aren't brought over: a
+    click closes them, as before.
   - size: never larger than the free area of the display it is on, or the rest
     would show on the next one. The size the user chose is kept and comes back
-    on a display with room for it.
+    on a display with room for it, unless they resize the panel in between.
+    Which display that is, Hyprland says (`MainWindow.CurrentScreen`).
   - resizing: Hyprland ignores an XWayland client's `_NET_WM_MOVERESIZE`, so
     the edge grips run the drag themselves — pointer from Hyprland's
     `cursorpos`, frame applied as ordinary size/position requests (which it

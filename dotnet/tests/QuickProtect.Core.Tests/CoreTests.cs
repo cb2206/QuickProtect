@@ -415,6 +415,17 @@ public class AppSettingsTests
         Assert.Null(s.PanelPositionOn("DP-3", Laptop));
     }
 
+    [Theory]
+    [InlineData("{\"eDP-1\":null}")]
+    [InlineData("{\"eDP-1\":{\"x\":4}}")]
+    [InlineData("[]")]
+    public void An_unreadable_panel_position_counts_as_none(string json)
+    {
+        var prefs = new InMemoryPreferences();
+        prefs.SetJson("unifi.panelPositions", System.Text.Json.JsonDocument.Parse(json).RootElement);
+        Assert.Null(new AppSettings(prefs, new InMemorySecretStore()).PanelPositionOn("eDP-1", Laptop));
+    }
+
     [Fact]
     public void Panel_position_moves_along_with_its_display()
     {
