@@ -22,17 +22,15 @@ public sealed class AlertController : IDisposable
 
     private readonly AppSettings _settings;
     private readonly ProtectHub _hub;
-    private readonly IPowerSignal _power;
     private readonly Surroundings _app;
     private readonly AlertCoordinator _coordinator;
     private bool _disposed;
 
-    public AlertController(AppSettings settings, ProtectHub hub, IAlertNotifier notifier, IPowerSignal power, Surroundings app)
+    public AlertController(AppSettings settings, ProtectHub hub, IAlertNotifier notifier, Surroundings app)
     {
         _settings = settings;
         _hub = hub;
         Notifier = notifier;
-        _power = power;
         _app = app;
         _coordinator = new AlertCoordinator(settings, new AlertCoordinator.Surroundings(
             Camera: FindCamera,
@@ -41,9 +39,6 @@ public sealed class AlertController : IDisposable
             Present: Present));
         _hub.Detected += OnDetected;
         _settings.PropertyChanged += OnSettingChanged;
-        _power.Suspending += _hub.SuspendActivity;
-        // The feeds keep trying by themselves until the network is back.
-        _power.Resumed += _hub.ResumeActivity;
         notifier.Clicked += OnClicked;
         ApplyWatch();
         // Asked at once, so Settings can say what's wrong before the first alert.
@@ -120,8 +115,6 @@ public sealed class AlertController : IDisposable
         _disposed = true;
         _hub.Detected -= OnDetected;
         _settings.PropertyChanged -= OnSettingChanged;
-        _power.Suspending -= _hub.SuspendActivity;
-        _power.Resumed -= _hub.ResumeActivity;
         Notifier.Clicked -= OnClicked;
         Notifier.Dispose();
     }

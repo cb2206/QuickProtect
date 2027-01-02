@@ -40,3 +40,68 @@ public sealed class InMemorySecretStore : ISecretStore
     public void Set(string a, string? val) { if (string.IsNullOrEmpty(val)) _v.Remove(a); else _v[a] = val; }
     public void Remove(string a) => _v.Remove(a);
 }
+
+/// <summary>A clock that only moves when the test says so, for time limits nobody wants to sit out.</summary>
+public sealed class ManualClock : TimeProvider
+{
+    private readonly object _lock = new();
+    private readonly List<ManualTimer> _timers = new();
+    private TimeSpan _elapsed;
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public override long GetTimestamp() { lock (_lock) return _elapsed.Ticks; }
+    public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero) + TimeSpan.FromTicks(GetTimestamp());
+
+    /// <summary>How long until each pending timer fires, soonest first.</summary>
+    public TimeSpan[] Pending
+    {
+        get { lock (_lock) return _timers.Select(t => t.Due - _elapsed).Order().ToArray(); }
+    }
+
+    /// <summary>Moves the time forward, firing the timers that come due on the way in their order.</summary>
+    public void Advance(TimeSpan by)
+    {
+        var target = TimeSpan.FromTicks(GetTimestamp()) + by;
+        while (true)
+        {
+            ManualTimer? next;
+            lock (_lock)
+            {
+                next = _timers.Where(t => t.Due <= target).MinBy(t => t.Due);
+                if (next == null) { _elapsed = target; return; }
+                _elapsed = next.Due;
+                _timers.Remove(next);
+            }
+            next.Fire();
+        }
+    }
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = new ManualTimer(this, callback, state);
+        timer.Change(dueTime, period);
+        return timer;
+    }
+
+    private sealed class ManualTimer(ManualClock clock, TimerCallback callback, object? state) : ITimer
+    {
+        public TimeSpan Due { get; private set; }
+        public void Fire() => callback(state);
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            if (period != Timeout.InfiniteTimeSpan) throw new NotSupportedException("one-shot timers only");
+            lock (clock._lock)
+            {
+                clock._timers.Remove(this);
+                if (dueTime == Timeout.InfiniteTimeSpan) return true;
+                Due = clock._elapsed + dueTime;
+                clock._timers.Add(this);
+            }
+            return true;
+        }
+
+        public void Dispose() { lock (clock._lock) clock._timers.Remove(this); }
+        public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+    }
+}

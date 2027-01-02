@@ -295,5 +295,8 @@ public class MainViewModelTests
         vm.Focus(first.Camera);
         Assert.True(vm.ShowsTile("cam1", 0));
         Assert.False(vm.ShowsTile("cam3", 0));
+
+        h.Hub.SuspendForSleep(); // and after it until the console answers
+        Assert.False(vm.ShowsTile("cam1", 0));
     });
 }

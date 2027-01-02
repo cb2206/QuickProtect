@@ -237,7 +237,7 @@ public class AlertFeedTests
         await hub.FetchCamerasAsync(forced: true);
         hub.WatchForAlerts(Alerts("i1"));
         Follows(hub, home);
-        hub.SuspendActivity();
+        hub.SuspendForSleep();
         Follows(hub);
 
         hub.Recompute();
@@ -250,7 +250,7 @@ public class AlertFeedTests
         settings.RemoveSite(added.Id);
 
         var before = c1.Controller.To(Events).Count;
-        hub.ResumeActivity();
+        hub.ResumeAfterWake();
         Follows(hub, home);
         await c1.Controller.WaitFor(Events, before + 1);
         Assert.Empty(c2.Controller.To(Events));

@@ -19,21 +19,22 @@ namespace QuickProtect.App.Tests;
 /// </summary>
 public class VideoStreamCoordinatorTests
 {
-    static VideoStreamCoordinatorTests()
-    {
-        // No session ever paints here, so a handover would otherwise wait out
-        // the full switch grace before the old allocation is released.
-        VideoStreamClient.SwitchGrace = TimeSpan.FromMilliseconds(300);
-    }
-
-    private static Camera Cam(string id) => new() { Id = id, Name = id };
+    internal static Camera Cam(string id, string site = "") => new() { Id = id, Name = id, SiteId = site };
 
     /// <summary>A coordinator whose clients never open FFmpeg (a broken stream: ended, not refused).</summary>
-    private static VideoStreamCoordinator Coord(IStreamAllocator svc)
-        => new(svc) { ClientFactory = static () => new VideoStreamClient { SessionOverride = static _ => false } };
+    private static VideoStreamCoordinator Coord(IStreamAllocator svc, int switchGraceMs = 300) => new(svc)
+    {
+        ClientFactory = () => new VideoStreamClient
+        {
+            SessionOverride = static _ => false,
+            // No session ever paints here, so a handover would otherwise wait out
+            // the full switch grace before the old allocation is released.
+            SwitchGrace = TimeSpan.FromMilliseconds(switchGraceMs)
+        }
+    };
 
     /// <summary>Scripted allocator: records calls, answers per quality, can hold a request.</summary>
-    private sealed class FakeAllocator : IStreamAllocator
+    internal sealed class FakeAllocator : IStreamAllocator
     {
         public readonly ConcurrentQueue<string> Calls = new();
         /// <summary>Quality requested → quality granted (null entry = allocation fails).</summary>
@@ -391,26 +392,17 @@ public class VideoStreamCoordinatorTests
     [Fact]
     public async Task A_late_release_spares_a_quality_that_plays_again()
     {
-        var grace = VideoStreamClient.SwitchGrace;
-        VideoStreamClient.SwitchGrace = TimeSpan.FromMilliseconds(1500); // longer than the downgrade settle
-        try
-        {
-            var svc = new FakeAllocator();
-            using var coord = Coord(svc);
-            using var grid = coord.Acquire(Cam("a"), "low");
-            Assert.True(await svc.WaitFor(c => c.Contains("create a low")));
-            var focus = coord.Acquire(Cam("a"), "high");
-            Assert.True(await svc.WaitFor(c => c.Contains("create a high")));
-            focus.Dispose();
-            Assert.True(await svc.WaitFor(c => c.Count(x => x == "create a low") == 2));
-            Assert.True(await svc.WaitFor(c => c.Contains("release a high")));
-            await Task.Delay(300);
-            Assert.DoesNotContain("release a low", svc.Snapshot());
-        }
-        finally
-        {
-            VideoStreamClient.SwitchGrace = grace;
-        }
+        var svc = new FakeAllocator();
+        using var coord = Coord(svc, switchGraceMs: 1500); // longer than the downgrade settle
+        using var grid = coord.Acquire(Cam("a"), "low");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a low")));
+        var focus = coord.Acquire(Cam("a"), "high");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a high")));
+        focus.Dispose();
+        Assert.True(await svc.WaitFor(c => c.Count(x => x == "create a low") == 2));
+        Assert.True(await svc.WaitFor(c => c.Contains("release a high")));
+        await Task.Delay(300);
+        Assert.DoesNotContain("release a low", svc.Snapshot());
     }
 
     [Fact]

@@ -67,14 +67,13 @@ public class AlertControllerTests
             };
             if (fetch) Harness.Refetch();
             before?.Invoke(this);
-            Alerts = new AlertController(Harness.Settings, Harness.Hub, Notifier, Power,
+            Alerts = new AlertController(Harness.Settings, Harness.Hub, Notifier,
                 new AlertController.Surroundings(InView.Contains, Opened.Add, Urls.Add));
         }
 
         public ViewModelHarness Harness { get; }
         public AppSettings Settings => Harness.Settings;
         public FakeNotifier Notifier { get; } = new();
-        public PowerSignal Power { get; } = new();
         public AlertController Alerts { get; }
         public HashSet<string> InView { get; } = new();
         public List<string> Opened { get; } = new();
@@ -129,7 +128,7 @@ public class AlertControllerTests
     });
 
     [Fact]
-    public void Feeds_run_for_alerts_alone_but_not_while_paused_or_asleep() => UiThread.Run(() =>
+    public void Feeds_run_for_alerts_alone_but_not_while_paused() => UiThread.Run(() =>
     {
         using var s = new Setup();
         void Follows(bool expected) => Assert.Equal(expected, s.Harness.Hub.FollowedSites.Count > 0);
@@ -141,10 +140,6 @@ public class AlertControllerTests
         s.Settings.AlertsPaused = true;
         Follows(false);
         s.Settings.AlertsPaused = false;
-        Follows(true);
-        s.Power.ReportSuspending();
-        Follows(false);
-        s.Power.ReportResumed();
         Follows(true);
         s.Alerts.Dispose();
         s.Settings.SetAlertMode(AlertMode.Off, ["cam1"]);

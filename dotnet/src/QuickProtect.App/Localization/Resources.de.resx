@@ -297,6 +297,7 @@ QuickProtect.</value></data>
   <data name="%lld minutes ago" xml:space="preserve"><value>vor %lld Minuten</value></data>
   <data name="%lld seconds ago" xml:space="preserve"><value>vor %lld Sekunden</value></data>
   <data name="The controller isn't receiving video from this camera. Restarting the camera in UniFi Protect usually fixes this." xml:space="preserve"><value>Der Controller empfängt kein Video von dieser Kamera. Ein Neustart der Kamera in UniFi Protect behebt das in der Regel.</value></data>
+  <data name="The stream stopped sending video." xml:space="preserve"><value>Der Stream sendet kein Video mehr.</value></data>
   <data name="Trust the controller's new certificate?" xml:space="preserve"><value>Dem neuen Zertifikat des Controllers vertrauen?</value></data>
   <data name="Controller: %@" xml:space="preserve"><value>Controller: %@</value></data>
   <data name="Controller certificate changed" xml:space="preserve"><value>Zertifikat des Controllers geändert</value></data>

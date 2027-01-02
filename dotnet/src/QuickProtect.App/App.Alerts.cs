@@ -19,7 +19,7 @@ public partial class App
 
     private void SetupAlerts()
     {
-        Alerts = new AlertController(Settings, Hub, AlertNotifierFactory.Create(), Power, new AlertController.Surroundings(
+        Alerts = new AlertController(Settings, Hub, AlertNotifierFactory.Create(), new AlertController.Surroundings(
             IsInView: id => Settings.HighlightActivity && _mainWindow?.ShowsCamera(id) == true,
             OpenCamera: OpenCamera,
             OpenUrl: UrlOpener.Open));
