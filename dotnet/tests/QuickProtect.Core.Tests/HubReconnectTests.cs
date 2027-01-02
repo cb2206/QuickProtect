@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using QuickProtect.Core.Models;
 using QuickProtect.Core.Services;
 using Xunit;
@@ -146,6 +147,28 @@ public class HubReconnectTests
         Assert.Equal(new[] { "i1" }, rig.Cameras);
         await Rig.Settle();
         Assert.Equal(5, rig.Waits.Delays.Length);
+    }
+
+    /// <summary>Everybody who listens to the hub, not only who looks at it afterwards.</summary>
+    [Fact]
+    public async Task The_answer_after_sleep_never_takes_the_cameras_away_for_a_moment()
+    {
+        await using var rig = await Rig.Streaming();
+        rig.Hub.IsPanelOpen = true;
+        rig.Hub.SuspendForSleep();
+        Rig.Offline(rig.Home);
+        rig.Hub.ResumeAfterWake();
+        await rig.WaitNumber(1); // the error of this attempt is still set when the next one is answered
+
+        var seen = new ConcurrentQueue<string>();
+        void Note(string what) => seen.Enqueue($"{what}: {rig.Hub.Cameras.Count} cameras, {rig.Hub.SiteIssues.Count} issues");
+        rig.Hub.PropertyChanged += (_, e) => Note(e.PropertyName ?? "");
+        rig.Hub.SiteReconnected += (_, _) => Note("reconnected");
+        Rig.Online(rig.Home);
+        rig.Waits.Finish();
+        await rig.Until("release", () => seen.Any(s => s.StartsWith("reconnected", StringComparison.Ordinal)));
+        await Rig.Settle();
+        Assert.All(seen, s => Assert.EndsWith(": 1 cameras, 0 issues", s));
     }
 
     [Fact]

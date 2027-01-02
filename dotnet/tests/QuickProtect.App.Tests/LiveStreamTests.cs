@@ -60,13 +60,13 @@ public class LiveStreamTests
         server.Dispose();
     }
 
-    private static async Task Until(Func<bool> condition, string what)
+    private static async Task Until(Func<bool> condition, string what, int everyMs = 20)
     {
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "timed out: " + what);
-            await Task.Delay(20);
+            await Task.Delay(everyMs);
         }
     }
 
@@ -106,7 +106,7 @@ public class LiveStreamTests
     [Fact]
     public async Task Sound_alone_does_not_keep_a_stream_alive_but_hidden_video_does()
     {
-        if (await Serve(videoSeconds: 5) is not { } live) return;
+        if (await Serve(videoSeconds: 12) is not { } live) return;
         try
         {
             var clock = new ManualClock();
@@ -121,13 +121,14 @@ public class LiveStreamTests
             for (var i = 0; i < 4; i++)
             {
                 clock.Advance(TimeSpan.FromSeconds(10));
-                await Task.Delay(300);
+                await Task.Delay(500);
             }
             Assert.Equal(VideoState.Playing, client.State);
             client.SetRenderPaused(false);
 
-            // The video ends after 5 s; the sound goes on.
-            await Task.Delay(5500);
+            // The video ends; the sound goes on.
+            var shown = -1;
+            await Until(() => shown == (shown = Volatile.Read(ref frames)), "end of the video", everyMs: 1500);
             Assert.Equal(VideoState.Playing, client.State);
             clock.Advance(StreamSession.SilenceLimit);
             await Until(() => client.State == VideoState.Failed, "silence noticed");

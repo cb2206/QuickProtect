@@ -24,11 +24,13 @@ public static class PowerSignalFactory
         return signal;
     }
 
-    private static void RunOnUiThread(Action handlers, bool wait)
+    internal static void RunOnUiThread(Action handlers, bool wait)
     {
+        // Both at one priority: a computer that sleeps again right after waking
+        // must not have the two change places.
         if (!wait)
         {
-            Dispatcher.UIThread.Post(handlers);
+            Dispatcher.UIThread.Post(handlers, DispatcherPriority.Send);
             return;
         }
         // Not disposed: after a timeout the handlers still set it.

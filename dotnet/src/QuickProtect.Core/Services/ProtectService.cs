@@ -1031,8 +1031,10 @@ public sealed class ProtectService : INotifyPropertyChanged, IDisposable, IStrea
         Log.Line($"[API] applySuccess ({ControllerAddress?.Host ?? "no address"}): {cameras.Count} cameras");
         foreach (var cam in cameras) cam.SiteId = SiteId;
         Cameras = PreserveEnrichmentFlags(Cameras, cameras);
-        IsLoading = false;
+        // Before IsLoading, which says that the console has answered: whoever
+        // acts on that must not find the error of the attempt before.
         ErrorMessage = null;
+        IsLoading = false;
     }
 
     /// <summary>

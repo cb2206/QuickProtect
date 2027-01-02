@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipes;
+using Avalonia.Threading;
 using QuickProtect.App.Platform;
 using QuickProtect.Core.Services;
 using Tmds.DBus.Protocol;
@@ -27,6 +28,26 @@ public sealed class PowerEventsTests(ITestOutputHelper output)
         signal.Resumed += () => _events.Enqueue("resumed");
         return signal;
     }
+
+    // MARK: - The UI thread
+
+    [Fact]
+    public void Waking_and_sleeping_again_at_once_reach_the_app_in_that_order() => UiThread.Run(() =>
+    {
+        Dispatcher.UIThread.RunJobs();
+        using var signal = new PowerSignal(PowerSignalFactory.RunOnUiThread);
+        signal.Suspending += () => _events.Enqueue("suspending");
+        signal.Resumed += () => _events.Enqueue("resumed");
+        ViewModelHarness.Pump(Task.Run(signal.ReportSuspending));
+
+        // The UI thread is busy until both are waiting for it.
+        Task.Run(signal.ReportResumed).Wait();
+        var sleeps = Task.Run(signal.ReportSuspending);
+        Assert.True(SpinWait.SpinUntil(() => signal.IsSuspended, Timeout));
+        Thread.Sleep(50);
+        ViewModelHarness.Pump(sleeps);
+        Assert.Equal(new[] { "suspending", "resumed", "suspending" }, _events);
+    });
 
     // MARK: - Windows
 
