@@ -324,6 +324,48 @@ public class StreamRecoveryTests
         hold.Set();
     }
 
+    [Fact]
+    public void An_old_stream_that_leaves_as_the_new_one_shows_its_picture_does_not_hide_it()
+    {
+        // The two meet within microseconds, so many times over, each a little apart.
+        for (var i = 0; i < 2000; i++)
+        {
+            using var together = new Barrier(2);
+            using var painted = new ManualResetEventSlim(false);
+            using var oldIsGone = new ManualResetEventSlim(false);
+            using var end = new ManualResetEventSlim(false);
+            var apart = i % 400;
+            VideoStreamClient client = null!;
+            client = new VideoStreamClient
+            {
+                SwitchGrace = TimeSpan.Zero,
+                SessionOverride = url =>
+                {
+                    if (url == "old")
+                    {
+                        client.PaintForTest();
+                        painted.Set();
+                        together.SignalAndWait();
+                        return true;
+                    }
+                    together.SignalAndWait();
+                    Thread.SpinWait(apart);
+                    client.PaintForTest();
+                    end.Wait();
+                    return true;
+                }
+            };
+            client.Start("old");
+            painted.Wait();
+            client.Start("new", oldIsGone.Set);
+            Assert.True(oldIsGone.Wait(Seconds(10)));
+            Assert.True(SpinWait.SpinUntil(() => client.State == VideoState.Playing, Seconds(1)),
+                $"{client.State} after handover {i}, though the new stream shows a picture");
+            end.Set();
+            client.Dispose();
+        }
+    }
+
     // MARK: - Stopping
 
     [Fact]
