@@ -281,6 +281,7 @@ public partial class MainWindow
     private void ShapeOnNewDisplay()
     {
         if (!IsOverlay || !IsVisible) return;
+        if (_pulls > 10) _pulls = 0;
         if (IsOnUnseenDisplay || IsDrawnForAnotherDisplay) ScheduleShape(ForeignResizeDelay);
         // Its new size came first, and it is still being moved.
         else if (_shapeTimer is { IsEnabled: true } timer) ScheduleShape(timer.Interval);

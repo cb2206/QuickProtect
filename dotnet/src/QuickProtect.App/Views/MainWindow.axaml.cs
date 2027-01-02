@@ -258,7 +258,7 @@ public partial class MainWindow : Window
         if (OpeningScreen(monitor) is not { } screen) return null;
         // As long as that spot is still on the screen, which may have another resolution by now.
         var size = new PixelSize((int)Math.Round(panel.Width * screen.Scaling), (int)Math.Round(panel.Height * screen.Scaling));
-        return SavedPositionOn(screen) is { } saved && RestorablePosition(saved, size, [ClearOfNeighbour(screen.Bounds, screen.Scaling)]) is { } restored
+        return SavedPositionOn(screen) is { } saved && RestorablePosition(saved, size, [ClearOfNeighbour(screen.Bounds, monitor != null ? Hyprland.PixelsPerLogical(screen.Bounds, monitor) : 1)]) is { } restored
             ? (restored, false, screen.DisplayName)
             : (CenteredOn(screen, panel, monitor), true, screen.DisplayName);
     }

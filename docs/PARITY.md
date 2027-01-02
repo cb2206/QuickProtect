@@ -384,9 +384,9 @@ Both platforms still need:
     panel can't stay past the left edge where X11 has a display of another scale
     there (it comes back to the edge), and Settings is placed before it opens.
     Known limit: exactly on the edge the corner counts for both displays, and
-    Avalonia takes the smaller scale. Windows keep a pixel clear of it, but
-    fullscreen and the wall monitor can't: on a display that follows one of a
-    smaller scale in Hyprland's list, their labels have that smaller size.
+    Avalonia takes the smaller scale. The panel and Settings keep a pixel clear
+    of it, but fullscreen and the wall monitor can't: on a display that follows
+    one of a smaller scale in Hyprland's list, their labels have that smaller size.
   - size: equally large on every display, in Hyprland's logical pixels. Up to
     1.6 the size was saved in the app's own units: on a display where the two
     scales differed, the panel has another size once after the update. It is
