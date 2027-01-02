@@ -17,7 +17,7 @@ public partial class MainWindow
 
     private bool IsInPlainSight()
     {
-        if (WindowsSession.IsLocked) return false;
+        if (WindowsSession.IsLocked || App.Instance.ScreenLock?.IsLocked == true) return false;
         if (IsOverlay) return Hyprland.IsInSight(Title ?? "");
         if (Topmost) return true;
         // Fullscreen no longer closes by itself, so another window may have come over it.

@@ -81,8 +81,7 @@ internal static class Hyprland
 
     /// <summary>A monitor as <c>hyprctl monitors</c> reports it, in its own (physical) pixels.</summary>
     internal sealed record Monitor(string Name, int Width, int Height, double Scale,
-        int ReservedLeft, int ReservedTop, int ReservedRight, int ReservedBottom, bool Focused = false, int Workspace = 0, int Id = -1,
-        bool IsOn = true);
+        int ReservedLeft, int ReservedTop, int ReservedRight, int ReservedBottom, bool Focused = false, int Workspace = 0, int Id = -1);
 
     /// <summary>The monitor with keyboard focus — where the user is looking.</summary>
     public static Monitor? FocusedMonitor() => Monitors().FirstOrDefault(m => m.Focused);
@@ -156,8 +155,7 @@ internal static class Hyprland
                 m.GetProperty("scale").GetDouble(), At(0), At(1), At(2), At(3),
                 m.TryGetProperty("focused", out var focused) && focused.GetBoolean(),
                 m.TryGetProperty("activeWorkspace", out var ws) && ws.TryGetProperty("id", out var wsId) ? wsId.GetInt32() : 0,
-                m.TryGetProperty("id", out var id) ? id.GetInt32() : -1,
-                !m.TryGetProperty("dpmsStatus", out var on) || on.ValueKind != JsonValueKind.False));
+                m.TryGetProperty("id", out var id) ? id.GetInt32() : -1));
         }
         return monitors;
     }
@@ -238,12 +236,53 @@ internal static class Hyprland
         }
     }
 
-    /// <summary>
-    /// Whether the user can see this process's window of that title: Hyprland
-    /// draws it, on a display that is on.
-    /// </summary>
+    /// <summary>Whether the user can see this process's window of that title; false when Hyprland doesn't say.</summary>
     public static bool IsInSight(string title)
-        => OwnWindow(title) is { Visible: true } client && Monitors().Any(m => m.Id == client.MonitorId && m.IsOn);
+    {
+        // An older Hyprland doesn't know the request.
+        if (Request("j/locked") is { } locked && locked.Contains("true", StringComparison.Ordinal)) return false;
+        if (Request("j/clients") is not { } clients || Request("j/monitors") is not { } monitors) return false;
+        try
+        {
+            return IsInSight(clients, monitors, Environment.ProcessId, title);
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            Log.Line($"[Hyprland] unexpected reply: {e.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// On a display that is on, pinned or on the workspace shown there, and not
+    /// behind another window's fullscreen. (Hyprland's own "visible" is also
+    /// true on a workspace nobody sees.)
+    /// </summary>
+    internal static bool IsInSight(string clientsJson, string monitorsJson, int pid, string title)
+    {
+        using var clients = JsonDocument.Parse(clientsJson);
+        using var monitors = JsonDocument.Parse(monitorsJson);
+        static string Name(JsonElement owner, string workspace)
+            => owner.TryGetProperty(workspace, out var w) && w.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+        static bool Is(JsonElement owner, string flag) => owner.TryGetProperty(flag, out var f) && f.ValueKind == JsonValueKind.True;
+        static int Number(JsonElement owner, string field)
+            => owner.TryGetProperty(field, out var f) && f.ValueKind == JsonValueKind.Number ? f.GetInt32() : -1;
+
+        var all = clients.RootElement.EnumerateArray().ToList();
+        var own = all.FindIndex(c => Number(c, "pid") == pid && c.TryGetProperty("title", out var t) && t.GetString() == title);
+        if (own < 0 || Is(all[own], "hidden")) return false;
+        foreach (var monitor in monitors.RootElement.EnumerateArray())
+        {
+            if (Number(monitor, "id") != Number(all[own], "monitor")) continue;
+            if (monitor.TryGetProperty("dpmsStatus", out var on) && on.ValueKind == JsonValueKind.False) return false;
+            var (shown, special) = (Name(monitor, "activeWorkspace"), Name(monitor, "specialWorkspace"));
+            bool IsShown(JsonElement client) => Name(client, "workspace") is { Length: > 0 } name && (name == shown || name == special);
+            if (!Is(all[own], "pinned") && !IsShown(all[own])) return false;
+            return !all.Where((c, i) => i != own && Number(c, "monitor") == Number(monitor, "id")
+                                        && (Math.Max(Number(c, "fullscreen"), 0) & 2) != 0 && IsShown(c)).Any();
+        }
+        return false;
+    }
 
     /// <summary>
     /// Runs a dispatcher. Hyprland 0.56+ configured in Lua only takes the Lua
@@ -257,7 +296,7 @@ internal static class Hyprland
             Log.Line($"[Hyprland] dispatcher failed: {classic}");
     }
 
-    internal sealed record Client(string Address, bool Pinned, bool Fullscreen = false, int MonitorId = -1, bool Visible = true);
+    internal sealed record Client(string Address, bool Pinned, bool Fullscreen = false, int MonitorId = -1);
 
     internal static Client? FindClient(string json, int pid, string title)
     {
@@ -269,9 +308,7 @@ internal static class Hyprland
                 c.TryGetProperty("pinned", out var p) && p.GetBoolean(),
                 // 0 none, 1 maximized, 2 fullscreen (3 both).
                 c.TryGetProperty("fullscreen", out var f) && f.ValueKind == JsonValueKind.Number && (f.GetInt32() & 2) != 0,
-                c.TryGetProperty("monitor", out var m) && m.ValueKind == JsonValueKind.Number ? m.GetInt32() : -1,
-                // Not on a workspace nobody sees. Older versions don't say.
-                !c.TryGetProperty("visible", out var v) || v.ValueKind != JsonValueKind.False);
+                c.TryGetProperty("monitor", out var m) && m.ValueKind == JsonValueKind.Number ? m.GetInt32() : -1);
         }
         return null;
     }

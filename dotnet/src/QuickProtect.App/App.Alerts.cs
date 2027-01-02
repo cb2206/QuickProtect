@@ -12,6 +12,9 @@ public partial class App
 {
     public AlertController Alerts { get; private set; } = null!;
 
+    /// <summary>Null where the platform is asked directly (Windows, Hyprland).</summary>
+    internal LinuxScreenLock? ScreenLock { get; private set; }
+
     private AlertLinkChannel? _alertLinks;
 
     private void SetupAlerts()
@@ -20,6 +23,7 @@ public partial class App
             IsInView: id => Settings.HighlightActivity && _mainWindow?.ShowsCamera(id) == true,
             OpenCamera: OpenCamera,
             OpenUrl: UrlOpener.Open));
+        if (OperatingSystem.IsLinux() && !Hyprland.IsRunning) ScreenLock = new LinuxScreenLock();
         if (!OperatingSystem.IsWindows()) return;
         _alertLinks = AlertLinkChannel.Listen(AlertLinkChannel.Name, text =>
         {
@@ -71,5 +75,6 @@ public partial class App
     {
         _alertLinks?.Dispose();
         Alerts.Dispose();
+        ScreenLock?.Dispose();
     }
 }
