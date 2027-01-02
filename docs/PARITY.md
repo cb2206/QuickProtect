@@ -369,9 +369,13 @@ Both platforms still need:
     starting the app again bring the panel over instead of closing it unseen;
     the next click closes it. Fullscreen and the wall monitor aren't brought over: a
     click closes them, as before.
-  - size: never larger than the free area of the display it is on, or the rest
-    would show on the next one. The size the user chose is kept and comes back
-    on a display with room for it, unless they resize the panel in between.
+  - size: equally large on every display, in Hyprland's logical pixels.
+    XWayland apps are drawn at one scale everywhere (Omarchy's `GDK_SCALE`), so
+    the same size in the app's own units filled a display at 125 % beside one
+    at 200 %. Text and buttons do look larger there. The panel is never larger
+    than the free area of the display it is on, or the rest would show on the
+    next one. The size the user chose is kept and comes back on a display with
+    room for it, unless they resize the panel in between.
     Which display that is, Hyprland says (`MainWindow.CurrentScreen`).
   - resizing: Hyprland ignores an XWayland client's `_NET_WM_MOVERESIZE`, so
     the edge grips run the drag themselves — pointer from Hyprland's

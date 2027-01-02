@@ -115,4 +115,16 @@ public class PanelShapeTests
     {
         Assert.Equal(new GridSize(fitW, fitH), PanelShape.Within(new GridSize(w, h), new GridSize(roomW, roomH)));
     }
+
+    /// <summary>
+    /// The reported case: a panel of 968×668 on a laptop at 200 % filled a virtual
+    /// 1920×1080 display at 125 %, as the app is drawn at 200 % there too.
+    /// </summary>
+    [Fact]
+    public void Panel_is_equally_large_on_a_display_of_another_scale()
+    {
+        var room = new GridSize(1920 / 2.0, (1080 - 32) / 2.0);
+        var size = PanelShape.Within(PanelShape.Scaled(new GridSize(968, 668), 1.25 / 2), room);
+        Assert.Equal(new GridSize(605, 417.5), size);
+    }
 }

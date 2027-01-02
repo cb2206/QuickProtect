@@ -18,6 +18,8 @@ public static class PanelShape
     public static GridSize Within(GridSize size, GridSize room)
         => new(Math.Min(size.Width, room.Width), Math.Min(size.Height, room.Height));
 
+    public static GridSize Scaled(GridSize size, double factor) => new(size.Width * factor, size.Height * factor);
+
     /// <summary>
     /// Repeats <paramref name="shape"/> until it stops changing the size. In the
     /// smaller panel another arrangement can be the best one, which would leave
