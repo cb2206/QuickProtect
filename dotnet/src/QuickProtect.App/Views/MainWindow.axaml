@@ -165,7 +165,7 @@
                          the still never reads as live. -->
                     <Panel IsVisible="{Binding ShowsStill}" IsHitTestVisible="False">
                       <Border Background="#40000000" />
-                      <ProgressBar IsIndeterminate="True" Width="28" Height="3" Margin="10"
+                      <ProgressBar IsIndeterminate="True" Width="28" MinWidth="0" Height="3" Margin="10"
                                    HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding ShowsStillSpinner}" />
                     </Panel>
                     <!-- Fades away over the first picture. -->
@@ -274,7 +274,7 @@
         <!-- As in the grid: a lost picture is dimmed, with the reason if there is one. -->
         <Panel IsVisible="{Binding FocusTile.ShowsStill}" IsHitTestVisible="False">
           <Border Background="#40000000" />
-          <ProgressBar IsIndeterminate="True" Width="28" Height="3" Margin="14,56"
+          <ProgressBar IsIndeterminate="True" Width="28" MinWidth="0" Height="3" Margin="14,56"
                        HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding FocusTile.ShowsStillSpinner}" />
         </Panel>
         <Border IsVisible="{Binding FocusTile.StreamFailure, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
