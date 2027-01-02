@@ -5,6 +5,12 @@ namespace QuickProtect.Core.Services;
 /// <summary>Minimal diagnostic logger (stand-in for the macOS app's RTSPClient.log).</summary>
 public static class Log
 {
+    /// <summary>
+    /// <c>QUICKPROTECT_DEBUG_LOG=1</c> adds details that don't belong into every
+    /// log, such as whole controller messages (the macOS app's switch of the same name).
+    /// </summary>
+    public static bool IsVerbose { get; } = Environment.GetEnvironmentVariable("QUICKPROTECT_DEBUG_LOG") is "1";
+
     public static void Line(string message)
     {
         Debug.WriteLine(message);

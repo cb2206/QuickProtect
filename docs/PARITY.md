@@ -140,8 +140,11 @@ port (`dotnet/`).
 - **Diagnostics** — `crash.log` (fatal), `video.log` (FFmpeg warnings/errors,
   truncated per session); `--open-panel` / `--no-dismiss` flags for testing.
 - **Windows installer** — Inno Setup (`installer/QuickProtect.iss`) via
-  `scripts/package-windows.ps1`, 7 wizard languages, closes the running tray app
-  on upgrade.
+  `scripts/package-windows.ps1`, 7 wizard languages. An update and an uninstall
+  both close the running app first, through Windows' Restart Manager; the
+  uninstaller removes nothing before the app has ended. CI installs, updates
+  (also from the released 1.6) and uninstalls it for real
+  (`scripts/test-installer.ps1`).
 - **Stream keep-alive on panel close** — hiding the panel defers stream
   teardown by a configurable grace (Settings → Connection: Off/5/10/30/60 s,
   default 10 s) so a quick reopen re-attaches to the still-connected streams
@@ -267,31 +270,35 @@ port (`dotnet/`).
     `subscribe/events` socket per site through the same HTTP client, and with it
     the same certificate pinning, as the API calls. Open only while a grid shows.
 
+- **Detection alerts** — per camera Off, Notification or Live video plus its own
+  detection types; one alert per event, none for a camera whose highlighted tile
+  is in plain sight; Pause Alerts in Settings and the tray menu.
+  - *Rules and feed* (Core) — `AlertCoordinator`, `LiveAlertRules`,
+    `AppSettings.Alerts` and what `ActivityFeed`/`ActivityTracker` gained for it
+    on macOS, with the macOS tests. The feed runs with the panel closed for the
+    sites with an alerting camera (`ProtectHub.WatchForAlerts`).
+  - *Notifications* — `IAlertNotifier`; no new dependency, still plain `net10.0`.
+    Windows: toasts through the WinRT API called directly (`WindowsToasts`),
+    under an identity registered per user (installer build; the uninstaller
+    removes it) or the package's own (MSIX). A click opens a link of the app's
+    own scheme, so it also works when the app isn't running; a second copy hands
+    it over (`AlertLinkChannel`). Linux, tarball and AUR alike:
+    `org.freedesktop.Notifications` over the session bus; clicks only work
+    while the app runs.
+  - *Live video* — `LiveAlertManager`; the window is a `PinnedCameraWindow` in
+    an alert role (`LiveAlertWindow`): at most four, stacked in the chosen corner,
+    closing by themselves, never saved as pinned. It opens without taking the
+    keyboard focus.
+
 ## Pending
 
-On Windows and Linux alike:
-
-- **Detection alerts** (macOS, `AlertCoordinator`, `AlertNotifications`,
-  `AppDelegate+Alerts`, Settings > Alerts) — not started. Per camera Off,
-  Notification or Live video plus its own detection types (`Camera.supportedActivity`), one
-  alert per event, none for a camera whose highlighted tile is in plain sight,
-  Pause Alerts in Settings and the tray menu, a still from the Integration API
-  snapshot. `ActivityFeed`/`ActivityTracker` (Core) need what macOS gained for
-  it: updates merged per event id, all types of an event instead of the most
-  urgent one, `smartAudioDetect`, finished events that stay finished, a pong
-  timeout, and feeds that run while the panel is closed for the sites with an
-  alerting camera and come back on waking without waiting for the panel, with what
-  began during sleep left unannounced (`predatesFeed`). Live video is a pinned
-  window in an alert role (`LiveAlertManager`, rules in `LiveAlertRules`): one per
-  camera and at most four, stacked in the corner chosen in Settings
-  (`unifi.alertCorner`), closing by themselves, not saved as pinned; none for a
-  camera that is pinned already, and pinning one closes it.
-
-Nothing else is missing on Linux, though the camera overview has only been run
+Nothing is missing on Linux, though the camera overview has only been run
 on Hyprland; its GNOME and KDE paths (a window-manager resize, placing the wall
 monitor by position) are untried. There nothing tells the app when a window-manager
 resize ends, so the panel may take the grid's shape during a pause of more than
-0.7 s in the drag. Windows still needs:
+0.7 s in the drag. Alerts are untried there as well: the live windows, the
+check which workspace is shown (`X11Desktop`) and whether a click on a
+notification brings the panel in front. Windows still needs:
 
 - **Wall monitor with a second display** — verified on Windows with one display
   only (2026-12-26). Untried: filling a second display, also at another scale;
@@ -300,6 +307,10 @@ resize ends, so the panel may take the grid's shape during a pause of more than
 - **Activity highlights on Windows** — not yet seen on real motion there.
 - **Pinned windows at another scaling and the fullscreen grid with "Always on
   top" off** — not yet tried by hand there.
+- **Detection alerts on a Windows desktop** — CI shows a real toast to the system
+  and finds it in the notification centre; that it pops up with its picture, the
+  click on it, the Store package, and that a live window leaves the focus alone
+  have to be seen on a real desktop.
 
 ## Intentional differences from macOS
 
@@ -308,13 +319,19 @@ resize ends, so the panel may take the grid's shape during a pause of more than
 | Profile rename/delete in header menu | header profile menu | Settings → Cameras | header has switcher + save-as-new; full management lives in Settings |
 | About tab | separate sidebar tab | About card on the Updates section | six sections fit the window; split it out if it grows |
 | Panel anchor | popover under the menu-bar item (top) | popover at the tray corner (bottom-right) | Windows/Linux tray convention |
-| Lost stream (connection closed or failed, RTSP 404 because another client deleted the allocation, no video for 15 s, failed POST) | grid tiles, the package lens and pinned windows release the allocation, show the failure (the package lens its spinner) and POST a fresh URL after 5 s doubling to 60 s. Tiles start over at 5 s only after 30 s of picture, pinned windows once a frame paints. Tiles take turns (0.15 s apart) and retry only while the panel is open, a camera listed as offline included, since the list may be old; Reconnect asks at once | after 3 consecutive open failures the coordinator re-POSTs the same quality immediately, then 5 s doubling to 60 s (reset once playing), for tiles and pinned windows alike | the FFmpeg client retries its URL on its own, so it needs the re-POST to escape a deleted URL; macOS `RTSPClient` never retries a URL, so the first error is the failure signal. Only video counts against the 15 s: a controller that lost a camera's video may go on sending its audio |
-| Sleep and wake | streams and event feeds end before sleep; they start again when a display is on (not in a dark wake). The open panel keeps its tiles and asks each console for its camera list (1 s doubling to 10 s) until it answers, then starts that site's streams | no handling of its own; the retries above apply | macOS announces sleep to apps and wakes by itself many times a night |
-| Console can't be reached (app started before the network was up, console away) | asked again by itself while the panel is open, 1 s doubling to 30 s; with the panel closed only for a pinned window that can't be restored yet or a camera with alerts that no site has listed, to 60 s. The error stays on screen meanwhile. A rejected key or changed certificate waits for the user | the error stays until Retry, Refresh or the next time the panel opens | not ported yet |
+| Lost stream (connection closed or failed, RTSP 404 because another client deleted the allocation, no video for 15 s, failed POST) | grid tiles, the package lens and pinned windows release the allocation, show the failure (the package lens its spinner) and POST a fresh URL after 5 s doubling to 60 s. Tiles start over at 5 s only after 30 s of picture, pinned windows once a frame paints. Tiles take turns (0.15 s apart) and retry only while the panel is open, a camera listed as offline included, since the list may be old; Reconnect asks at once | the client first retries its URL, after 0.5 s doubling to 5 s. After 3 attempts in a row without any video (not opened, or silent for 15 s) the coordinator POSTs the same quality again, without a DELETE, then after 5 s doubling to 60 s. Both start over only after 30 s of picture, for tiles and pinned windows alike. What the coordinator asks for by itself takes turns (0.15 s apart). The last picture is dimmed until there is a new one, with the reason on it if there is one | the FFmpeg client retries its URL on its own, so it needs the re-POST to escape a deleted URL; a DELETE would end the stream of everybody else on that URL. macOS `RTSPClient` never retries a URL, so the first error is the failure signal. Only video counts against the 15 s: a controller that lost a camera's video may go on sending its audio |
+| Sleep and wake | streams and event feeds end before sleep; they start again when a display is on (not in a dark wake). The open panel keeps its tiles and asks each console for its camera list (1 s doubling to 10 s) until it answers, then starts that site's streams | the same, on the notices of logind (Linux) and `PowerRegisterSuspendResumeNotification` (Windows), see `IPowerSignal`; without them the retries above apply. Pinned windows and the live window of an alert get their console asked with the panel closed too. Streams start again on waking, whether or not a display is on | macOS wakes by itself many times a night, with the display off |
+| Console can't be reached (app started before the network was up, console away) | asked again by itself while the panel is open, 1 s doubling to 30 s; with the panel closed only for a pinned window that can't be restored yet or a camera with alerts that no site has listed, to 60 s. The error stays on screen meanwhile. A rejected key or changed certificate waits for the user | the same, except that the wait grows to 10 s only while the panel is open | an address is only used once its field loses focus, so there is no half-typed one to spare. Whoever has the panel open waits for the picture, and one small request every 10 s costs a console nothing |
+| Header status pill | counts the online cameras, always green | a camera whose stream is lost doesn't count until its picture is back, and the pill is orange meanwhile, or while a console can't be reached | "5 streams · 0 kbps" in green during an outage says the opposite of what the tiles say |
 | Per-display panel size | per-profile **and** per-display | per-profile | multi-monitor display identity is less stable off macOS; revisit if needed |
 | Cameras tab with several sites | one section per site | one list, each row labelled with its site | the list's ▲/▼ reorder works on the whole profile order; sections would split it |
 | Site connection change | refetch after typing settles (800 ms debounce) | refetch when the field loses focus | fields commit on focus loss here, as for every other setting |
 | Fullscreen grid with "Always on top" off | stays in front | other windows can cover it, like any fullscreen window | the same rule as for the panel; the tray icon or hotkey brings it back |
+| A notification's sound | the system's alert sound, under its notification settings | Windows: the same. Linux: the notification service's sound, or a chime of the app's own where the service plays none | a Linux app can't tell whether "Do not disturb" is on, so that chime can still be heard then |
+| Notifications switched off in the system | said in Settings, with a button to the system's setting | the same on Windows; on Linux only a missing notification service can be told | the Linux notification service doesn't say |
+| Display for the live windows of alerts | the one with the keyboard focus | Hyprland: the focused one; elsewhere the primary one | where Windows shows its own notifications |
+| Live windows under a Wayland desktop | — | the app runs through XWayland, where it may place windows: Hyprland keeps the corner and shows them on every workspace. A desktop that decides itself where windows go shows them there instead; they still close by themselves | a native Wayland app couldn't choose a position at all |
+| Keeping the streams of floating windows apart | each window makes its own requests, counted in the ledger | a camera's floating windows share one claim in `VideoStreamCoordinator`, which also sees the request of a closed window through | the coordinator was there already |
 | Wall monitor's display | matched by its display UUID | matched by its connector on Linux, by its monitor device path on Windows | the one name X11 and Hyprland share; Windows' own names are the same for equal monitors, or missing |
 
 ## Platform notes (Linux)
@@ -390,9 +407,14 @@ resize ends, so the panel may take the grid's shape during a pause of more than
     has moved or resized the panel; one pulled back from an edge keeps the spot
     it was left at.
   - open on another display than the focused one: the tray icon, the hotkey and
-    starting the app again bring the panel over instead of closing it unseen;
-    the next click closes it. Fullscreen and the wall monitor aren't brought
-    over: a click closes them, as before.
+    starting the app again bring the panel over instead of closing it unseen,
+    and so does opening a camera from an alert; the next click on the icon
+    closes the panel. Fullscreen
+    and the wall monitor aren't brought over: a click on the icon closes them, as
+    before, and an alert's camera is shown where they are.
+  - live windows of alerts: one moved to a display at another scaling can change
+    its own size. Where scalings differ, only dragging the window's edges sets
+    the width of later ones, not resizing with Hyprland's keys.
   - drawing scale: each display's own, as Hyprland has it, in every window
     (`LinuxDisplayScaling`). `GDK_SCALE` is one whole number for all displays
     (Omarchy sets 2), so the panel used to be far too large on a display at

@@ -24,6 +24,8 @@ public partial class SettingsWindow : Window
             if (DataContext is SettingsViewModel vm)
             {
                 vm.PickFolderAsync = PickFolderAsync;
+                // Notifications may have been allowed in the system's settings meanwhile.
+                Activated += (_, _) => { if (vm.IsAlertsSection) vm.Alerts.RefreshAccess(); };
                 vm.ConfirmAsync = (title, message, confirm) => ConfirmWindow.ShowAsync(this, title, message, confirm);
             }
         };

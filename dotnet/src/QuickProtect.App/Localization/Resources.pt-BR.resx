@@ -297,6 +297,7 @@ QuickProtect.</value></data>
   <data name="%lld minutes ago" xml:space="preserve"><value>há %lld minutos</value></data>
   <data name="%lld seconds ago" xml:space="preserve"><value>há %lld segundos</value></data>
   <data name="The controller isn't receiving video from this camera. Restarting the camera in UniFi Protect usually fixes this." xml:space="preserve"><value>O controlador não está recebendo vídeo desta câmera. Reiniciar a câmera no UniFi Protect geralmente resolve isso.</value></data>
+  <data name="The stream stopped sending video." xml:space="preserve"><value>A transmissão parou de enviar vídeo.</value></data>
   <data name="Trust the controller's new certificate?" xml:space="preserve"><value>Confiar no novo certificado do controlador?</value></data>
   <data name="Controller: %@" xml:space="preserve"><value>Controlador: %@</value></data>
   <data name="Controller certificate changed" xml:space="preserve"><value>Certificado do controlador alterado</value></data>
@@ -360,5 +361,37 @@ QuickProtect.</value></data>
   <data name="Animal detected" xml:space="preserve"><value>Animal detectado</value></data>
   <data name="Package detected" xml:space="preserve"><value>Pacote detectado</value></data>
   <data name="Motion detected" xml:space="preserve"><value>Movimento detectado</value></data>
+  <data name="Close" xml:space="preserve"><value>Fechar</value></data>
+  <data name="Live video" xml:space="preserve"><value>Vídeo ao vivo</value></data>
+  <data name="Live windows open at" xml:space="preserve"><value>Posição das janelas ao vivo</value></data>
+  <data name="They close by themselves shortly after the detection, but not while the pointer is over them." xml:space="preserve"><value>Elas se fecham sozinhas pouco depois da detecção, mas não enquanto o ponteiro estiver sobre elas.</value></data>
+  <data name="Top left" xml:space="preserve"><value>Superior esquerdo</value></data>
+  <data name="Top right" xml:space="preserve"><value>Superior direito</value></data>
+  <data name="Bottom left" xml:space="preserve"><value>Inferior esquerdo</value></data>
+  <data name="Bottom right" xml:space="preserve"><value>Inferior direito</value></data>
+  <data name="Show in the camera panel" xml:space="preserve"><value>Mostrar no painel de câmeras</value></data>
+  <data name="Alerts" xml:space="preserve"><value>Alertas</value></data>
+  <data name="Notification" xml:space="preserve"><value>Notificação</value></data>
+  <data name="Get an alert when a camera detects something. A camera you can already see in the panel is only highlighted there." xml:space="preserve"><value>Receba um alerta quando uma câmera detectar algo. Uma câmera que você já vê no painel é apenas destacada nele.</value></data>
+  <data name="Pause alerts" xml:space="preserve"><value>Pausar alertas</value></data>
+  <data name="Pause Alerts (menu)" xml:space="preserve"><value>Pausar alertas</value></data>
+  <data name="Silences every camera without changing the choices below. Also in the menu of the QuickProtect icon." xml:space="preserve"><value>Silencia todas as câmeras sem mudar as escolhas abaixo. Também no menu do ícone do QuickProtect.</value></data>
+  <data name="Play a sound" xml:space="preserve"><value>Reproduzir um som</value></data>
+  <data name="All cameras" xml:space="preserve"><value>Todas as câmeras</value></data>
+  <data name="Notifications are turned off for QuickProtect, so none can appear." xml:space="preserve"><value>As notificações estão desativadas para o QuickProtect, então nenhuma pode aparecer.</value></data>
+  <data name="Choose at least one detection, or this camera never alerts." xml:space="preserve"><value>Escolha pelo menos uma detecção, senão esta câmera nunca alertará.</value></data>
+  <data name="Ring" xml:space="preserve"><value>Campainha</value></data>
+  <data name="Person" xml:space="preserve"><value>Pessoa</value></data>
+  <data name="Vehicle" xml:space="preserve"><value>Veículo</value></data>
+  <data name="Animal" xml:space="preserve"><value>Animal</value></data>
+  <data name="Package" xml:space="preserve"><value>Pacote</value></data>
+  <data name="Sound" xml:space="preserve"><value>Som</value></data>
+  <data name="Motion" xml:space="preserve"><value>Movimento</value></data>
+  <data name="Sound detected" xml:space="preserve"><value>Som detectado</value></data>
+  <data name="Open Recording" xml:space="preserve"><value>Abrir gravação</value></data>
+  <data name="Open Windows Settings" xml:space="preserve"><value>Abrir Configurações do Windows</value></data>
+  <data name="Nothing on this computer shows notifications right now, so none can appear. Live video works without them." xml:space="preserve"><value>No momento, nada mostra notificações neste computador, então nenhuma pode aparecer. O vídeo ao vivo funciona sem elas.</value></data>
+  <data name="Uses the sounds of Windows." xml:space="preserve"><value>Usa os sons do Windows.</value></data>
+  <data name="Uses your desktop's notification sound, or a short chime if it has none." xml:space="preserve"><value>Usa o som de notificação da sua área de trabalho ou um breve toque se ela não tiver um.</value></data>
   <data name="Auto matches each stream to the size of its tile and uses high quality when a camera is enlarged — saving CPU and bandwidth. Override per camera by right-clicking its tile." xml:space="preserve"><value>Auto adapta cada transmissão ao tamanho do bloco e usa alta qualidade quando uma câmera é ampliada, economizando CPU e banda. Altere por câmera clicando com o botão direito no bloco.</value></data>
 </root>

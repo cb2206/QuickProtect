@@ -43,10 +43,11 @@ internal sealed class PrivateBus : IDisposable
             .Select(dir => Path.Combine(dir, "dbus-daemon"))
             .FirstOrDefault(File.Exists);
 
-    public static async Task<PrivateBus> StartAsync(string daemon)
+    /// <param name="listen">Where, instead of an address of its own.</param>
+    public static async Task<PrivateBus> StartAsync(string daemon, string listen = "unix:tmpdir=/tmp")
     {
         var configPath = Path.Combine(Path.GetTempPath(), $"qp-test-bus-{Guid.NewGuid():N}.conf");
-        await File.WriteAllTextAsync(configPath, Config);
+        await File.WriteAllTextAsync(configPath, Config.Replace("unix:tmpdir=/tmp", listen, StringComparison.Ordinal));
         var process = Process.Start(new ProcessStartInfo(daemon)
         {
             ArgumentList = { $"--config-file={configPath}", "--print-address", "--nofork" },

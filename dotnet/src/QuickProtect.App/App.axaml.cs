@@ -26,6 +26,8 @@ public partial class App : Application
     public UpdateChecker Updater { get; private set; } = null!;
     /// <summary>Shared per-camera stream clients (the macOS RTSPClientManager analog).</summary>
     public Video.VideoStreamCoordinator Streams { get; private set; } = null!;
+    /// <summary>Sleep and waking of the computer; anything that holds a connection may subscribe.</summary>
+    public IPowerSignal Power { get; private set; } = null!;
 
     private TrayIcon? _tray;
     private MainWindow? _mainWindow;
@@ -60,7 +62,8 @@ public partial class App : Application
         // The tunnel pins under the identity of the site the stream comes
         // from, not whatever host the URL names, so video and API share one pin.
         Video.FfmpegEngine.Tunnel = new RtspTlsTunnel(Trust, connectHost => Hub.PinKeyFor(connectHost));
-        Streams = new Video.VideoStreamCoordinator(Hub);
+        Streams = new Video.VideoStreamCoordinator(Hub) { IsHeld = Hub.IsHeld };
+        Hub.SiteReconnected += (_, siteId) => Dispatcher.UIThread.Post(() => ResumeSite(siteId));
         // A rejected certificate (API or RTSPS tunnel) shows as the panel's
         // certificate card via Hub.PendingCertificateChange. Once the user trusts
         // the new key, every stream failure so far was the rejection — restart
@@ -73,6 +76,13 @@ public partial class App : Application
             if (hadCertificateChange && !hasChange) Dispatcher.UIThread.Post(Streams.RetryFailedNow);
             hadCertificateChange = hasChange;
         };
+        Power = PowerSignalFactory.Create();
+        Power.Suspending += SuspendStreamsForSleep;
+        Power.Resumed += () =>
+        {
+            Log.Line("[Sleep] awake — reconnecting");
+            Hub.ResumeAfterWake();
+        };
         PinnedWindows = new PinnedWindowManager(Hub, Settings);
         Updater = new UpdateChecker(CurrentVersion());
         Updater.StartPeriodicChecks();
@@ -84,7 +94,11 @@ public partial class App : Application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             desktop.Exit += (_, _) => OnExit();
             // Before the windows close, which would otherwise end the wall monitor.
-            desktop.ShutdownRequested += (_, _) => WallMonitor.Quitting();
+            desktop.ShutdownRequested += (_, _) =>
+            {
+                Log.Line("[Quit] asked by the system");
+                WallMonitor.Quitting();
+            };
             // A termination signal (logout, systemctl --user stop, the dev
             // scripts' pkill) has to leave through that same Exit, not through
             // the runtime's exit() — see LinuxTerminationSignal. Held for the
@@ -94,6 +108,7 @@ public partial class App : Application
         }
 
         WallMonitor = new WallMonitorController(Settings, () => _mainWindow, OpenPanel);
+        SetupAlerts();
         SetupTray();
 
         // Before the hotkey registers with the portal, which only accepts the
@@ -124,6 +139,9 @@ public partial class App : Application
 
         if (!Settings.HasCompletedOnboarding)
             ShowOnboarding();
+        else if (Program.AlertLink is { } link)
+            // A notification was clicked while the app wasn't running.
+            Dispatcher.UIThread.Post(() => OpenAlert(link));
         else if (Program.LaunchArgs.Contains("--open-panel"))
             // Debug/testing affordance: open the camera panel immediately.
             Dispatcher.UIThread.Post(ToggleMainWindow);
@@ -150,6 +168,7 @@ public partial class App : Application
         FillWallMonitorMenu(wall.Menu);
         WallMonitor.Changed += (_, _) => FillWallMonitorMenu(wall.Menu);
         menu.Add(wall);
+        menu.Add(PauseAlertsItem());
 
         menu.Add(new NativeMenuItemSeparator());
 
@@ -264,22 +283,8 @@ public partial class App : Application
     /// back): the user is typing somewhere else, and Esc or F would end it.</param>
     private MainWindow OpenPanel(bool quietly = false)
     {
-        if (_mainWindow == null)
-        {
-            _mainWindow = new MainWindow { DataContext = new MainViewModel(Hub, Settings) };
-            _mainWindow.Closing += (_, e) =>
-            {
-                // Hide instead of destroy so streams can be torn down on hide.
-                e.Cancel = true;
-                if (!e.IsProgrammatic)
-                {
-                    Log.Line("[Panel] close requested by the window manager; hiding");
-                    WallMonitor.ClosedByWindowManager();
-                }
-                _mainWindow!.Hide();
-            };
-        }
-        _mainWindow.OpensQuietly = quietly;
+        EnsureMainWindow();
+        _mainWindow!.OpensQuietly = quietly;
         _mainWindow.ShowActivated = !quietly;
         _mainWindow.Show();
         _mainWindow.OpenedAsWindow();
@@ -287,6 +292,35 @@ public partial class App : Application
         _ = Hub.FetchCamerasAsync();
         return _mainWindow;
     }
+
+    private MainWindow EnsureMainWindow()
+    {
+        if (_mainWindow == null)
+        {
+            _mainWindow = new MainWindow { DataContext = new MainViewModel(Hub, Settings) };
+            _mainWindow.Closing += (_, e) =>
+            {
+                // Hide instead of destroy so streams can be torn down on hide.
+                e.Cancel = OnlyHides(e.CloseReason);
+                if (e.Cancel && !e.IsProgrammatic)
+                {
+                    Log.Line("[Panel] close requested by the window manager; hiding");
+                    WallMonitor.ClosedByWindowManager();
+                }
+                _mainWindow!.Hide();
+            };
+        }
+        return _mainWindow;
+    }
+
+    /// <summary>
+    /// Closing the panel or the settings only hides them, except when the whole
+    /// app is to end: a refusal there is the app's answer to Windows, which then
+    /// can't update it, sign the user out or shut down. An X11 session manager
+    /// asks the same way.
+    /// </summary>
+    internal static bool OnlyHides(WindowCloseReason reason)
+        => reason is not (WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown);
 
     private void ShowOnboarding()
     {
@@ -311,8 +345,8 @@ public partial class App : Application
             _mainWindow.WindowState = WindowState.Normal;
         if (_settingsWindow == null)
         {
-            _settingsWindow = new SettingsWindow { DataContext = new SettingsViewModel(Hub, Settings, Trust, Updater) };
-            _settingsWindow.Closing += (_, e) => { e.Cancel = true; _settingsWindow!.Hide(); };
+            _settingsWindow = new SettingsWindow { DataContext = new SettingsViewModel(Hub, Settings, Trust, Updater, Alerts.Notifier) };
+            _settingsWindow.Closing += (_, e) => { e.Cancel = OnlyHides(e.CloseReason); _settingsWindow!.Hide(); };
         }
         // Hyprland opens a new window on the focused display, whatever place it asks for.
         if (beside != null && Hyprland.IsRunning) Hyprland.FocusMonitor(beside.Id);
@@ -466,6 +500,7 @@ public partial class App : Application
         // The service decides which in-flight fetch is stale (see RefetchForNewConnectionAsync).
         TeardownStreamsNow(cancelFetch: false);
         PinnedWindows.SuspendForConnectionChange(siteId);
+        Alerts.Live.CloseSite(siteId);
         await Hub.RefetchForNewConnectionAsync(siteId);
         PinnedWindows.ResumeAfterConnectionChange(siteId);
         if (_mainWindow is { IsVisible: true, DataContext: MainViewModel vm }
@@ -498,6 +533,37 @@ public partial class App : Application
         }
     }
 
+    // MARK: - Sleep
+
+    /// <summary>
+    /// The connections wouldn't survive sleep, and the consoles would stream to
+    /// nobody until they notice. An open panel keeps its tiles.
+    /// </summary>
+    private void SuspendStreamsForSleep()
+    {
+        Log.Line("[Sleep] going to sleep — ending streams");
+        Alerts.Live.CloseAll();
+        Hub.SuspendForSleep();
+        // A camera must not go on turning because the key was never released.
+        (_mainWindow?.DataContext as MainViewModel)?.FocusTile?.PtzStopAll();
+        // Kept alive for a quick reopening, which sleep rules out.
+        if (_mainWindow is not { IsVisible: true }) TeardownStreamsNow();
+        Streams.EndHeldStreams();
+        // The releases get a moment to reach the consoles; sleep waits only
+        // about two seconds for all of this.
+        try { Hub.ReleasesSettled().Wait(TimeSpan.FromSeconds(1)); }
+        catch (AggregateException ex) { Log.Line($"[Sleep] releasing streams: {ex.InnerException?.Message}"); }
+    }
+
+    /// <summary>A console answered after sleep: its grid, focus and pinned streams start again.</summary>
+    private void ResumeSite(string siteId)
+    {
+        Log.Line("[Sleep] console answered — starting its streams");
+        Streams.Resume(siteId);
+        // Cameras that were offline before have no stream to resume.
+        if (_mainWindow is { IsVisible: true, DataContext: MainViewModel vm }) vm.StartAll();
+    }
+
     private void CancelStreamTeardown()
     {
         _streamTeardownTimer?.Stop();
@@ -516,8 +582,11 @@ public partial class App : Application
 
     private void OnExit()
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         // Release server-side stream allocations before the process dies. The
         // keep-alive grace doesn't apply on quit — flush it immediately.
+        CloseAlerts();
+        Power.Dispose();
         CancelStreamTeardown();
         Hub.CancelFetch();
         _hotkey?.Dispose();
@@ -540,5 +609,6 @@ public partial class App : Application
         // renderer is already stopped, so a further signal has nothing left to
         // race with and the runtime's own exit() is safe again.
         _termination?.Dispose();
+        Log.Line($"[Quit] cleaned up in {clock.ElapsedMilliseconds} ms");
     }
 }

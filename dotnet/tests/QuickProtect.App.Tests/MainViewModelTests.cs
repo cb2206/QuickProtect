@@ -27,6 +27,7 @@ public class MainViewModelTests
         using var h = new ViewModelHarness(ThreeCameras);
         h.Settings.SetCameraOrder(new[] { "cam3", "cam1", "cam2" });
         h.Settings.SetHidden(true, "cam2");
+        using var streams = StreamsFrom(new VideoStreamCoordinatorTests.FakeAllocator { Gate = new() }); // they only begin
         using var vm = new MainViewModel(h.Hub, h.Settings);
 
         Assert.Equal(new[] { "cam3", "cam1" }, Ids(vm));
@@ -48,6 +49,7 @@ public class MainViewModelTests
     public void A_new_camera_list_updates_tiles_in_place() => UiThread.Run(() =>
     {
         using var h = new ViewModelHarness(ThreeCameras);
+        using var streams = StreamsFrom(new VideoStreamCoordinatorTests.FakeAllocator { Gate = new() }); // they only begin
         using var vm = new MainViewModel(h.Hub, h.Settings);
         var driveway = Tile(vm, "cam1");
         var door = Tile(vm, "cam3");
@@ -91,6 +93,16 @@ public class MainViewModelTests
     });
 
     [Fact]
+    public void A_console_without_cameras_shows_the_hint() => UiThread.Run(() =>
+    {
+        using var h = new ViewModelHarness("[]");
+        using var vm = new MainViewModel(h.Hub, h.Settings);
+        Assert.False(vm.ShowErrorBanner);
+        Assert.True(vm.ShowEmptyState);
+        Assert.False(vm.HasTrouble);
+    });
+
+    [Fact]
     public void A_failing_console_shows_the_error_banner_until_it_recovers() => UiThread.Run(() =>
     {
         using var h = new ViewModelHarness(ThreeCameras, fetch: false);
@@ -100,7 +112,8 @@ public class MainViewModelTests
 
         Assert.Equal(Localization.Loc.Get(ControllerErrors.ApiKeyRejected), vm.ErrorMessage);
         Assert.True(vm.ShowErrorBanner);
-        Assert.True(vm.ShowEmptyState);
+        Assert.False(vm.ShowEmptyState); // the error says it all; nobody knows about the cameras
+        Assert.True(vm.HasTrouble);
         Assert.Empty(vm.Tiles);
 
         h.Console.Override = null;
@@ -234,5 +247,69 @@ public class MainViewModelTests
         Thread.Sleep(50);
         vm.SampleBitrate();
         Assert.Equal("· 0 kbps", vm.BitrateLabel);
+    });
+
+    // MARK: - Detection alerts
+
+    [Fact]
+    public void A_clicked_alert_enlarges_its_camera_even_a_hidden_one() => UiThread.Run(() =>
+    {
+        using var h = new ViewModelHarness(ThreeCameras);
+        h.Settings.SetHidden(true, "cam3");
+        using var vm = new MainViewModel(h.Hub, h.Settings);
+        vm.ShowCamera("cam3");
+        Assert.Equal("cam3", vm.FocusTile?.Camera.Id);
+        vm.ShowCamera("cam1"); // straight from one to the other
+        Assert.Equal("cam1", vm.FocusTile?.Camera.Id);
+        vm.ShowCamera("unknown");
+        Assert.Equal("cam1", vm.FocusTile?.Camera.Id);
+    });
+
+    /// <summary>A click can start the app, before any camera is known.</summary>
+    [Fact]
+    public void A_clicked_alert_waits_for_its_camera_unless_the_panel_is_closed() => UiThread.Run(() =>
+    {
+        using var h = new ViewModelHarness(ThreeCameras, fetch: false);
+        using var vm = new MainViewModel(h.Hub, h.Settings);
+        vm.ShowCamera("cam1");
+        Assert.Null(vm.FocusTile);
+        h.Refetch();
+        Assert.Equal("cam1", vm.FocusTile?.Camera.Id);
+
+        vm.ExitFocus();
+        vm.ShowCamera("cam4");
+        vm.PanelHidden();
+        h.Console.IntegrationBody = CameraList(("cam4", "Garage", "CONNECTED"));
+        h.Refetch();
+        Assert.Null(vm.FocusTile);
+    });
+
+    [Fact]
+    public void Only_a_tile_at_least_half_in_the_visible_part_counts_as_shown() => UiThread.Run(() =>
+    {
+        using var h = new ViewModelHarness(CameraList(Enumerable.Range(1, 12).Select(i => ($"cam{i}", $"Camera {i}", "CONNECTED")).ToArray()));
+        h.Settings.SetHidden(true, "cam2");
+        h.Settings.SetGridMode(GridMode.Custom); // the one that scrolls
+        using var vm = new MainViewModel(h.Hub, h.Settings);
+        vm.SetGridViewport(700, 400, 1);
+        var first = Tile(vm, "cam1");
+        var last = Tile(vm, "cam12");
+        Assert.True(last.TileY > 400, "the grid has to scroll for this test");
+        Assert.True(vm.ShowsTile("cam1", 0));
+        Assert.True(vm.ShowsTile("cam1", first.TileY + first.TileHeight * 0.4));
+        Assert.False(vm.ShowsTile("cam1", first.TileY + first.TileHeight * 0.6));
+        Assert.False(vm.ShowsTile("cam12", 0));
+        Assert.True(vm.ShowsTile("cam12", last.TileY + last.TileHeight - 400));
+        Assert.False(vm.ShowsTile("cam2", 0)); // hidden in this layout
+
+        vm.SearchQuery = "Camera 12";
+        Assert.False(vm.ShowsTile("cam1", 0));
+        vm.SearchQuery = "";
+        vm.Focus(first.Camera);
+        Assert.True(vm.ShowsTile("cam1", 0));
+        Assert.False(vm.ShowsTile("cam3", 0));
+
+        h.Hub.SuspendForSleep(); // and after it until the console answers
+        Assert.False(vm.ShowsTile("cam1", 0));
     });
 }

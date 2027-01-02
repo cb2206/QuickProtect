@@ -47,6 +47,12 @@
           </ListBoxItem>
           <ListBoxItem>
             <StackPanel Orientation="Horizontal" Spacing="9">
+              <PathIcon Data="{StaticResource Icon.Bell}" Classes="sideIcon" />
+              <TextBlock Text="{loc:Loc 'Alerts'}" Classes="sideLabel" />
+            </StackPanel>
+          </ListBoxItem>
+          <ListBoxItem>
+            <StackPanel Orientation="Horizontal" Spacing="9">
               <PathIcon Data="{StaticResource Icon.Keyboard}" Classes="sideIcon" />
               <TextBlock Text="{loc:Loc 'Shortcuts'}" Classes="sideLabel" />
             </StackPanel>
@@ -624,6 +630,123 @@
 
           </StackPanel>
 
+          <!-- ============ ALERTS ============ -->
+          <Panel IsVisible="{Binding IsAlertsSection}">
+          <StackPanel Spacing="18" DataContext="{Binding Alerts}">
+
+            <TextBlock Classes="rowHint"
+                       Text="{loc:Loc 'Get an alert when a camera detects something. A camera you can already see in the panel is only highlighted there.'}" />
+
+            <Border Background="{DynamicResource QpStatusOrangeSurface}" CornerRadius="8" Padding="14,10"
+                    IsVisible="{Binding HasNotice}">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="{Binding Notice}" Foreground="{DynamicResource QpTextPrimary}"
+                           FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+                <Button Grid.Column="1" Content="{Binding NoticeButton}" Command="{Binding ResolveNoticeCommand}"
+                        VerticalAlignment="Center" />
+              </Grid>
+            </Border>
+
+            <Border Classes="card">
+              <StackPanel>
+                <Grid Classes="row" ColumnDefinitions="*,Auto">
+                  <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,12,0">
+                    <TextBlock Text="{loc:Loc 'Pause alerts'}" Classes="rowLabel" />
+                    <TextBlock Text="{loc:Loc 'Silences every camera without changing the choices below. Also in the menu of the QuickProtect icon.'}"
+                               Classes="rowHint" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsPaused}"
+                                OnContent="{x:Null}" OffContent="{x:Null}" />
+                </Grid>
+                <Border Classes="hairline" />
+                <Grid Classes="row" ColumnDefinitions="*,Auto">
+                  <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,12,0">
+                    <TextBlock Text="{loc:Loc 'Play a sound'}" Classes="rowLabel" />
+                    <TextBlock Text="{Binding SoundHint}" Classes="rowHint" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding PlaysSound}"
+                                OnContent="{x:Null}" OffContent="{x:Null}" />
+                </Grid>
+                <Border Classes="hairline" IsVisible="{Binding UsesLiveVideo}" />
+                <Grid Classes="row" ColumnDefinitions="*,Auto" IsVisible="{Binding UsesLiveVideo}">
+                  <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,12,0">
+                    <TextBlock Text="{loc:Loc 'Live windows open at'}" Classes="rowLabel" />
+                    <TextBlock Text="{loc:Loc 'They close by themselves shortly after the detection, but not while the pointer is over them.'}"
+                               Classes="rowHint" />
+                  </StackPanel>
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding CornerNames}"
+                            SelectedIndex="{Binding CornerIndex}" Width="160" VerticalAlignment="Center" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="card" IsVisible="{Binding !HasCameras}">
+              <TextBlock Classes="rowHint" Margin="14,10"
+                         Text="{loc:Loc 'No cameras discovered yet. Run Test Connection on the Connection tab.'}" />
+            </Border>
+
+            <Border Classes="card" IsVisible="{Binding HasCameras}">
+              <Grid Classes="row" ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="{loc:Loc 'All cameras'}" Classes="rowLabel" VerticalAlignment="Center" />
+                <!-- Empty while the cameras differ. -->
+                <ComboBox Grid.Column="1" ItemsSource="{x:Static vm:AlertsViewModel.ModeNames}"
+                          SelectedIndex="{Binding CommonModeIndex}" PlaceholderText="–" Width="160" />
+              </Grid>
+            </Border>
+
+            <ItemsControl ItemsSource="{Binding Sites}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Spacing="18" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:AlertSiteViewModel">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="{Binding Title}" Classes="cardCaption" />
+                    <ItemsControl ItemsSource="{Binding Cameras}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:AlertCameraViewModel">
+                          <Border Background="{DynamicResource QpSubtleSurface}" CornerRadius="6" Padding="14,6" Margin="0,3"
+                                  BorderBrush="{DynamicResource QpChipBorder}" BorderThickness="1">
+                            <StackPanel Spacing="6">
+                              <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="{Binding Name}" Classes="rowLabel"
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <ComboBox Grid.Column="1" ItemsSource="{x:Static vm:AlertsViewModel.ModeNames}"
+                                          SelectedIndex="{Binding ModeIndex}" Width="160"
+                                          AutomationProperties.Name="{Binding Name}" />
+                              </Grid>
+                              <ItemsControl ItemsSource="{Binding Kinds}" IsVisible="{Binding IsOn}">
+                                <ItemsControl.ItemsPanel>
+                                  <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:AlertKindViewModel">
+                                    <ToggleButton Classes="kind" IsChecked="{Binding IsChosen}"
+                                                  AutomationProperties.Name="{Binding Name}">
+                                      <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <PathIcon Data="{Binding Icon}" Width="11" Height="11" />
+                                        <TextBlock Text="{Binding Name}" FontSize="11.5" />
+                                      </StackPanel>
+                                    </ToggleButton>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                              <TextBlock IsVisible="{Binding NeverAlerts}" FontSize="11.5" TextWrapping="Wrap"
+                                         Foreground="{DynamicResource QpStatusOrange}"
+                                         Text="{loc:Loc 'Choose at least one detection, or this camera never alerts.'}" />
+                            </StackPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+          </StackPanel>
+          </Panel>
+
           <!-- ============ SHORTCUTS ============ -->
           <StackPanel Spacing="18" IsVisible="{Binding IsShortcutsSection}">
 
@@ -828,6 +951,12 @@
       <Setter Property="Foreground" Value="{DynamicResource QpTextTertiary}" />
       <Setter Property="FontSize" Value="11.5" />
       <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <!-- A detection to alert for; the chosen ones take the accent colour. -->
+    <Style Selector="ToggleButton.kind">
+      <Setter Property="Padding" Value="9,3" />
+      <Setter Property="Margin" Value="0,2,5,2" />
+      <Setter Property="CornerRadius" Value="10" />
     </Style>
     <Style Selector="TextBlock.keyHint">
       <Setter Property="Foreground" Value="{DynamicResource QpTextSecondary}" />

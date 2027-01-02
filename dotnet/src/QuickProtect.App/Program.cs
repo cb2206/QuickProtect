@@ -10,6 +10,14 @@ internal static class Program
     /// <summary>Raw launch arguments (e.g. <c>--open-panel</c> opens the grid at startup).</summary>
     public static string[] LaunchArgs { get; private set; } = Array.Empty<string>();
 
+    /// <summary>The clicked notification this launch is about (Windows).</summary>
+    internal static Platform.AlertLink? AlertLink { get; private set; }
+
+    private static readonly string[] AlertSchemes =
+        [Platform.WindowsAlertIdentity.InstalledScheme, Platform.WindowsAlertIdentity.StoreScheme];
+
+    internal static Platform.AlertLink? ParseAlertLink(string? text) => Platform.AlertLink.Parse(text, AlertSchemes);
+
     /// <summary>
     /// This process's claim on being the one tray agent. The app picks it up in
     /// <c>OnFrameworkInitializationCompleted</c> to listen for later launches.
@@ -20,6 +28,13 @@ internal static class Program
     public static void Main(string[] args)
     {
         LaunchArgs = args;
+        if (OperatingSystem.IsWindows() && args.Length > 0 && Platform.AlertLink.IsIn(args[0], AlertSchemes))
+        {
+            // Anything can open such a link, so nothing else on that command line
+            // counts, also when the link itself makes no sense.
+            AlertLink = ParseAlertLink(args[0]);
+            LaunchArgs = args = Array.Empty<string>();
+        }
 
         // Single instance: the tray agent must never run twice (duplicate trays,
         // duplicate stream allocations). A second launch nudges the running
@@ -28,6 +43,8 @@ internal static class Program
         SingleInstance = singleInstance;
         if (!singleInstance.IsPrimary)
         {
+            if (AlertLink != null && Platform.AlertLinkChannel.Send(Platform.AlertLinkChannel.Name,
+                    AlertLink.ToUri(Platform.WindowsAlertIdentity.InstalledScheme))) return;
             // A failed nudge means the running instance is still starting up
             // (or this platform has no channel); either way this copy exits.
             singleInstance.RaiseRunningInstance();

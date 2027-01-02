@@ -19,21 +19,22 @@ namespace QuickProtect.App.Tests;
 /// </summary>
 public class VideoStreamCoordinatorTests
 {
-    static VideoStreamCoordinatorTests()
-    {
-        // No session ever paints here, so a handover would otherwise wait out
-        // the full switch grace before the old allocation is released.
-        VideoStreamClient.SwitchGrace = TimeSpan.FromMilliseconds(300);
-    }
-
-    private static Camera Cam(string id) => new() { Id = id, Name = id };
+    internal static Camera Cam(string id, string site = "") => new() { Id = id, Name = id, SiteId = site };
 
     /// <summary>A coordinator whose clients never open FFmpeg (a broken stream: ended, not refused).</summary>
-    private static VideoStreamCoordinator Coord(IStreamAllocator svc)
-        => new(svc) { ClientFactory = static () => new VideoStreamClient { SessionOverride = static _ => false } };
+    private static VideoStreamCoordinator Coord(IStreamAllocator svc, int switchGraceMs = 300) => new(svc)
+    {
+        ClientFactory = () => new VideoStreamClient
+        {
+            SessionOverride = static _ => false,
+            // No session ever paints here, so a handover would otherwise wait out
+            // the full switch grace before the old allocation is released.
+            SwitchGrace = TimeSpan.FromMilliseconds(switchGraceMs)
+        }
+    };
 
     /// <summary>Scripted allocator: records calls, answers per quality, can hold a request.</summary>
-    private sealed class FakeAllocator : IStreamAllocator
+    internal sealed class FakeAllocator : IStreamAllocator
     {
         public readonly ConcurrentQueue<string> Calls = new();
         /// <summary>Quality requested → quality granted (null entry = allocation fails).</summary>
@@ -260,6 +261,47 @@ public class VideoStreamCoordinatorTests
         Assert.True(await svc.WaitFor(c => c.Contains("release-pinned a high")));
     }
 
+    /// <summary>
+    /// All of a camera's floating windows share one claim on the console, so the
+    /// answer to a closed window's request can't end its successor's stream.
+    /// </summary>
+    [Theory]
+    [InlineData("medium")]
+    [InlineData("high")]
+    public async Task A_late_answer_for_a_closed_floating_window_serves_its_successor(string next)
+    {
+        var svc = new FakeAllocator { Gate = new() };
+        using var coord = Coord(svc);
+
+        var closed = coord.Acquire(Cam("a"), "medium", pinned: true);
+        Assert.True(await svc.WaitFor(c => c.Contains("create-pinned a medium")));
+        closed.Dispose();
+        using var successor = coord.Acquire(Cam("a"), next, pinned: true);
+        svc.Gate.SetResult();
+        svc.Gate = null;
+
+        Assert.True(await svc.WaitFor(c => c.Contains($"create-pinned a {next}") && successor.Client.State != VideoState.Idle));
+        await Task.Delay(500);
+        Assert.DoesNotContain($"release-pinned a {next}", svc.Snapshot());
+        successor.Dispose();
+        Assert.True(await svc.WaitFor(c => c.Contains($"release-pinned a {next}")));
+        // Every allocation was given back once, no matter who asked for it.
+        Assert.Equal(svc.Snapshot().Count(c => c.StartsWith("create-pinned")), svc.Snapshot().Count(c => c.StartsWith("release-pinned")));
+    }
+
+    [Fact]
+    public async Task A_floating_window_closed_before_the_console_answers_gives_the_stream_back()
+    {
+        var svc = new FakeAllocator { Gate = new() };
+        using var coord = Coord(svc);
+        var closed = coord.Acquire(Cam("a"), "medium", pinned: true);
+        Assert.True(await svc.WaitFor(c => c.Contains("create-pinned a medium")));
+        closed.Dispose();
+        Assert.DoesNotContain("release-pinned a medium", svc.Snapshot());
+        svc.Gate.SetResult();
+        Assert.True(await svc.WaitFor(c => c.Contains("release-pinned a medium")));
+    }
+
     [Fact]
     public async Task Lenses_are_independent_streams()
     {
@@ -391,26 +433,17 @@ public class VideoStreamCoordinatorTests
     [Fact]
     public async Task A_late_release_spares_a_quality_that_plays_again()
     {
-        var grace = VideoStreamClient.SwitchGrace;
-        VideoStreamClient.SwitchGrace = TimeSpan.FromMilliseconds(1500); // longer than the downgrade settle
-        try
-        {
-            var svc = new FakeAllocator();
-            using var coord = Coord(svc);
-            using var grid = coord.Acquire(Cam("a"), "low");
-            Assert.True(await svc.WaitFor(c => c.Contains("create a low")));
-            var focus = coord.Acquire(Cam("a"), "high");
-            Assert.True(await svc.WaitFor(c => c.Contains("create a high")));
-            focus.Dispose();
-            Assert.True(await svc.WaitFor(c => c.Count(x => x == "create a low") == 2));
-            Assert.True(await svc.WaitFor(c => c.Contains("release a high")));
-            await Task.Delay(300);
-            Assert.DoesNotContain("release a low", svc.Snapshot());
-        }
-        finally
-        {
-            VideoStreamClient.SwitchGrace = grace;
-        }
+        var svc = new FakeAllocator();
+        using var coord = Coord(svc, switchGraceMs: 1500); // longer than the downgrade settle
+        using var grid = coord.Acquire(Cam("a"), "low");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a low")));
+        var focus = coord.Acquire(Cam("a"), "high");
+        Assert.True(await svc.WaitFor(c => c.Contains("create a high")));
+        focus.Dispose();
+        Assert.True(await svc.WaitFor(c => c.Count(x => x == "create a low") == 2));
+        Assert.True(await svc.WaitFor(c => c.Contains("release a high")));
+        await Task.Delay(300);
+        Assert.DoesNotContain("release a low", svc.Snapshot());
     }
 
     [Fact]

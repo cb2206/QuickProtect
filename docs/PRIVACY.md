@@ -35,10 +35,14 @@ None of it is ever sent to the developer or any third party:
 QuickProtect connects **only to the UniFi Protect controllers you specify**, over
 HTTPS and RTSP/RTSPS, to list cameras, stream video, and fetch the still images a tile shows
 while its stream starts (held in memory only, never saved). If you turn on
-alerts for a camera (Mac only), the app also listens for that controller's detections
+alerts for a camera, the app also listens for that controller's detections
 while its panel is closed and fetches one still image per alert. It hands that
-image to macOS, which keeps it with the notification on your Mac, or, if you chose
-live video, opens the camera's stream in a small window and keeps nothing. This connection is made
+image to your system's notifications: macOS keeps it with the notification on your
+Mac; on Windows the app stores it in a folder of its own for the notification to
+show, deletes it after three days (or the next time it runs after that), and deletes
+all of them when no camera uses notifications any more or the app is uninstalled; on Linux it is passed to your desktop's notification service
+and not saved by the app. If you chose live video instead, the app opens the camera's
+stream in a small window and keeps nothing. This connection is made
 on your local network (or through a VPN you set up yourself). The app does not
 connect to any developer-operated servers and does not transmit your data
 anywhere else.

@@ -44,6 +44,7 @@ public partial class MainWindow
     private double _chromeHeight = 53;
     /// <summary>Where the overlay was centered; it recenters while it is still there.</summary>
     private PixelPoint? _centeredAt;
+    private readonly PanelPlace _place = new();
     /// <summary>The display the overlay's size was last worked out for.</summary>
     private string? _shapedOn;
     /// <summary>The display X11 had it on then, which can be another one while it hangs over an edge.</summary>
@@ -105,6 +106,12 @@ public partial class MainWindow
     private void Shape()
     {
         if (!IsVisible || WindowState != WindowState.Normal || UserIsResizing || PanelIsMoving || Vm is { IsWallMonitor: true }) return;
+        if (IsMisplaced)
+        {
+            // Still on its way to its place, for a second at most: where it is now isn't the user's choice.
+            ScheduleShape(ShapeDelay);
+            return;
+        }
         var screen = CurrentScreen();
         // To another display, or this one has another scale now.
         var moved = IsOverlay && (screen?.DisplayName != _shapedOn || Math.Abs(UnitsPerLogicalOn(screen) - _unitsPerLogical) > 0.01);
@@ -213,6 +220,7 @@ public partial class MainWindow
         _requested = PanelShape.Scaled(size, 1 / _unitsPerLogical);
         _applied = size;
         _centeredAt = _putAt = null; // arranged by hand: it stays where it is
+        _place.Forget();
         AppSettings.Shared.SetPanelSize(_requested.Width, _requested.Height);
         return false;
     }
@@ -244,10 +252,10 @@ public partial class MainWindow
         if (CurrentScreen() is not { } screen) return now;
         var area = IsOverlay ? OverlayArea(screen) : screen.WorkingArea;
         var k = screen.Scaling;
-        var frame = PanelShape.ResizedFrame(
-            new GridRect(now.X, now.Y, 0, 0), new GridSize(size.Width * k, size.Height * k),
-            new GridRect(area.X, area.Y, area.Width, area.Height));
-        return new PixelPoint((int)Math.Round(frame.X), (int)Math.Round(frame.Y));
+        var position = _place.Resized(now, new GridSize(size.Width * k, size.Height * k), area);
+        // That is where it belongs from now on.
+        if (_placedAt != null) _placedAt = position;
+        return position;
     }
 
     /// <summary>The panel is about to appear: in shape from the start.</summary>
@@ -305,14 +313,15 @@ public partial class MainWindow
         if (normal) TakeUserSize();
         AppSettings.Shared.SetPanelSize(_requested.Width, _requested.Height);
         if (!KeepsOpen || !normal) return;
+        var chosen = _place.Chosen(Position);
         if (IsOverlay)
         {
             // Hyprland no longer knows a closed window's display; this one is up to date.
             if (!IsUsersPosition(Position, expected: _placedAt, putAt: _putAt)
                 || _shapedOn is not { } display || Screens.All.FirstOrDefault(s => s.DisplayName == display) is not { } screen) return;
-            AppSettings.Shared.SetPanelPositionOn(display, BoundsOf(screen), Position.X, Position.Y);
+            AppSettings.Shared.SetPanelPositionOn(display, BoundsOf(screen), chosen.X, chosen.Y);
         }
-        AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);
+        AppSettings.Shared.SetPanelPosition(chosen.X, chosen.Y);
     }
 
     /// <summary>

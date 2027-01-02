@@ -41,8 +41,24 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsCenterSpinner))]
+    [NotifyPropertyChangedFor(nameof(ShowsStill))]
+    [NotifyPropertyChangedFor(nameof(ShowsStillSpinner))]
     private bool _showsPlaceholder;
     public bool ShowsCenterSpinner => IsLoading && !ShowsPlaceholder;
+    /// <summary>
+    /// The stream is gone and its last picture is still on screen, which must
+    /// not pass for live video.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsStill))]
+    [NotifyPropertyChangedFor(nameof(ShowsStillSpinner))]
+    private bool _isStale;
+    /// <summary>The stream played or was to play, and is gone; one that only begins isn't lost.</summary>
+    [ObservableProperty] private bool _isStreamLost;
+    /// <summary>What is on screen isn't live: the view dims it.</summary>
+    public bool ShowsStill => ShowsPlaceholder || IsStale;
+    /// <summary>A reason on screen says more than a spinner.</summary>
+    public bool ShowsStillSpinner => ShowsStill && StreamFailure == null;
     private CancellationTokenSource? _placeholderCts;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(GridPipVisible))]
@@ -79,31 +95,38 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     public bool IsRinging => Activity == ActivityKind.Ring;
     public bool IsMotionOnly => Activity == ActivityKind.Motion;
 
-    public string? ActivityLabel => Activity switch
+    public string? ActivityLabel => Activity is { } kind ? LabelFor(kind) : null;
+
+    /// <summary>What a camera reports, as alerts say it too.</summary>
+    public static string LabelFor(ActivityKind kind) => kind switch
     {
         ActivityKind.Ring => Localization.Loc.Get("Doorbell ring"),
         ActivityKind.Person => Localization.Loc.Get("Person detected"),
         ActivityKind.Vehicle => Localization.Loc.Get("Vehicle detected"),
         ActivityKind.Animal => Localization.Loc.Get("Animal detected"),
         ActivityKind.Package => Localization.Loc.Get("Package detected"),
-        ActivityKind.Motion => Localization.Loc.Get("Motion detected"),
-        _ => null
+        ActivityKind.Sound => Localization.Loc.Get("Sound detected"),
+        _ => Localization.Loc.Get("Motion detected")
     };
 
-    public Avalonia.Media.Geometry? ActivityIcon => Views.Icons.Find(Activity switch
+    public Avalonia.Media.Geometry? ActivityIcon => Activity is { } kind ? IconFor(kind) : null;
+
+    public static Avalonia.Media.Geometry? IconFor(ActivityKind kind) => Views.Icons.Find(kind switch
     {
         ActivityKind.Ring => "Icon.Bell",
         ActivityKind.Person => "Icon.Person",
         ActivityKind.Vehicle => "Icon.Vehicle",
         ActivityKind.Animal => "Icon.Animal",
         ActivityKind.Package => "Icon.Package",
-        ActivityKind.Motion => "Icon.Motion",
-        _ => null
+        ActivityKind.Sound => "Icon.Sound",
+        _ => "Icon.Motion"
     });
     /// <summary>True when the video engine couldn't initialize (tile shows a notice).</summary>
     [ObservableProperty] private bool _videoUnavailable;
     /// <summary>Localized reason the stream is not playing (from the engine), or null.</summary>
-    [ObservableProperty] private string? _streamFailure;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsStillSpinner))]
+    private string? _streamFailure;
     /// <summary>False when filtered out by the header search box.</summary>
     [ObservableProperty] private bool _matchesSearch = true;
 
@@ -162,6 +185,7 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
 
     private readonly DigitalZoom _digitalZoom = new();
     private readonly bool _pinned;
+    private readonly bool _alert;
     private string? _fixedQuality;
 
     /// <param name="pinned">
@@ -172,12 +196,16 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     /// When set (e.g. "package"), the tile streams exactly this quality instead of
     /// resolving from settings — used for the secondary-lens picture-in-picture.
     /// </param>
+    /// <param name="alert">
+    /// A pinned tile in an alert's live window: small, and wanted quickly.
+    /// </param>
     public CameraTileViewModel(Camera camera, ProtectHub service, AppSettings settings,
-                               bool pinned = false, string? fixedQuality = null)
+                               bool pinned = false, string? fixedQuality = null, bool alert = false)
     {
         _service = service;
         _settings = settings;
         _pinned = pinned;
+        _alert = alert;
         _fixedQuality = fixedQuality;
         Camera = camera;
         _name = camera.Name;
@@ -270,12 +298,7 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
         _stateHandler = state => Dispatcher.UIThread.Post(() =>
         {
             // Queued before Stop() or a swap: the tile shows another client now.
-            if (!ReferenceEquals(Client, client)) return;
-            IsPlaying = state == VideoState.Playing;
-            if (state is VideoState.Playing or VideoState.Failed) IsLoading = false;
-            if (state == VideoState.Playing) ShowsPlaceholder = false;
-            StreamFailure = state == VideoState.Failed && client.LastError is { } reason
-                ? Localization.Loc.Get(reason) : null;
+            if (ReferenceEquals(Client, client)) ShowState(client, state);
         });
         // Learn the real frame size for aspect-dependent UI (pinned windows,
         // grid tile aspect) — macOS caches decoder dimensions the same way.
@@ -291,6 +314,21 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
         client.VideoSizeKnown += _sizeHandler;
         client.HasAudioChanged += _audioHandler;
         HasAudio = client.HasAudio;
+    }
+
+    private void ShowState(VideoStreamClient client, VideoState state)
+    {
+        // A stream that only begins says nothing yet about the picture from
+        // last time (see WatchStartAsync).
+        IsStale = client.HasFrame && (state == VideoState.Failed
+            || (state == VideoState.Connecting && (IsPlaying || IsStale)));
+        IsStreamLost = state == VideoState.Failed || (state == VideoState.Connecting
+            && (IsPlaying || IsStreamLost || client.IsRetrying));
+        IsPlaying = state == VideoState.Playing;
+        if (state is VideoState.Playing or VideoState.Failed) IsLoading = false;
+        if (state == VideoState.Playing) ShowsPlaceholder = false;
+        StreamFailure = state == VideoState.Failed && client.LastError is { } reason
+            ? Localization.Loc.Get(reason) : null;
     }
 
     private void UnsubscribeClient(VideoStreamClient client)
@@ -443,11 +481,12 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     /// <summary>Resolve the effective quality for the current view state and start playback.</summary>
     public Task StartAsync()
     {
-        if (!FfmpegEngine.IsAvailable || !Camera.IsOnline) return Task.CompletedTask;
+        // A camera that has just detected something is online, whatever the last list said.
+        if (!FfmpegEngine.IsAvailable || !(Camera.IsOnline || _alert)) return Task.CompletedTask;
 
         var quality = _fixedQuality
             ?? _settings.EffectiveStreamQuality(Camera.Id)
-                .Resolve(focused: IsFocused || _pinned, grid: GridQuality)
+                .Resolve(focused: IsFocused || (_pinned && !_alert), grid: _alert ? StreamQuality.Medium : GridQuality)
                 .ApiValue();
 
         RefreshGridPip();
@@ -466,18 +505,19 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
         Client = handle.Client;
         ApplyAudioRouting();
         if (!handle.Client.HasFrame) IsLoading = true;
-        IsPlaying = handle.Client.State == VideoState.Playing;
+        ShowState(handle.Client, handle.Client.State); // another view may be showing it already
+        if (_alert)
+        {
+            // The last picture of an earlier alert must not pass for this one.
+            IsStale = handle.Client.HasFrame && handle.Client.State != VideoState.Playing;
+            ApplyStill();
+        }
         // Package lens: bridge the stream's keyframe wait (2 fps → the first
         // IDR can be many seconds out) with a controller snapshot, drawn by
         // VideoSurface until the first decoded frame replaces it.
         if (_fixedQuality != null && !handle.Client.HasFrame)
             _ = FetchPlaceholderAsync(handle.Client);
-        // Main lens: a stream still dark shortly after starting is waiting on a
-        // keyframe the controller won't send for up to a GOP — show a fresh
-        // snapshot meanwhile (instead of nothing, or an earlier session's
-        // possibly hours-old last frame).
-        else if (_fixedQuality == null && !_pinned && handle.Client.State != VideoState.Playing)
-            ScheduleStreamPlaceholder(handle.Client);
+        if (handle.Client.State != VideoState.Playing) WatchStart(handle.Client);
         return Task.CompletedTask;
     }
 
@@ -489,6 +529,21 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
         if (jpeg != null && !client.HasFrame) client.SetPlaceholder(jpeg);
     }
 
+    private byte[]? _still;
+
+    /// <summary>An alert's picture, to look at until the video starts.</summary>
+    public void ShowStill(byte[] jpeg)
+    {
+        _still = jpeg;
+        ApplyStill();
+    }
+
+    private void ApplyStill()
+    {
+        if (_still is { } still && Client is { } client && client.SetPlaceholder(still))
+            ShowsPlaceholder = client.State != VideoState.Playing;
+    }
+
     /// <summary>
     /// How long a starting tile may stay without live video before it asks the
     /// controller for a snapshot. Streams that start at a keyframe paint within
@@ -498,15 +553,21 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     /// </summary>
     internal static readonly TimeSpan PlaceholderDelay = TimeSpan.FromMilliseconds(400);
 
-    private void ScheduleStreamPlaceholder(VideoStreamClient client)
+    private void WatchStart(VideoStreamClient client)
     {
         _placeholderCts?.Cancel();
         var cts = new CancellationTokenSource();
         _placeholderCts = cts;
-        _ = FetchStreamPlaceholderAsync(client, cts.Token);
+        _ = WatchStartAsync(client, cts.Token);
     }
 
-    private async Task FetchStreamPlaceholderAsync(VideoStreamClient client, CancellationToken token)
+    /// <summary>
+    /// A stream still dark shortly after starting: an earlier session's last
+    /// frame, possibly hours old, is marked as such. The main lens is probably
+    /// waiting on a keyframe the controller won't send for up to a GOP, so it
+    /// shows a fresh snapshot meanwhile.
+    /// </summary>
+    private async Task WatchStartAsync(VideoStreamClient client, CancellationToken token)
     {
         try
         {
@@ -517,6 +578,13 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
             return; // tile stopped or restarted meanwhile
         }
         if (client.State == VideoState.Playing) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (token.IsCancellationRequested || !ReferenceEquals(Client, client)) return;
+            IsStale = client.HasFrame && client.State != VideoState.Playing;
+        });
+        if (_fixedQuality != null || _pinned) return;
+        if (_service.IsHeld(Camera)) return; // its console isn't there yet
         var jpeg = await _service.FetchCameraSnapshotAsync(Camera).ConfigureAwait(false);
         if (jpeg == null || token.IsCancellationRequested) return;
         if (!client.SetPlaceholder(jpeg)) return; // live video arrived first
@@ -577,6 +645,8 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
         IsPlaying = false;
         IsLoading = false;
         ShowsPlaceholder = false;
+        IsStale = false;
+        IsStreamLost = false;
         StreamFailure = null;
     }
 

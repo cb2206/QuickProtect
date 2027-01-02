@@ -111,6 +111,48 @@ public class HyprlandTests
         Assert.Equal(new Hyprland.Client("0xa", false, fullscreen, 3), Hyprland.FindClient(json, 42, "QuickProtect"));
     }
 
+    /// <summary>
+    /// What counts as "the user sees it". As Hyprland 0.57 reports it, where
+    /// "visible" is true on a hidden workspace too.
+    /// </summary>
+    [Theory]
+    [InlineData("3", false, "", true)]
+    [InlineData("4", false, "", false)] // a workspace nobody looks at
+    [InlineData("4", true, "", true)] // pinned: on every workspace
+    [InlineData("special:qp", false, "", false)]
+    [InlineData("special:qp", false, "special:qp", true)] // pulled up
+    public void AWindowIsSeenOnTheWorkspaceShown(string workspace, bool pinned, string special, bool seen)
+        => Assert.Equal(seen, IsInSight(Window(42, "QuickProtect", workspace, pinned), special));
+
+    [Fact]
+    public void AWindowIsNotSeenWhenCoveredHiddenOrOnADisplayThatIsOff()
+    {
+        var own = Window(42, "QuickProtect", "3", pinned: true);
+        Assert.False(IsInSight(own, on: false));
+        Assert.False(IsInSight(own.Replace("\"hidden\":false", "\"hidden\":true")));
+        Assert.False(IsInSight(Window(42, "Front Door", "3")));
+        Assert.False(IsInSight(Window(7, "QuickProtect", "3")));
+        // A video somebody watches fullscreen, and a merely maximized window.
+        Assert.False(IsInSight(own + "," + Window(7, "Film", "3", fullscreen: 2)));
+        Assert.True(IsInSight(own + "," + Window(7, "Editor", "3", fullscreen: 1)));
+        Assert.True(IsInSight(own + "," + Window(7, "Film", "4", fullscreen: 2)));
+        Assert.True(IsInSight(own + "," + Window(7, "Film", "3", fullscreen: 2, monitor: 1)));
+        Assert.True(IsInSight(Window(42, "QuickProtect", "3", fullscreen: 2)));
+        // As releases before 0.42 say it.
+        string Old(int mode) => Window(7, "Film", "3").Replace("\"fullscreen\":0", $"\"fullscreen\":true,\"fullscreenMode\":{mode}");
+        Assert.False(IsInSight(own + "," + Old(0)));
+        Assert.True(IsInSight(own + "," + Old(1)));
+    }
+
+    private static string Window(int pid, string title, string workspace, bool pinned = false, int fullscreen = 0, int monitor = 0)
+        => $$"""{"address":"0xa","pid":{{pid}},"title":"{{title}}","visible":true,"hidden":false,"pinned":{{(pinned ? "true" : "false")}},"fullscreen":{{fullscreen}},"monitor":{{monitor}},"workspace":{"name":"{{workspace}}"} }""";
+
+    private static bool IsInSight(string windows, string special = "", bool on = true)
+        => Hyprland.IsInSight($"[{windows}]", $$"""
+            [{"id":1,"name":"HDMI-A-1","dpmsStatus":true,"activeWorkspace":{"name":"9"},"specialWorkspace":{"name":""} },
+             {"id":0,"name":"eDP-1","dpmsStatus":{{(on ? "true" : "false")}},"activeWorkspace":{"name":"3"},"specialWorkspace":{"name":"{{special}}"} }]
+            """, 42, "QuickProtect");
+
     /// <summary>A bool now, an int in older versions.</summary>
     [Theory]
     [InlineData("""{"option": "xwayland:force_zero_scaling", "bool": true, "set": true }""", true)]

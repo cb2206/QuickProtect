@@ -22,6 +22,33 @@ public static class ControllerRequestPolicy
     /// </summary>
     public static readonly TimeSpan PtzEnrichInterval = TimeSpan.FromMinutes(5);
 
+    /// <summary>An alert waits this long for its still image, its turn included, and then goes out without.</summary>
+    public static readonly TimeSpan AlertImageTimeout = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Keeps a burst of alerts at 4 requests per second, leaving the rest of the
+    /// limiter's budget to streams and the camera list.
+    /// </summary>
+    public static readonly TimeSpan AlertImageInterval = TimeSpan.FromSeconds(0.25);
+
+    /// <summary>Hands out request times at least <paramref name="interval"/> apart. Not thread-safe.</summary>
+    public sealed class Pacer(TimeSpan interval)
+    {
+        private DateTime _nextFree = DateTime.MinValue;
+
+        /// <summary>
+        /// How long to wait for the reserved turn; null, reserving nothing, when
+        /// that would be longer than <see cref="AlertImageTimeout"/>.
+        /// </summary>
+        public TimeSpan? Reserve(DateTime now)
+        {
+            var wait = _nextFree > now ? _nextFree - now : TimeSpan.Zero;
+            if (wait >= AlertImageTimeout) return null;
+            _nextFree = now + wait + interval;
+            return wait;
+        }
+    }
+
     /// <summary>
     /// Whether an automatic fetch may be skipped because the last successful
     /// one is fresher than <paramref name="interval"/>.

@@ -21,7 +21,23 @@ public static class ApertureIcon
 
     private static readonly IBrush TileBrush = new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x1E)).ToImmutable();
 
+    /// <summary>The same as a PNG file, for notifications.</summary>
+    public static byte[] Png(int size)
+    {
+        using var ms = new MemoryStream();
+        Draw(size, tile: true, ms);
+        return ms.ToArray();
+    }
+
     private static WindowIcon Draw(int size, bool tile)
+    {
+        using var ms = new MemoryStream();
+        Draw(size, tile, ms);
+        ms.Position = 0;
+        return new WindowIcon(ms);
+    }
+
+    private static void Draw(int size, bool tile, Stream png)
     {
         var pixel = new PixelSize(size, size);
         var dpi = new Vector(96, 96);
@@ -63,9 +79,6 @@ public static class ApertureIcon
             ctx.DrawGeometry(null, arcPen, geo);
         }
 
-        using var ms = new MemoryStream();
-        rtb.Save(ms, PngBitmapEncoderOptions.Default);
-        ms.Position = 0;
-        return new WindowIcon(ms);
+        rtb.Save(png, PngBitmapEncoderOptions.Default);
     }
 }

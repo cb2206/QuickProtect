@@ -269,6 +269,58 @@ internal static class Hyprland
         }
     }
 
+    /// <summary>Whether the user can see this process's window of that title; false when Hyprland doesn't say.</summary>
+    public static bool IsInSight(string title)
+    {
+        // An older Hyprland doesn't know the request.
+        if (Request("j/locked") is { } locked && locked.Contains("true", StringComparison.Ordinal)) return false;
+        if (Request("j/clients") is not { } clients || Request("j/monitors") is not { } monitors) return false;
+        try
+        {
+            return IsInSight(clients, monitors, Environment.ProcessId, title);
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            Log.Line($"[Hyprland] unexpected reply: {e.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// On a display that is on, pinned or on the workspace shown there, and not
+    /// behind another window's fullscreen. (Hyprland's own "visible" is also
+    /// true on a workspace nobody sees.)
+    /// </summary>
+    internal static bool IsInSight(string clientsJson, string monitorsJson, int pid, string title)
+    {
+        using var clients = JsonDocument.Parse(clientsJson);
+        using var monitors = JsonDocument.Parse(monitorsJson);
+        static string Name(JsonElement owner, string workspace)
+            => owner.TryGetProperty(workspace, out var w) && w.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+        static bool Is(JsonElement owner, string flag) => owner.TryGetProperty(flag, out var f) && f.ValueKind == JsonValueKind.True;
+        static int Number(JsonElement owner, string field)
+            => owner.TryGetProperty(field, out var f) && f.ValueKind == JsonValueKind.Number ? f.GetInt32() : -1;
+
+        // A release before 0.42 has a flag here and the kind beside it.
+        static bool CoversDisplay(JsonElement client)
+            => Is(client, "fullscreen") ? Number(client, "fullscreenMode") != 1 : (Math.Max(Number(client, "fullscreen"), 0) & 2) != 0;
+
+        var all = clients.RootElement.EnumerateArray().ToList();
+        var own = all.FindIndex(c => Number(c, "pid") == pid && c.TryGetProperty("title", out var t) && t.GetString() == title);
+        if (own < 0 || Is(all[own], "hidden")) return false;
+        foreach (var monitor in monitors.RootElement.EnumerateArray())
+        {
+            if (Number(monitor, "id") != Number(all[own], "monitor")) continue;
+            if (monitor.TryGetProperty("dpmsStatus", out var on) && on.ValueKind == JsonValueKind.False) return false;
+            var (shown, special) = (Name(monitor, "activeWorkspace"), Name(monitor, "specialWorkspace"));
+            bool IsShown(JsonElement client) => Name(client, "workspace") is { Length: > 0 } name && (name == shown || name == special);
+            if (!Is(all[own], "pinned") && !IsShown(all[own])) return false;
+            return !all.Where((c, i) => i != own && Number(c, "monitor") == Number(monitor, "id")
+                                        && CoversDisplay(c) && IsShown(c)).Any();
+        }
+        return false;
+    }
+
     /// <summary>
     /// Runs a dispatcher. Hyprland 0.56+ configured in Lua only takes the Lua
     /// form (<c>hl.dsp…</c>); older releases only the classic one — the same

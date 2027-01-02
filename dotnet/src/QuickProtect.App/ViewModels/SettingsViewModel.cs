@@ -17,7 +17,7 @@ public sealed record PendingCertificate(string Host, string? TrustedFingerprint,
 
 /// <summary>
 /// Settings window: sidebar-sectioned (General / Connection / PTZ / Cameras /
-/// Shortcuts / Updates) mirroring the macOS SettingsView. Every control writes
+/// Alerts / Shortcuts / Updates) mirroring the macOS SettingsView. Every control writes
 /// straight through to <see cref="AppSettings"/> (which persists to prefs/secret
 /// store) — there is no explicit Save.
 /// </summary>
@@ -33,14 +33,16 @@ public sealed partial class SettingsViewModel : ObservableObject
     private const int SectionConnection = 1;
     private const int SectionPtz = 2;
     private const int SectionCameras = 3;
-    private const int SectionShortcuts = 4;
-    private const int SectionUpdates = 5;
+    private const int SectionAlerts = 4;
+    private const int SectionShortcuts = 5;
+    private const int SectionUpdates = 6;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsGeneralSection))]
     [NotifyPropertyChangedFor(nameof(IsConnectionSection))]
     [NotifyPropertyChangedFor(nameof(IsPtzSection))]
     [NotifyPropertyChangedFor(nameof(IsCamerasSection))]
+    [NotifyPropertyChangedFor(nameof(IsAlertsSection))]
     [NotifyPropertyChangedFor(nameof(IsShortcutsSection))]
     [NotifyPropertyChangedFor(nameof(IsUpdatesSection))]
     [NotifyPropertyChangedFor(nameof(SectionTitle))]
@@ -50,6 +52,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     public bool IsConnectionSection => SelectedSectionIndex == SectionConnection;
     public bool IsPtzSection => SelectedSectionIndex == SectionPtz;
     public bool IsCamerasSection => SelectedSectionIndex == SectionCameras;
+    public bool IsAlertsSection => SelectedSectionIndex == SectionAlerts;
     public bool IsShortcutsSection => SelectedSectionIndex == SectionShortcuts;
     public bool IsUpdatesSection => SelectedSectionIndex == SectionUpdates;
 
@@ -58,6 +61,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         SectionConnection => Localization.Loc.Get("Connection"),
         SectionPtz => Localization.Loc.Get("PTZ"),
         SectionCameras => Localization.Loc.Get("Cameras"),
+        SectionAlerts => Localization.Loc.Get("Alerts"),
         SectionShortcuts => Localization.Loc.Get("Shortcuts"),
         SectionUpdates => Localization.Loc.Get("Updates"),
         _ => Localization.Loc.Get("General"),
@@ -263,13 +267,18 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>The "Cameras &amp; Layout" tab's view model.</summary>
     public LayoutViewModel Layout { get; }
 
-    public SettingsViewModel(ProtectHub service, AppSettings settings, CertificateTrust trust, UpdateChecker updater)
+    /// <summary>The "Alerts" section's view model.</summary>
+    public AlertsViewModel Alerts { get; }
+
+    public SettingsViewModel(ProtectHub service, AppSettings settings, CertificateTrust trust, UpdateChecker updater,
+        Platform.IAlertNotifier? notifier = null)
     {
         _service = service;
         _settings = settings;
         _trust = trust;
         _updater = updater;
         Layout = new LayoutViewModel(service, settings);
+        Alerts = new AlertsViewModel(service, settings, notifier);
         _updateAvailable = updater.UpdateAvailable;
         _updateVersion = updater.LatestVersion;
         updater.PropertyChanged += (_, e) =>
@@ -413,7 +422,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         RefreshSiteRows();
     }
 
-    partial void OnSelectedSectionIndexChanged(int value) => RefreshBadge();
+    partial void OnSelectedSectionIndexChanged(int value)
+    {
+        RefreshBadge();
+        if (IsAlertsSection) Alerts.RefreshAccess();
+    }
 
     private void RefreshBadge()
     {

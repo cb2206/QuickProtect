@@ -6,7 +6,12 @@ public enum StreamOwner
     /// <summary>The panel's grid, focus view and secondary-lens tiles.</summary>
     Panel,
 
-    /// <summary>A pinned floating window.</summary>
+    /// <summary>
+    /// A floating window, pinned or an alert's. Not counted as on macOS: there
+    /// each window makes its own requests, here all of a camera's floating
+    /// windows share one claim (<c>VideoStreamCoordinator</c>), which also sees
+    /// the request of a closed window through.
+    /// </summary>
     Pinned
 }
 

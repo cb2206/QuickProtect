@@ -99,3 +99,34 @@ jobs:
             grep -q "$required" <<<"$listing" || { echo "::error::$required missing from $tarball"; exit 1; }
           done
           echo "ok: $(basename "$tarball") ($(wc -l <<<"$listing") entries)"
+
+  # The installer of a release, installed for real: does an update and an
+  # uninstall end a running app, and does an uninstall remove what it should?
+  package-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      # The version release.yml pins.
+      - name: Install Inno Setup 6.7.1
+        run: choco install innosetup --version=6.7.1 --no-progress -y
+
+      - name: Build installer
+        run: powershell -File dotnet/scripts/package-windows.ps1
+
+      # Users update from a released version, whose own code runs at that moment.
+      - name: Fetch the released 1.6
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o released.exe \
+            https://github.com/cb2206/QuickProtect/releases/download/v1.6/QuickProtect-Setup-1.6-win-x64.exe
+          echo "b04db7636d66fc62756f96d8ed07fbbbb8fca23ee4b0a00e9c52f9c5ba412afc  released.exe" | sha256sum -c -
+
+      - name: Install, update and uninstall
+        run: powershell -File dotnet/scripts/test-installer.ps1 -Released "$env:RUNNER_TEMP\released.exe"

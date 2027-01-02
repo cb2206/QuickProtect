@@ -8,14 +8,19 @@ namespace QuickProtect.App.Views;
 
 /// <summary>
 /// A single always-on-top floating camera window. Borderless; dragged by its
-/// header or its video. Frame changes and the unpin action are reported to the manager via
-/// callbacks (the window doesn't know about persistence).
+/// header or its video. Frame changes and the close button are reported to the manager via
+/// callbacks (the window doesn't know about persistence). Also the live window of an alert.
 /// </summary>
 public partial class PinnedCameraWindow : Window
 {
     public string CameraId { get; }
-    public event Action<string>? Unpinned;
+    /// <summary>Its button: unpins the camera, or closes the alert.</summary>
+    public event Action<string>? CloseRequested;
+    /// <summary>An alert's button: show the camera in the panel.</summary>
+    public event Action? PanelRequested;
     public event Action<PinnedCameraWindow>? FrameChanged;
+    /// <summary>The user has begun to move it with the mouse, or to resize it (true).</summary>
+    public event Action<bool>? DragBegun;
 
     /// <summary>
     /// Camera aspect ratio (w/h) used to lock proportions on resize. Also sets the
@@ -82,6 +87,16 @@ public partial class PinnedCameraWindow : Window
         Dispatcher.UIThread.Post(() => CertificateOverlay.IsVisible = CurrentCertificateChange() != null);
     }
 
+    /// <summary>Turns the window into an alert's: it says what was detected, and leads to the panel.</summary>
+    public void ShowAsAlert(string caption)
+    {
+        // Its name for window rules, too; fixed, as Hyprland is asked for it by name.
+        if (!PanelButton.IsVisible) Title = caption;
+        PanelButton.IsVisible = true;
+        TitleText.Text = caption;
+        ToolTip.SetTip(CloseButton, Localization.Loc.Get("Close"));
+    }
+
     private async void Certificate_Review(object? sender, RoutedEventArgs e)
         => await App.Instance.ReviewCertificateAsync(this, CurrentCertificateChange());
 
@@ -139,10 +154,16 @@ public partial class PinnedCameraWindow : Window
 
     private void Move_Drag(object? sender, PointerPressedEventArgs e)
     {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        DragBegun?.Invoke(false);
+        BeginMoveDrag(e);
     }
 
-    private void Unpin_Click(object? sender, RoutedEventArgs e) => Unpinned?.Invoke(CameraId);
+    private void Grips_ResizeBegun(object? sender, EventArgs e) => DragBegun?.Invoke(true);
+
+    private void Close_Click(object? sender, RoutedEventArgs e) => CloseRequested?.Invoke(CameraId);
+
+    private void Panel_Click(object? sender, RoutedEventArgs e) => PanelRequested?.Invoke();
 
     private void Mute_Click(object? sender, RoutedEventArgs e)
         => (DataContext as ViewModels.CameraTileViewModel)?.ToggleMute();
