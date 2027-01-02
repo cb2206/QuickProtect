@@ -214,7 +214,7 @@ public partial class App : Application
         if (_mainWindow is { IsVisible: true })
         {
             if (_mainWindow.IsOnAnotherDisplay) ReopenOnFocusedDisplay(_mainWindow);
-            else _mainWindow.Activate();
+            else _mainWindow.BringForward();
             return;
         }
         ToggleMainWindow();
@@ -225,6 +225,8 @@ public partial class App : Application
         if (_mainWindow is { IsVisible: true })
         {
             if (_mainWindow.IsOnAnotherDisplay) ReopenOnFocusedDisplay(_mainWindow);
+            // Covered by other windows: closing it would look like nothing happened.
+            else if (_mainWindow.IsOutOfSight) _mainWindow.BringForward();
             else _mainWindow.Hide();
             return;
         }
@@ -277,7 +279,7 @@ public partial class App : Application
         _mainWindow.ShowActivated = !quietly;
         _mainWindow.Show();
         _mainWindow.OpenedAsWindow();
-        if (!quietly) _mainWindow.Activate();
+        if (!quietly) _mainWindow.BringForward();
         _ = Hub.FetchCamerasAsync();
         return _mainWindow;
     }
@@ -312,12 +314,23 @@ public partial class App : Application
         if (beside != null && Hyprland.IsRunning) Hyprland.FocusMonitor(beside.Id);
         if (!_settingsWindow.IsVisible && MainWindow.MiddleOfDisplay(_settingsWindow, beside?.Id) is { } middle)
             _settingsWindow.Position = middle;
+        KeepSettingsAbovePanel();
         _settingsWindow.Show();
         if (beside != null)
             _settingsWindow.Position = new PixelPoint(
                 beside.Bounds.X + Math.Max(0, (beside.Bounds.Width - (int)(_settingsWindow.Width * _settingsWindow.RenderScaling)) / 2),
                 beside.Bounds.Y + Math.Max(0, (beside.Bounds.Height - (int)(_settingsWindow.Height * _settingsWindow.RenderScaling)) / 2));
         _settingsWindow.Activate();
+    }
+
+    /// <summary>
+    /// A panel that stays on top would hide Settings, so Settings is on top too
+    /// while that panel is up. Not for the wall monitor, which has its own display.
+    /// </summary>
+    public void KeepSettingsAbovePanel()
+    {
+        if (_settingsWindow != null)
+            _settingsWindow.Topmost = _mainWindow is { IsVisible: true, Topmost: true } && !WallMonitor.IsActive;
     }
 
     private static string CurrentVersion()
@@ -385,6 +398,7 @@ public partial class App : Application
     /// </summary>
     public void PanelOpened()
     {
+        KeepSettingsAbovePanel();
         CancelStreamTeardown();
         Streams.SetRenderPaused(false);
     }
@@ -398,6 +412,7 @@ public partial class App : Application
     public void PanelClosed(MainViewModel vm)
     {
         WallMonitor.PanelHidden();
+        KeepSettingsAbovePanel();
         CancelStreamTeardown();
         var grace = Settings.StreamKeepAliveSeconds;
         if (grace <= 0)

@@ -492,6 +492,40 @@ public class AppSettingsTests
     }
 
     [Fact]
+    public void Pinning_again_brings_back_the_last_frame()
+    {
+        var prefs = new InMemoryPreferences();
+        var s = new AppSettings(prefs, new InMemorySecretStore());
+        s.SetPinned("cam1", (10, 20, 300, 200));
+        s.RemovePinned("cam1");
+        Assert.Empty(s.PinnedCameras());
+
+        // Also after a restart.
+        s = new AppSettings(prefs, new InMemorySecretStore());
+        s.SetPinned("cam1");
+        Assert.Equal(new AppSettings.PinnedCameraState("cam1", 10, 20, 300, 200), Assert.Single(s.PinnedCameras()));
+
+        // The latest place wins, and unpinning twice doesn't lose it.
+        s.SetPinned("cam1", (50, 60, 400, 225));
+        s.RemovePinned("cam1");
+        s.RemovePinned("cam1");
+        s.SetPinned("cam1");
+        Assert.Equal(new AppSettings.PinnedCameraState("cam1", 50, 60, 400, 225), Assert.Single(s.PinnedCameras()));
+    }
+
+    [Fact]
+    public void A_window_that_was_never_placed_leaves_no_frame_behind()
+    {
+        var prefs = new InMemoryPreferences();
+        var s = new AppSettings(prefs, new InMemorySecretStore());
+        s.SetPinned("never-placed");
+        s.RemovePinned("never-placed");
+        s.SetPinned("never-placed");
+        Assert.Equal(new AppSettings.PinnedCameraState("never-placed", null, null, null, null), Assert.Single(s.PinnedCameras()));
+        Assert.False(prefs.Contains("unifi.pinnedLastFrames"));
+    }
+
+    [Fact]
     public void Pinned_camera_state_roundtrips()
     {
         var s = New();
