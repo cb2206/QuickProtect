@@ -137,8 +137,10 @@ public sealed class PinnedWindowManager
     /// position it asks for. So once it is mapped, which takes a moment: to its own
     /// display and place, and only then on every workspace. On a display at another
     /// scaling the move changes its size, a little later, so that is set again too.
+    /// Hyprland tells our windows apart by title only: one that shares its camera's
+    /// name with another stays where it was opened, rather than moving that one.
     /// </summary>
-    private static void SettleOnHyprland(Window window, string title, PixelPoint? place)
+    private void SettleOnHyprland(Window window, string title, PixelPoint? place)
     {
         var (width, height) = (window.Width, window.Height);
         var (attempts, looks) = (0, 0);
@@ -148,7 +150,7 @@ public sealed class PinnedWindowManager
             if (looks == 0)
             {
                 if (Platform.Hyprland.OwnWindow(title) == null) return ++attempts < 40;
-                var moves = place is { } p
+                var moves = place is { } p && _open.Values.Count(o => o.window.Title == title) == 1
                             && window.Screens.All.FirstOrDefault(s => s.Bounds.ContainsExclusive(p))?.DisplayName is { } display
                             && !Platform.Hyprland.IsOnMonitor(title, display)
                             && Platform.Hyprland.MoveToMonitor(title, display);
@@ -161,7 +163,7 @@ public sealed class PinnedWindowManager
                 (window.Width, window.Height) = (width, height);
                 window.Position = place!.Value;
             }
-            return ++looks < 10;
+            return ++looks < 20;
         }, TimeSpan.FromMilliseconds(25));
     }
 
