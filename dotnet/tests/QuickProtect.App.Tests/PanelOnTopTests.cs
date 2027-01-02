@@ -23,6 +23,20 @@ public class PanelOnTopTests(ITestOutputHelper output)
         bool overlay, bool keepOpen, bool alwaysOnTop, bool wallMonitor, bool expected)
         => Assert.Equal(expected, MainWindow.StaysOnTop(overlay, keepOpen, alwaysOnTop, wallMonitor));
 
+    [Theory]
+    // overlay, minimized, on another desktop, ordinary window, covered
+    [InlineData(false, false, false, true, true, true)]
+    [InlineData(false, false, false, true, false, false)]
+    [InlineData(false, false, false, false, true, false)] // on top: what lies there can't cover it
+    [InlineData(false, true, false, true, false, true)]
+    [InlineData(false, true, false, false, false, true)]  // on top, or a wall monitor
+    [InlineData(false, false, true, true, false, true)]
+    [InlineData(false, false, true, false, false, true)]  // on top, or a wall monitor
+    [InlineData(true, true, true, false, true, false)]    // Hyprland's overlay
+    public void A_panel_the_user_cannot_see_is_out_of_sight(
+        bool overlay, bool minimized, bool onAnotherDesktop, bool ordinary, bool covered, bool expected)
+        => Assert.Equal(expected, MainWindow.OutOfSight(overlay, minimized, onAnotherDesktop, ordinary, () => covered));
+
     [Fact]
     public void Without_a_way_to_see_what_covers_the_panel_the_focus_decides()
     {
@@ -135,6 +149,36 @@ public class PanelOnTopTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// A window on another virtual desktop is "cloaked", whether it is on top or
+    /// not. Here the window is cloaked directly. Runs on Windows only.
+    /// </summary>
+    [Fact]
+    public void A_cloaked_window_is_on_another_desktop_also_when_it_is_on_top()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            output.WriteLine("Skipped: needs Windows.");
+            return;
+        }
+        var panel = NewWindow(new PixelRect(200, 200, 300, 200));
+        try
+        {
+            Place(panel, Topmost);
+            Assert.False(WindowsCover.IsOnAnotherDesktop(panel));
+            var yes = 1;
+            Assert.Equal(0, DwmSetWindowAttribute(panel, Cloak, ref yes, sizeof(int)));
+            Assert.True(WindowsCover.IsOnAnotherDesktop(panel));
+            var no = 0;
+            Assert.Equal(0, DwmSetWindowAttribute(panel, Cloak, ref no, sizeof(int)));
+            Assert.False(WindowsCover.IsOnAnotherDesktop(panel));
+        }
+        finally
+        {
+            DestroyWindow(panel);
+        }
+    }
+
     /// <summary>What <c>MainWindow.BringForward</c> does through <c>Topmost</c>.</summary>
     private static void ComeForward(IntPtr window)
     {
@@ -162,6 +206,7 @@ public class PanelOnTopTests(ITestOutputHelper output)
     private const uint NoMove = 0x0002;
     private const uint NoActivation = 0x0010;
     private const int Hide = 0;
+    private const int Cloak = 13;
     private const int ShowNoActivate = 4;
 
     [DllImport("user32.dll", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode)]
@@ -171,6 +216,8 @@ public class PanelOnTopTests(ITestOutputHelper output)
     private static extern bool DestroyWindow(IntPtr window);
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr window, int command);
 }

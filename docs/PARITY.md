@@ -302,9 +302,8 @@ notification brings the panel in front. Windows still needs:
   suspending when it is unplugged and coming back with it; two equal monitors
   side by side (told apart by device path, covered by tests only).
 - **Activity highlights on Windows** — not yet seen on real motion there.
-- **Always on top, switched off** — not yet tried by hand there. The check
-  whether other windows cover the panel has a CI test with real windows;
-  bringing the panel forward has none.
+- **Camera links at unifi.ui.com, pinned windows at another scaling and the
+  fullscreen grid with "Always on top" off** — not yet tried by hand there.
 - **Detection alerts on a Windows desktop** — CI shows a real toast to the system
   and finds it in the notification centre; that it pops up with its picture, the
   click on it, the Store package, and that a live window leaves the focus alone
@@ -356,13 +355,15 @@ notification brings the panel in front. Windows still needs:
   there, matching Windows.
 - Wayland ignores absolute window positioning: the popover anchor and pinned
   window restore degrade to compositor placement; X11 behaves. Pinned windows
-  reopen at their exact place on Hyprland; sway keeps only the size.
+  reopen at their exact place on Hyprland, which opens them on the focused
+  display first (`PinnedWindowManager.SettleOnHyprland`); sway keeps only the size.
 - **"Always on top" switched off: the focus decides whether the panel is
   covered.** Through XWayland the app doesn't see the Wayland windows in front of
   it. So the tray icon closes the panel while it has the focus, or lost it less
   than 2 s ago (opening the tray menu takes the focus too), and otherwise brings
   it forward, also if it was in plain sight. A second click then closes it.
-  Tried on sway; GNOME and KDE are untried.
+  A panel on top that stayed on another GNOME or KDE workspace is closed by the
+  first click and opens with the second. Tried on sway; GNOME and KDE are untried.
 - **Hyprland / Omarchy: overlay mode** (`Platform/Hyprland.cs`, verified on
   Hyprland 0.56 / Omarchy 2026-09-26). With `follow_mouse = 1` the pointer
   crossing a tiled window on its way from the bar focuses that window, so the
@@ -468,11 +469,15 @@ Verified on Windows 11 with one display, 2026-12-26:
   `QueryDisplayConfig` (`WindowsDisplays`), which names the model and the
   connector; it stays the same through a change of resolution and a restart.
   The menus still show the name.
-- **Covered panel** ("Always on top" switched off; tested in CI, not by hand):
-  `WindowsCover` goes through the windows in front of the panel and checks
-  whether they hide all of it. Always-on-top, click-through, minimized and
-  cloaked windows don't count, and a strip behind the taskbar isn't in sight. A
-  panel on another virtual desktop counts as covered.
+- **Panel out of sight**: with "Always on top" switched off, `WindowsCover` goes
+  through the windows in front of the panel and checks whether they hide all of
+  it; while any strip shows, the tray icon closes the panel, as on macOS
+  (`occlusionState`). Always-on-top, click-through, minimized and cloaked windows
+  don't count, and a strip behind the taskbar isn't in sight. With the switch on
+  or off, a minimized panel comes back too, and for one left behind on another
+  virtual desktop Windows switches to that desktop; on macOS the panel is on
+  every desktop. Tried on Windows 11 on 2027-01-01, except for the other desktop
+  with the switch on.
 - **Resizing**: Windows runs the drag and reports its start and end
   (`WM_ENTERSIZEMOVE`, `WM_EXITSIZEMOVE`; `WindowsSizeMove`). The panel is shaped
   and saved only afterwards.

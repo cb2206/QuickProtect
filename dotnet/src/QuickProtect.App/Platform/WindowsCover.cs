@@ -16,13 +16,11 @@ internal static class WindowsCover
     /// wouldn't, so they don't count: an invisible overlay over the whole screen
     /// would otherwise cover it for good.
     /// The taskbar is one of them, hence <paramref name="displays"/>: a strip of
-    /// our window behind it isn't in sight either. Nor is a window on another
-    /// virtual desktop.
+    /// our window behind it isn't in sight either.
     /// </summary>
     /// <param name="displays">The displays' areas without the taskbar.</param>
     public static bool IsCovered(IntPtr window, IEnumerable<PixelRect> displays)
     {
-        if (IsCloaked(window)) return true;
         var above = new List<PixelRect>();
         // From the front to the back, as far as our window.
         EnumWindows((other, _) =>
@@ -52,6 +50,12 @@ internal static class WindowsCover
         return false;
     }
 
+    /// <summary>
+    /// Windows hides the windows of the other virtual desktops, always-on-top ones
+    /// included, but to the app they stay visible.
+    /// </summary>
+    public static bool IsOnAnotherDesktop(IntPtr window) => IsCloaked(window);
+
     private static bool HasArea(PixelRect r) => r.Width > 0 && r.Height > 0;
 
     /// <summary>What <paramref name="cover"/> leaves of <paramref name="part"/>: strips above, below, left and right of it.</summary>
@@ -77,7 +81,7 @@ internal static class WindowsCover
     }
 
     /// <summary>On another virtual desktop, or a suspended store app: "visible", but not drawn.</summary>
-    public static bool IsCloaked(IntPtr window)
+    private static bool IsCloaked(IntPtr window)
         => DwmGetWindowAttribute(window, Cloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
 
     private const int ExStyle = -20;

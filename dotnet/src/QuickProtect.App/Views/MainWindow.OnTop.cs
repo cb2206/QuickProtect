@@ -38,23 +38,31 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The panel is open, but minimized or hidden by other windows: the tray icon and
-    /// the hotkey bring it forward. On Linux an app can't tell what covers it (through
-    /// XWayland it doesn't even see the Wayland windows), so there the focus decides.
+    /// The panel is open, but the user can't see it: the tray icon and the hotkey
+    /// then bring it forward.
     /// </summary>
     public bool IsOutOfSight
-    {
-        get
-        {
-            if (IsOverlay) return false;
-            if (WindowState == WindowState.Minimized) return true;
-            if (!IsOrdinaryWindow) return false;
-            if (OperatingSystem.IsWindows())
-                return TryGetPlatformHandle() is { } handle
-                       && WindowsCover.IsCovered(handle.Handle, Screens.All.Select(s => s.WorkingArea));
-            return WasLeft(_focusLeftAt, Environment.TickCount64);
-        }
-    }
+        => OutOfSight(IsOverlay, WindowState == WindowState.Minimized, IsOnAnotherDesktop, IsOrdinaryWindow, () => IsCovered);
+
+    /// <summary>
+    /// Nothing covers a panel that is on top, but it can be minimized, or stay behind
+    /// on another virtual desktop. The Hyprland overlay closes with its workspace.
+    /// </summary>
+    internal static bool OutOfSight(bool overlay, bool minimized, bool onAnotherDesktop, bool ordinary, Func<bool> covered)
+        => !overlay && (minimized || onAnotherDesktop || (ordinary && covered()));
+
+    private bool IsOnAnotherDesktop
+        => OperatingSystem.IsWindows() && TryGetPlatformHandle() is { } handle && WindowsCover.IsOnAnotherDesktop(handle.Handle);
+
+    /// <summary>
+    /// On Linux an app can't tell what covers it (through XWayland it doesn't even
+    /// see the Wayland windows), so there the focus decides.
+    /// </summary>
+    private bool IsCovered
+        => OperatingSystem.IsWindows()
+            ? TryGetPlatformHandle() is { } handle
+              && WindowsCover.IsCovered(handle.Handle, Screens.All.Select(s => s.WorkingArea))
+            : WasLeft(_focusLeftAt, Environment.TickCount64);
 
     /// <summary>
     /// The user has gone on to another window, which may cover the panel. Not if

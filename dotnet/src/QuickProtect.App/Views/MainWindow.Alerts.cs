@@ -33,9 +33,9 @@ public partial class MainWindow
     /// </summary>
     private bool IsOnShownDesktop()
     {
-        if (TryGetPlatformHandle() is not { } handle) return IsActive;
-        if (OperatingSystem.IsWindows()) return !WindowsCover.IsCloaked(handle.Handle);
-        return OperatingSystem.IsLinux() && X11Desktop.IsShown(handle.Handle) is { } shown ? shown : IsActive;
+        if (OperatingSystem.IsWindows()) return !IsOnAnotherDesktop;
+        return OperatingSystem.IsLinux() && TryGetPlatformHandle() is { } handle && X11Desktop.IsShown(handle.Handle) is { } shown
+            ? shown : IsActive;
     }
 
     public void ShowCamera(string cameraId) => Vm?.ShowCamera(cameraId);

@@ -113,8 +113,8 @@ public sealed class PinnedWindowManager
         if (Platform.Hyprland.IsRunning)
         {
             Platform.Hyprland.FloatWindow(window);
-            window.Opened += (_, _) => Dispatcher.UIThread.Post(() => Platform.Hyprland.PinWindow(camera.Name),
-                DispatcherPriority.Background);
+            var (place, restores) = (window.Position, state is { X: not null, Y: not null });
+            window.Opened += (_, _) => SettleOnHyprland(window, camera.Name, restores ? place : null);
         }
 
         window.CloseRequested += Unpin;
@@ -130,6 +130,39 @@ public sealed class PinnedWindowManager
         window.Opened += (_, _) => Dispatcher.UIThread.Post(() => _ = tile.StartAsync(),
             DispatcherPriority.Background);
         window.Show();
+    }
+
+    /// <summary>
+    /// Hyprland maps a new window on the display that has the focus, whatever
+    /// position it asks for. So once it is mapped, which takes a moment: to its own
+    /// display and place, and only then on every workspace. On a display at another
+    /// scaling the move changes its size, a little later, so that is set again too.
+    /// </summary>
+    private static void SettleOnHyprland(Window window, string title, PixelPoint? place)
+    {
+        var (width, height) = (window.Width, window.Height);
+        var (attempts, looks) = (0, 0);
+        DispatcherTimer.Run(() =>
+        {
+            if (!window.IsVisible) return false;
+            if (looks == 0)
+            {
+                if (Platform.Hyprland.OwnWindow(title) == null) return ++attempts < 40;
+                var moves = place is { } p
+                            && window.Screens.All.FirstOrDefault(s => s.Bounds.ContainsExclusive(p))?.DisplayName is { } display
+                            && !Platform.Hyprland.IsOnMonitor(title, display)
+                            && Platform.Hyprland.MoveToMonitor(title, display);
+                if (moves) window.Position = place!.Value;
+                Platform.Hyprland.PinWindow(title);
+                if (!moves) return false;
+            }
+            else if (Math.Abs(window.Width - width) > 1 || Math.Abs(window.Height - height) > 1)
+            {
+                (window.Width, window.Height) = (width, height);
+                window.Position = place!.Value;
+            }
+            return ++looks < 10;
+        }, TimeSpan.FromMilliseconds(25));
     }
 
     /// <summary>The displays' free areas, the primary one first. Works before the window is shown.</summary>
