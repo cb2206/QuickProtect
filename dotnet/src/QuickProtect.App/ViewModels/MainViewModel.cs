@@ -236,6 +236,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void PanelHidden()
     {
         _panelHidden = true;
+        _cameraToShow = null;
         StopBitrateUpdates();
         UpdateActivityWatch();
     }
@@ -565,6 +566,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             else
                 ExitFocus();
         }
+        ShowRequestedCamera();
     }
 
     [RelayCommand]
@@ -689,6 +691,53 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             SecondaryTile = pip;
             _ = pip.StartAsync();
         }
+    }
+
+    // MARK: - Detection alerts
+
+    /// <summary>A clicked alert's camera that no site has listed yet, and until when it is waited for.</summary>
+    private (string CameraId, DateTime Until)? _cameraToShow;
+    private static readonly TimeSpan ShowRequestLifetime = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Enlarges this camera, also one the layout or a search hides. A click can
+    /// come before the cameras are known, or start the app; then it happens as
+    /// soon as they are.
+    /// </summary>
+    public void ShowCamera(string cameraId)
+    {
+        _cameraToShow = (cameraId, DateTime.UtcNow + ShowRequestLifetime);
+        ShowRequestedCamera();
+    }
+
+    private void ShowRequestedCamera()
+    {
+        if (_cameraToShow is not { } request) return;
+        if (DateTime.UtcNow > request.Until)
+        {
+            _cameraToShow = null;
+            return;
+        }
+        if (_service.Cameras.FirstOrDefault(c => c.Id == request.CameraId) is not { } camera) return;
+        _cameraToShow = null;
+        if (FocusTile?.Camera.Id == camera.Id) return;
+        ExitFocus();
+        Focus(camera);
+    }
+
+    /// <summary>
+    /// Whether the panel shows this camera: enlarged, or with at least half of
+    /// its tile in the part of the grid that <paramref name="scrolledBy"/> leaves in sight.
+    /// </summary>
+    public bool ShowsTile(string cameraId, double scrolledBy)
+    {
+        if (!ShowGrid) return false;
+        if (FocusTile is { } focused) return focused.Camera.Id == cameraId;
+        if (Tiles.FirstOrDefault(t => t.Camera.Id == cameraId) is not { MatchesSearch: true } tile
+            || tile.TileWidth <= 0 || tile.TileHeight <= 0) return false;
+        var width = Math.Min(tile.TileX + tile.TileWidth, _viewport.Width) - Math.Max(tile.TileX, 0);
+        var height = Math.Min(tile.TileY + tile.TileHeight, scrolledBy + _viewport.Height) - Math.Max(tile.TileY, scrolledBy);
+        return width > 0 && height > 0 && width * height >= tile.TileWidth * tile.TileHeight / 2;
     }
 
     /// <summary>

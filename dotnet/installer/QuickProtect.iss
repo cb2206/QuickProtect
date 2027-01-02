@@ -58,6 +58,16 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Name: "{group}\QuickProtect"; Filename: "{app}\QuickProtect.exe"
 Name: "{autostartmenu}\QuickProtect"; Filename: "{app}\QuickProtect.exe"
 
+[Registry]
+; The app registers itself for notifications when alerts are first used
+; (WindowsNotifications.cs); nothing is written here, only removed with the app.
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\QuickProtect.Alerts"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\quickprotect-alert"; Flags: dontcreatekey uninsdeletekey
+
+[UninstallDelete]
+; The still images of those notifications.
+Type: filesandordirs; Name: "{localappdata}\QuickProtect\alerts"
+
 [Run]
 Filename: "{app}\QuickProtect.exe"; Description: "{cm:LaunchProgram,QuickProtect}"; Flags: nowait postinstall skipifsilent
 

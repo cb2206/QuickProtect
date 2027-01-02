@@ -98,4 +98,19 @@ public class HyprlandTests
         var json = $$"""[{"address":"0xa","pid":42,"title":"QuickProtect","pinned":false,"fullscreen":{{state}},"monitor":3}]""";
         Assert.Equal(new Hyprland.Client("0xa", false, fullscreen, 3), Hyprland.FindClient(json, 42, "QuickProtect"));
     }
+
+    /// <summary>What counts as "the user can see it": drawn at all, and on a display that is on.</summary>
+    [Fact]
+    public void WindowsAndMonitorsKnowWhetherTheyAreSeen()
+    {
+        static bool Visible(string field) => Hyprland.FindClient($$"""[{"address":"0xa","pid":42,"title":"T"{{field}}}]""", 42, "T")!.Visible;
+        Assert.True(Visible(""" ,"visible":true"""));
+        Assert.False(Visible(""" ,"visible":false"""));
+        Assert.True(Visible("")); // an older Hyprland doesn't say
+
+        static bool IsOn(string field) => Hyprland.ParseMonitors($$"""[{"id":1,"name":"DP-1","width":1,"height":1,"scale":1.0{{field}}}]""").Single().IsOn;
+        Assert.True(IsOn(""" ,"dpmsStatus":true"""));
+        Assert.False(IsOn(""" ,"dpmsStatus":false"""));
+        Assert.True(IsOn(""));
+    }
 }

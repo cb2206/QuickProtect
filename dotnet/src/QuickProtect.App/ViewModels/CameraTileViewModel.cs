@@ -79,26 +79,31 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     public bool IsRinging => Activity == ActivityKind.Ring;
     public bool IsMotionOnly => Activity == ActivityKind.Motion;
 
-    public string? ActivityLabel => Activity switch
+    public string? ActivityLabel => Activity is { } kind ? LabelFor(kind) : null;
+
+    /// <summary>What a camera reports, as alerts say it too.</summary>
+    public static string LabelFor(ActivityKind kind) => kind switch
     {
         ActivityKind.Ring => Localization.Loc.Get("Doorbell ring"),
         ActivityKind.Person => Localization.Loc.Get("Person detected"),
         ActivityKind.Vehicle => Localization.Loc.Get("Vehicle detected"),
         ActivityKind.Animal => Localization.Loc.Get("Animal detected"),
         ActivityKind.Package => Localization.Loc.Get("Package detected"),
-        ActivityKind.Motion => Localization.Loc.Get("Motion detected"),
-        _ => null
+        ActivityKind.Sound => Localization.Loc.Get("Sound detected"),
+        _ => Localization.Loc.Get("Motion detected")
     };
 
-    public Avalonia.Media.Geometry? ActivityIcon => Views.Icons.Find(Activity switch
+    public Avalonia.Media.Geometry? ActivityIcon => Activity is { } kind ? IconFor(kind) : null;
+
+    public static Avalonia.Media.Geometry? IconFor(ActivityKind kind) => Views.Icons.Find(kind switch
     {
         ActivityKind.Ring => "Icon.Bell",
         ActivityKind.Person => "Icon.Person",
         ActivityKind.Vehicle => "Icon.Vehicle",
         ActivityKind.Animal => "Icon.Animal",
         ActivityKind.Package => "Icon.Package",
-        ActivityKind.Motion => "Icon.Motion",
-        _ => null
+        ActivityKind.Sound => "Icon.Sound",
+        _ => "Icon.Motion"
     });
     /// <summary>True when the video engine couldn't initialize (tile shows a notice).</summary>
     [ObservableProperty] private bool _videoUnavailable;

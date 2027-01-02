@@ -81,7 +81,8 @@ internal static class Hyprland
 
     /// <summary>A monitor as <c>hyprctl monitors</c> reports it, in its own (physical) pixels.</summary>
     internal sealed record Monitor(string Name, int Width, int Height, double Scale,
-        int ReservedLeft, int ReservedTop, int ReservedRight, int ReservedBottom, bool Focused = false, int Workspace = 0, int Id = -1);
+        int ReservedLeft, int ReservedTop, int ReservedRight, int ReservedBottom, bool Focused = false, int Workspace = 0, int Id = -1,
+        bool IsOn = true);
 
     /// <summary>The monitor with keyboard focus — where the user is looking.</summary>
     public static Monitor? FocusedMonitor() => Monitors().FirstOrDefault(m => m.Focused);
@@ -155,7 +156,8 @@ internal static class Hyprland
                 m.GetProperty("scale").GetDouble(), At(0), At(1), At(2), At(3),
                 m.TryGetProperty("focused", out var focused) && focused.GetBoolean(),
                 m.TryGetProperty("activeWorkspace", out var ws) && ws.TryGetProperty("id", out var wsId) ? wsId.GetInt32() : 0,
-                m.TryGetProperty("id", out var id) ? id.GetInt32() : -1));
+                m.TryGetProperty("id", out var id) ? id.GetInt32() : -1,
+                !m.TryGetProperty("dpmsStatus", out var on) || on.ValueKind != JsonValueKind.False));
         }
         return monitors;
     }
@@ -237,6 +239,13 @@ internal static class Hyprland
     }
 
     /// <summary>
+    /// Whether the user can see this process's window of that title: Hyprland
+    /// draws it, on a display that is on.
+    /// </summary>
+    public static bool IsInSight(string title)
+        => OwnWindow(title) is { Visible: true } client && Monitors().Any(m => m.Id == client.MonitorId && m.IsOn);
+
+    /// <summary>
     /// Runs a dispatcher. Hyprland 0.56+ configured in Lua only takes the Lua
     /// form (<c>hl.dsp…</c>); older releases only the classic one — the same
     /// fallback Omarchy's own scripts use.
@@ -248,7 +257,7 @@ internal static class Hyprland
             Log.Line($"[Hyprland] dispatcher failed: {classic}");
     }
 
-    internal sealed record Client(string Address, bool Pinned, bool Fullscreen = false, int MonitorId = -1);
+    internal sealed record Client(string Address, bool Pinned, bool Fullscreen = false, int MonitorId = -1, bool Visible = true);
 
     internal static Client? FindClient(string json, int pid, string title)
     {
@@ -260,7 +269,9 @@ internal static class Hyprland
                 c.TryGetProperty("pinned", out var p) && p.GetBoolean(),
                 // 0 none, 1 maximized, 2 fullscreen (3 both).
                 c.TryGetProperty("fullscreen", out var f) && f.ValueKind == JsonValueKind.Number && (f.GetInt32() & 2) != 0,
-                c.TryGetProperty("monitor", out var m) && m.ValueKind == JsonValueKind.Number ? m.GetInt32() : -1);
+                c.TryGetProperty("monitor", out var m) && m.ValueKind == JsonValueKind.Number ? m.GetInt32() : -1,
+                // Not on a workspace nobody sees. Older versions don't say.
+                !c.TryGetProperty("visible", out var v) || v.ValueKind != JsonValueKind.False);
         }
         return null;
     }

@@ -39,6 +39,16 @@ public class CatalogCoverageTests
             "Show all cameras fullscreen (F)", "Exit fullscreen (F)", "Wall Monitor", "Turn Off",
             "Doorbell ring", "Person detected", "Vehicle detected", "Animal detected", "Package detected", "Motion detected"
         }) keys.Add(key);
+        // Alerts: notifications, the tray item, and what Settings builds in code.
+        foreach (var key in new[]
+        {
+            "Sound detected", "Show in the camera panel", "Open Recording", "Pause Alerts (menu)", "Cameras",
+            "Off", "Notification", "Live video", "Top left", "Top right", "Bottom left", "Bottom right",
+            "Ring", "Person", "Vehicle", "Animal", "Package", "Sound", "Motion", "Retry", "Open Windows Settings",
+            "Uses the sounds of Windows.", "Uses your desktop's notification sound, or a short chime if it has none.",
+            "Notifications are turned off for QuickProtect, so none can appear.",
+            "Nothing on this computer shows notifications right now, so none can appear. Live video works without them."
+        }) keys.Add(key);
         // Camera links picker; the other choice is "unifi.ui.com".
         keys.Add("Local address");
         return keys;

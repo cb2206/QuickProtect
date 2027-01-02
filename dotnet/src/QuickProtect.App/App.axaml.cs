@@ -97,6 +97,7 @@ public partial class App : Application
         }
 
         WallMonitor = new WallMonitorController(Settings, () => _mainWindow, OpenPanel);
+        SetupAlerts();
         SetupTray();
 
         // Before the hotkey registers with the portal, which only accepts the
@@ -127,6 +128,9 @@ public partial class App : Application
 
         if (!Settings.HasCompletedOnboarding)
             ShowOnboarding();
+        else if (Program.AlertLink is { } link)
+            // A notification was clicked while the app wasn't running.
+            Dispatcher.UIThread.Post(() => OpenAlert(link));
         else if (Program.LaunchArgs.Contains("--open-panel"))
             // Debug/testing affordance: open the camera panel immediately.
             Dispatcher.UIThread.Post(ToggleMainWindow);
@@ -153,6 +157,7 @@ public partial class App : Application
         FillWallMonitorMenu(wall.Menu);
         WallMonitor.Changed += (_, _) => FillWallMonitorMenu(wall.Menu);
         menu.Add(wall);
+        menu.Add(PauseAlertsItem());
 
         menu.Add(new NativeMenuItemSeparator());
 
@@ -243,6 +248,18 @@ public partial class App : Application
     /// back): the user is typing somewhere else, and Esc or F would end it.</param>
     private MainWindow OpenPanel(bool quietly = false)
     {
+        EnsureMainWindow();
+        _mainWindow!.OpensQuietly = quietly;
+        _mainWindow.ShowActivated = !quietly;
+        _mainWindow.Show();
+        _mainWindow.OpenedAsWindow();
+        if (!quietly) _mainWindow.BringForward();
+        _ = Hub.FetchCamerasAsync();
+        return _mainWindow;
+    }
+
+    private MainWindow EnsureMainWindow()
+    {
         if (_mainWindow == null)
         {
             _mainWindow = new MainWindow { DataContext = new MainViewModel(Hub, Settings) };
@@ -258,12 +275,6 @@ public partial class App : Application
                 _mainWindow!.Hide();
             };
         }
-        _mainWindow.OpensQuietly = quietly;
-        _mainWindow.ShowActivated = !quietly;
-        _mainWindow.Show();
-        _mainWindow.OpenedAsWindow();
-        if (!quietly) _mainWindow.BringForward();
-        _ = Hub.FetchCamerasAsync();
         return _mainWindow;
     }
 
@@ -290,7 +301,7 @@ public partial class App : Application
             _mainWindow.WindowState = WindowState.Normal;
         if (_settingsWindow == null)
         {
-            _settingsWindow = new SettingsWindow { DataContext = new SettingsViewModel(Hub, Settings, Trust, Updater) };
+            _settingsWindow = new SettingsWindow { DataContext = new SettingsViewModel(Hub, Settings, Trust, Updater, Alerts.Notifier) };
             _settingsWindow.Closing += (_, e) => { e.Cancel = true; _settingsWindow!.Hide(); };
         }
         KeepSettingsAbovePanel();
@@ -493,6 +504,7 @@ public partial class App : Application
     {
         // Release server-side stream allocations before the process dies. The
         // keep-alive grace doesn't apply on quit — flush it immediately.
+        CloseAlerts();
         Power.Dispose();
         CancelStreamTeardown();
         Hub.CancelFetch();
