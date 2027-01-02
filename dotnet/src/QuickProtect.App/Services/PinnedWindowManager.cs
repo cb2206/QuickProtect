@@ -137,10 +137,10 @@ public sealed class PinnedWindowManager
         => window.Screens.All.OrderByDescending(s => s.IsPrimary).Select(s => (s.WorkingArea, s.Scaling)).ToList();
 
     /// <summary>
-    /// A saved position with the whole window on a display: the one it overlaps
-    /// most, or the first (primary) one if its own is gone. A window larger than
-    /// the display keeps its top left corner, and with it its header, in sight.
-    /// Port of the macOS <c>PinnedCameraController.clamp</c>.
+    /// A saved position with the whole window on a display: the one that shows the
+    /// largest part of it, or the first (primary) one if its own is gone. A window
+    /// larger than the display keeps its top left corner, and with it its header, in
+    /// sight. Port of the macOS <c>PinnedCameraController.clamp</c>.
     /// </summary>
     /// <param name="saved">In screen pixels, unlike <paramref name="size"/>, which each
     /// display's scaling turns into pixels.</param>
@@ -149,10 +149,13 @@ public sealed class PinnedWindowManager
     {
         if (displays.Count == 0) return saved;
         PixelSize On(double scaling) => new((int)Math.Round(size.Width * scaling), (int)Math.Round(size.Height * scaling));
+        // The part, not the pixels: at 200 % the same window has four times as many,
+        // and would be drawn to that display from the one it lies on.
         var (area, scaling) = displays.MaxBy(d =>
         {
-            var shared = d.Area.Intersect(new PixelRect(saved, On(d.Scaling)));
-            return (long)shared.Width * shared.Height;
+            var window = On(d.Scaling);
+            var shared = d.Area.Intersect(new PixelRect(saved, window));
+            return (double)shared.Width * shared.Height / ((double)window.Width * window.Height);
         });
         var pixels = On(scaling);
         return new PixelPoint(

@@ -347,6 +347,7 @@ public sealed class VideoStreamCoordinator : IDisposable
         // because nobody wants the stream any more). A failed allocation is
         // retried with backoff instead of re-resolving in a tight loop.
         var settled = false;
+        var isLeftToResume = false;
         try
         {
             string ask;
@@ -357,7 +358,7 @@ public sealed class VideoStreamCoordinator : IDisposable
                 : await _service.CreateRtspStreamUrlAsync(entry.Camera, ask);
             if (result is not { } r)
             {
-                ScheduleRetry(entry, quality);
+                isLeftToResume = !ScheduleRetry(entry, quality);
                 return;
             }
 
@@ -421,7 +422,7 @@ public sealed class VideoStreamCoordinator : IDisposable
         catch (Exception ex)
         {
             Log.Line($"[Video] quality switch failed for {entry.Camera.Name}: {ex.Message}");
-            ScheduleRetry(entry, quality);
+            isLeftToResume = !ScheduleRetry(entry, quality);
         }
         finally
         {
@@ -429,6 +430,9 @@ public sealed class VideoStreamCoordinator : IDisposable
             lock (_lock)
             {
                 entry.Switching = false;
+                // Resume passes over a stream that is still switching. If the
+                // site has answered since it was found held, that was it.
+                if (isLeftToResume && !IsHeld(entry.Camera)) settled = true;
                 if (settled)
                 {
                     wantNow = Wanted(entry);
@@ -513,7 +517,8 @@ public sealed class VideoStreamCoordinator : IDisposable
     /// What is wanted may have changed while the request was under way: the
     /// retry is for what is wanted now, as nothing else would ask for it.
     /// </summary>
-    private void ScheduleRetry(Entry entry, string failed)
+    /// <returns>False if the site is held, so that <see cref="Resume"/> has to start the stream.</returns>
+    private bool ScheduleRetry(Entry entry, string failed)
     {
         TimeSpan delay;
         bool playsOn;
@@ -521,10 +526,10 @@ public sealed class VideoStreamCoordinator : IDisposable
         int gen;
         lock (_lock)
         {
-            if (Wanted(entry) is not { } wanted) return; // nobody is watching any more
-            if (IsHeld(entry.Camera)) return; // Resume starts it
+            if (Wanted(entry) is not { } wanted) return true; // nobody is watching any more
+            if (IsHeld(entry.Camera)) return false;
             // Back to what is playing: nothing left to ask for.
-            if (wanted != failed && entry.ActiveQuality != null && entry.RequestedQuality == wanted) return;
+            if (wanted != failed && entry.ActiveQuality != null && entry.RequestedQuality == wanted) return true;
             want = wanted;
             gen = ++entry.Generation; // replaces whatever was scheduled meanwhile
             playsOn = entry.ActiveQuality != null;
@@ -534,6 +539,7 @@ public sealed class VideoStreamCoordinator : IDisposable
         if (!playsOn) entry.Client.ReportFailure();
         Log.Line($"[Video] allocation failed for {entry.Camera.Name}; retrying in {delay.TotalSeconds:0.#}s");
         _ = SwitchInTurn(entry, want, gen, delay);
+        return true;
     }
 
     private void ReleaseAllocation(Entry entry)

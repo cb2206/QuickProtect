@@ -23,6 +23,8 @@ public class StreamHoldTests
         public ManualClock Clock { get; } = new();
         public VideoStreamCoordinator Streams { get; }
         public volatile string? HeldSite;
+        /// <summary>Runs each time the coordinator has asked whether a site is held, before it goes on.</summary>
+        public volatile Action? AfterHeldCheck;
         private readonly ManualResetEventSlim _end = new(false);
 
         /// <param name="plays">Each stream shows one picture and stays connected; otherwise sessions just end.</param>
@@ -31,7 +33,12 @@ public class StreamHoldTests
             Streams = new VideoStreamCoordinator(Service)
             {
                 Clock = Clock,
-                IsHeld = camera => camera.SiteId == HeldSite,
+                IsHeld = camera =>
+                {
+                    var held = camera.SiteId == HeldSite;
+                    AfterHeldCheck?.Invoke();
+                    return held;
+                },
                 ClientFactory = () =>
                 {
                     VideoStreamClient client = null!;
@@ -279,5 +286,30 @@ public class StreamHoldTests
         rig.Service.Grants["medium"] = "medium";
         rig.Clock.Advance(Seconds(1));
         await rig.Reaches(() => a.Client.State == VideoState.Playing);
+    }
+
+    [Fact]
+    public async Task A_site_that_answers_just_as_a_request_from_before_sleep_fails_gets_its_stream()
+    {
+        using var rig = new Rig(plays: true);
+        rig.Service.Grants["medium"] = null;
+        var gate = rig.Service.Gate = new TaskCompletionSource();
+        using var a = rig.Streams.Acquire(Cam("a", "s1"), "medium");
+        await rig.Reaches(() => rig.Count("create a medium") == 1);
+        rig.HeldSite = "s1";
+        rig.Streams.EndHeldStreams();
+
+        // Found held, so not repeated; and the site answers before that is settled.
+        rig.AfterHeldCheck = () =>
+        {
+            rig.AfterHeldCheck = null;
+            rig.HeldSite = null;
+            rig.Service.Grants["medium"] = "medium";
+            rig.Streams.Resume("s1");
+        };
+        rig.Service.Gate = null;
+        gate.SetResult();
+        await rig.Reaches(() => a.Client.State == VideoState.Playing);
+        Assert.Equal(2, rig.Count("create a medium"));
     }
 }

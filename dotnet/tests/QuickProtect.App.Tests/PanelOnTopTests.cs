@@ -3,11 +3,12 @@ using Avalonia;
 using QuickProtect.App.Platform;
 using QuickProtect.App.Views;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace QuickProtect.App.Tests;
 
 /// <summary>"Always on top": when the panel stays in front, and when it counts as out of sight.</summary>
-public class PanelOnTopTests
+public class PanelOnTopTests(ITestOutputHelper output)
 {
     [Theory]
     // overlay, keep open, always on top, wall monitor
@@ -97,7 +98,11 @@ public class PanelOnTopTests
     [Fact]
     public void Real_windows_cover_the_panel_until_it_comes_forward()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows())
+        {
+            output.WriteLine("Skipped: needs Windows.");
+            return;
+        }
         var area = new PixelRect(200, 200, 300, 200);
         var panel = NewWindow(area);
         var other = NewWindow(new PixelRect(150, 150, 400, 300));
