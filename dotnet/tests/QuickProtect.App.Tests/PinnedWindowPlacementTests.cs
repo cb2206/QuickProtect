@@ -24,6 +24,33 @@ public class PinnedWindowPlacementTests
         Assert.Equal(new PixelPoint(3000, 1500), Place(3000, 1500, Primary, Right));
     }
 
+    /// <summary>Right up to the edge: a neighbour at another scaling doesn't draw the window over.</summary>
+    [Theory]
+    [InlineData(1920, 0)]
+    [InlineData(-3840, 0)]
+    [InlineData(0, 1080)]
+    [InlineData(0, -2080)]
+    public void A_window_wholly_on_a_display_stays_there_beside_one_at_another_scaling(int neighbourX, int neighbourY)
+    {
+        var neighbour = (new PixelRect(neighbourX, neighbourY, 3840, 2080), 2.0);
+        foreach (var (area, scaling) in new[] { Primary, neighbour })
+        {
+            var (right, bottom) = (area.Right - (int)(400 * scaling), area.Bottom - (int)(225 * scaling));
+            for (var x = area.X; x <= right; x += 20)
+            {
+                for (var y = area.Y; y <= bottom; y += 5)
+                {
+                    Assert.Equal(new PixelPoint(x, y), Place(x, y, Primary, neighbour));
+                    Assert.Equal(new PixelPoint(x, y), Place(x, y, neighbour, Primary));
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void A_window_slightly_over_the_edge_stays_on_its_display_beside_one_at_another_scaling()
+        => Assert.Equal(new PixelPoint(1520, 100), Place(1530, 100, Primary, Right));
+
     [Fact]
     public void Position_on_a_display_that_is_gone_moves_onto_the_primary_one()
         => Assert.Equal(new PixelPoint(1920 - 400, 1040 - 225), Place(3000, 1500, Primary));

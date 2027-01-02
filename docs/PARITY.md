@@ -217,8 +217,9 @@ port (`dotnet/`).
   front, and Settings is `Topmost` with it. Off: an ordinary window others can
   cover, and the tray icon or hotkey brings a covered one forward instead of
   closing it (`MainWindow.OnTop.cs`; how each system tells that it is covered
-  is in the platform notes). A wall monitor stays on top either way. Hidden in
-  Hyprland's overlay mode, like the row above it.
+  is in the platform notes). While "Keep the panel open" is on, a wall monitor
+  stays on top either way. Hidden in Hyprland's overlay mode, like the row above
+  it.
 
 - **Camera links at unifi.ui.com** — Settings → Connection → Camera links:
   `unifi.browserTarget` (local address by default) and, while unifi.ui.com is
@@ -456,8 +457,9 @@ Verified on Windows 11 with one display, 2026-12-26:
   The menus still show the name.
 - **Covered panel** ("Always on top" switched off; tested in CI, not by hand):
   `WindowsCover` goes through the windows in front of the panel and checks
-  whether they hide all of it. Always-on-top, click-through, minimized and cloaked
-  windows don't count, and a strip behind the taskbar isn't in sight.
+  whether they hide all of it. Always-on-top, click-through, minimized and
+  cloaked windows don't count, and a strip behind the taskbar isn't in sight. A
+  panel on another virtual desktop counts as covered.
 - **Resizing**: Windows runs the drag and reports its start and end
   (`WM_ENTERSIZEMOVE`, `WM_EXITSIZEMOVE`; `WindowsSizeMove`). The panel is shaped
   and saved only afterwards.

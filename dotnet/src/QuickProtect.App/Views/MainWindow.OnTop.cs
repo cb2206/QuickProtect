@@ -38,16 +38,17 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The panel is open, but other windows hide it: the tray icon and the hotkey
-    /// bring it forward. On Linux an app can't tell what covers it (through
+    /// The panel is open, but minimized or hidden by other windows: the tray icon and
+    /// the hotkey bring it forward. On Linux an app can't tell what covers it (through
     /// XWayland it doesn't even see the Wayland windows), so there the focus decides.
     /// </summary>
     public bool IsOutOfSight
     {
         get
         {
-            if (!IsOrdinaryWindow) return false;
+            if (IsOverlay) return false;
             if (WindowState == WindowState.Minimized) return true;
+            if (!IsOrdinaryWindow) return false;
             if (OperatingSystem.IsWindows())
                 return TryGetPlatformHandle() is { } handle
                        && WindowsCover.IsCovered(handle.Handle, Screens.All.Select(s => s.WorkingArea));
