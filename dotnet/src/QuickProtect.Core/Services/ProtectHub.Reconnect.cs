@@ -44,6 +44,7 @@ public sealed partial class ProtectHub
     /// <summary>Failed attempts per site since waking, or since it was last reached.</summary>
     private readonly Dictionary<string, int> _failedReconnects = new();
     private readonly List<Func<string, bool>> _cameraNeeds = new();
+    private readonly List<Func<string, bool>> _streamNeeds = new();
 
     /// <summary>Waits between attempts to reach a site (tests decide when they end).</summary>
     internal Func<TimeSpan, CancellationToken, Task> ReconnectWait { get; set; } = Task.Delay;
@@ -81,6 +82,17 @@ public sealed partial class ProtectHub
     public void NeedCamerasInBackground(Func<string, bool> isNeeded)
     {
         lock (_gate) _cameraNeeds.Add(isNeeded);
+        UpdateReconnects();
+    }
+
+    /// <summary>
+    /// The same for streams that wait with the panel closed: says which sites
+    /// have one. Asked only about held sites, whose streams start once their
+    /// console has answered. Pinned windows are covered already here, too.
+    /// </summary>
+    public void NeedStreamsInBackground(Func<string, bool> isNeeded)
+    {
+        lock (_gate) _streamNeeds.Add(isNeeded);
         UpdateReconnects();
     }
 
@@ -181,25 +193,27 @@ public sealed partial class ProtectHub
     /// <summary>
     /// Starts asking the sites somebody waits for, and stops asking the others.
     /// With the panel closed that is a pinned window, or whatever else says so
-    /// (<see cref="NeedCamerasInBackground"/>).
+    /// (<see cref="NeedCamerasInBackground"/>, <see cref="NeedStreamsInBackground"/>).
     /// </summary>
     private void UpdateReconnects()
     {
         lock (_reconnectGate)
         {
             List<(string Id, bool IsHeld, bool HasCameras)> awaited;
-            List<Func<string, bool>> needs;
+            List<Func<string, bool>> needs, streamNeeds;
             bool isPanelOpen;
             lock (_gate)
             {
                 awaited = _services.Where(s => IsAwaited(s.Key, s.Value))
                     .Select(s => (s.Key, _held.ContainsKey(s.Key), s.Value.Cameras.Count > 0)).ToList();
                 needs = _cameraNeeds.ToList();
+                streamNeeds = _streamNeeds.ToList();
                 isPanelOpen = _isPanelOpen;
             }
             // Outside the lock: the answers come from elsewhere.
             var needed = awaited
-                .Where(s => isPanelOpen || NeedsPinnedWindow(s.Id, s.IsHeld, s.HasCameras) || (!s.HasCameras && needs.Any(n => n(s.Id))))
+                .Where(s => isPanelOpen || NeedsPinnedWindow(s.Id, s.IsHeld, s.HasCameras) || (!s.HasCameras && needs.Any(n => n(s.Id)))
+                            || (s.IsHeld && streamNeeds.Any(n => n(s.Id))))
                 .Select(s => s.Id).ToHashSet();
             EndReconnects(id => !needed.Contains(id));
             foreach (var id in needed) StartReconnect(id);

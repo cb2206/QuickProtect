@@ -29,6 +29,10 @@ public interface ILiveAlertWindow
 
     /// <summary>It has another place or size now, whoever did that.</summary>
     event Action? FrameChanged;
+    /// <summary>It appears just now, or moves itself: changes of the frame aren't the user's for a moment.</summary>
+    event Action? Settles;
+    /// <summary>The user has begun to drag it or one of its edges.</summary>
+    event Action? DragBegun;
     event Action? ScreensChanged;
     /// <summary>Closed by its button or the window manager.</summary>
     event Action? Closed;
@@ -51,7 +55,9 @@ public sealed class LiveAlertManager : IDisposable
     /// <summary>
     /// A frame change this soon after the app's own is the window manager
     /// carrying it out, in its own time and sometimes in its own way; a later
-    /// one is the user's doing.
+    /// one is the user's doing. So is every one after the user has begun to drag
+    /// the window; but a window manager's own way of moving windows (a key and
+    /// the mouse, say) doesn't tell, and there only the time does.
     /// </summary>
     internal static readonly TimeSpan Settling = TimeSpan.FromSeconds(1);
 
@@ -67,7 +73,11 @@ public sealed class LiveAlertManager : IDisposable
         public PixelPoint Position { get; set; }
         public PinnedWindowGeometry.Size Size { get; set; }
         public double AspectRatio { get; set; }
+        // Where the window manager put it then, which can be somewhere else.
+        public PixelPoint SettledPosition { get; set; }
+        public double SettledWidth { get; set; }
         public DateTime AskedAt { get; set; }
+        public bool IsDragged { get; set; }
         public DateTime BegunAt { get; private set; }
 
         public void Begin(string eventId, DateTime now, bool isMoment)
@@ -100,16 +110,25 @@ public sealed class LiveAlertManager : IDisposable
     /// <summary>Not stored at once: a drag reports every pixel, and each write rewrites the settings file.</summary>
     private double? _widthToSave;
 
+    private bool _willRestack;
+
+    /// <summary>The sites with a window; replaced as a whole, as other threads read it.</summary>
+    private volatile IReadOnlySet<string> _sites = new HashSet<string>();
+
     public LiveAlertManager(AppSettings settings, Func<Camera, ILiveAlertWindow> newWindow, Func<DateTime>? now = null)
     {
         _settings = settings;
         _newWindow = newWindow;
-        _now = now ?? (static () => DateTime.UtcNow);
+        // Only ever compared with itself, and setting the computer's clock must not keep a window open.
+        _now = now ?? (static () => DateTime.UnixEpoch + TimeSpan.FromMilliseconds(Environment.TickCount64));
         _clock.Tick += (_, _) => CloseExpired();
     }
 
     /// <summary>The window's button: show this camera in the panel.</summary>
     public event Action<string>? PanelRequested;
+
+    /// <summary>Whether a camera of that site has a window. Any thread.</summary>
+    public bool HasWindowFrom(string siteId) => _sites.Contains(siteId);
 
     public IReadOnlyList<string> OpenCameras => _entries.Select(e => e.Camera.Id).ToList();
 
@@ -146,7 +165,9 @@ public sealed class LiveAlertManager : IDisposable
         entry.Begin(alert.EventId, _now(), isMoment);
         window.SetCaption(caption);
         window.FrameChanged += () => OnFrameChanged(entry);
-        window.ScreensChanged += () => OnScreensChanged(entry);
+        window.Settles += () => entry.AskedAt = _now();
+        window.DragBegun += () => entry.IsDragged = true;
+        window.ScreensChanged += OnScreensChanged;
         window.Closed += () => Close(entry.Camera.Id);
         window.PanelRequested += () =>
         {
@@ -154,6 +175,7 @@ public sealed class LiveAlertManager : IDisposable
             PanelRequested?.Invoke(entry.Camera.Id);
         };
         _entries.Add(entry);
+        NoteSites();
         Arrange();
         _clock.Start();
         return true;
@@ -175,6 +197,7 @@ public sealed class LiveAlertManager : IDisposable
     {
         if (Find(cameraId) is not { } entry) return;
         _entries.Remove(entry);
+        NoteSites();
         SaveWidth();
         entry.Window.Close();
         if (_entries.Count > 0)
@@ -185,6 +208,8 @@ public sealed class LiveAlertManager : IDisposable
         _clock.Stop();
         _area = null;
     }
+
+    private void NoteSites() => _sites = _entries.Select(e => e.Camera.SiteId).ToHashSet();
 
     public void CloseAll() => CloseAll(static _ => true);
 
@@ -242,28 +267,34 @@ public sealed class LiveAlertManager : IDisposable
 
     private void Ask(Entry entry, PixelPoint position, bool evenIfUnchanged = false)
     {
-        if (!entry.IsShown)
+        if (entry.IsShown && !evenIfUnchanged && position == entry.Position) return;
+        entry.Position = entry.SettledPosition = position;
+        entry.SettledWidth = entry.Size.Width;
+        entry.AskedAt = _now();
+        entry.IsDragged = false;
+        if (entry.IsShown)
         {
-            entry.IsShown = true;
-            entry.Position = position;
-            entry.AskedAt = _now();
-            entry.Window.Show(position, entry.Size, entry.AspectRatio);
-        }
-        else if (evenIfUnchanged || position != entry.Position)
-        {
-            entry.Position = position;
-            entry.AskedAt = _now();
             entry.Window.Place(position, entry.Size, entry.AspectRatio);
+            return;
         }
+        entry.IsShown = true;
+        entry.Window.Show(position, entry.Size, entry.AspectRatio);
     }
 
     private void OnFrameChanged(Entry entry)
     {
-        if (!_entries.Contains(entry) || _now() - entry.AskedAt < Settling) return;
+        if (!_entries.Contains(entry)) return;
         var (position, size) = (entry.Window.Position, entry.Window.Size);
-        var isResized = Math.Abs(size.Width - entry.Size.Width) > 1;
-        if (!isResized && Math.Abs(position.X - entry.Position.X) <= 2 && Math.Abs(position.Y - entry.Position.Y) <= 2) return;
-        entry.Position = position;
+        if (!entry.IsDragged && _now() - entry.AskedAt < Settling)
+        {
+            (entry.SettledPosition, entry.SettledWidth) = (position, size.Width);
+            return;
+        }
+        var isResized = Math.Abs(size.Width - entry.SettledWidth) > 1;
+        if (!isResized && Math.Abs(position.X - entry.SettledPosition.X) <= 2
+            && Math.Abs(position.Y - entry.SettledPosition.Y) <= 2) return;
+        entry.Position = entry.SettledPosition = position;
+        entry.SettledWidth = size.Width;
         if (isResized)
         {
             entry.Size = size;
@@ -286,13 +317,19 @@ public sealed class LiveAlertManager : IDisposable
         Arrange();
     }
 
-    /// <summary>A display was added, removed or resized.</summary>
-    private void OnScreensChanged(Entry entry)
+    /// <summary>A display was added, removed or resized. Every window says so, and once is enough.</summary>
+    private void OnScreensChanged()
     {
-        if (!_entries.Contains(entry)) return;
-        var area = entry.Window.FindArea();
-        if (area == _area) return; // the first window to hear of it has told the others
-        _area = area;
+        if (_willRestack) return;
+        _willRestack = true;
+        Dispatcher.UIThread.Post(Restack);
+    }
+
+    private void Restack()
+    {
+        _willRestack = false;
+        if (_entries.Count == 0) return;
+        _area = _entries[0].Window.FindArea();
         // The system has moved windows itself; those the user placed may be gone, too.
         foreach (var open in _entries)
         {

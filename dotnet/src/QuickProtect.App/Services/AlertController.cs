@@ -45,6 +45,9 @@ public sealed class AlertController : IDisposable
         _settings.PropertyChanged += OnSettingChanged;
         notifier.Clicked += OnClicked;
         live.PanelRequested += app.OpenCamera;
+        // After sleep a stream waits for its console to answer, and with the
+        // panel closed nobody else would ask it.
+        hub.NeedStreamsInBackground(live.HasWindowFrom);
         ApplyWatch();
         PrepareNotifier();
     }
@@ -109,6 +112,7 @@ public sealed class AlertController : IDisposable
             return;
         }
         if (!Live.Show(alert, SiteName(alert.Camera))) return;
+        _hub.RecheckBackgroundNeeds();
         if (_settings.AlertSound) _app.PlaySound();
         LastStill = ShowStillAsync(alert.Camera);
     }

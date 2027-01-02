@@ -69,6 +69,7 @@ public sealed class ResizeGrips : Panel
         {
             if (_window is not { CanResize: true } window) return;
             if (!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+            ResizeBegun?.Invoke(this, EventArgs.Empty);
             if (Hyprland.IsRunning) BeginOwnResize(window, edge, e);
             else window.BeginResizeDrag(edge, e);
             e.Handled = true;
@@ -95,6 +96,9 @@ public sealed class ResizeGrips : Panel
 
     /// <summary>A drag run by the grips themselves is under way.</summary>
     public bool IsResizing => _resize != null;
+
+    /// <summary>The user has taken hold of an edge, whoever runs the drag.</summary>
+    public event EventHandler? ResizeBegun;
 
     /// <summary>That drag ended. The window manager's own resize doesn't tell.</summary>
     public event EventHandler? ResizeEnded;

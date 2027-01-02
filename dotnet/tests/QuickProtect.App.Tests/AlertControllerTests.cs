@@ -174,6 +174,36 @@ public class AlertControllerTests
         Assert.Empty(s.Live.OpenCameras);
     });
 
+    /// <summary>The camera stays listed and keeps its choice, as it is another site's, too.</summary>
+    [Fact]
+    public void A_removed_sites_window_closes_also_if_another_site_has_the_camera() => UiThread.Run(() =>
+    {
+        using var s = new Setup(Watch);
+        var twin = s.Settings.AddSite("Twin");
+        twin.IpAddress = s.Harness.Site.IpAddress;
+        twin.ApiKey = s.Harness.Site.ApiKey;
+        s.Harness.Refetch();
+        OpenLive(s, "cam1");
+        var shown = s.Windows[0].Camera.SiteId;
+        s.Settings.RemoveSite(shown);
+        PumpUntil(() => s.Windows[0].IsClosed);
+        Assert.Equal(AlertMode.LiveVideo, s.Settings.AlertModeFor("cam1"));
+    });
+
+    /// <summary>After sleep the streams of a site wait until its console has answered.</summary>
+    [Fact]
+    public void A_live_window_after_sleep_gets_its_site_asked_with_the_panel_closed() => UiThread.Run(() =>
+    {
+        using var s = new Setup(Watch);
+        var site = s.Harness.Site.Id;
+        s.Harness.Hub.SuspendForSleep();
+        s.Harness.Hub.ResumeAfterWake();
+        PumpFor(TimeSpan.FromMilliseconds(300));
+        Assert.True(s.Harness.Hub.IsHeld(site)); // nobody waits for it yet
+        OpenLive(s, "cam1");
+        PumpUntil(() => !s.Harness.Hub.IsHeld(site));
+    });
+
     [Fact]
     public void The_end_of_a_detection_reaches_its_live_window() => UiThread.Run(() =>
     {

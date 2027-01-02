@@ -102,6 +102,31 @@ public class LostStreamTileTests(ITestOutputHelper output)
         Assert.Null(tile.StreamFailure);
     });
 
+    /// <summary>It sends detections, so it is there, whatever the camera list said last.</summary>
+    [Fact]
+    public void The_tile_of_an_alert_plays_medium_also_for_a_camera_listed_as_offline() => OnUi(stage =>
+    {
+        using var h = new ViewModelHarness();
+        var console = new VideoStreamCoordinatorTests.FakeAllocator();
+        using var streams = StreamsFrom(console, stage.NewClient);
+        var offline = new Camera { Id = "cam1", Name = "Front", State = "DISCONNECTED" };
+        using var tile = new CameraTileViewModel(offline, h.Hub, h.Settings, pinned: true, alert: true);
+        _ = tile.StartAsync();
+        PumpUntil(() => tile.IsPlaying);
+        tile.Stop();
+        PumpUntil(() => console.Snapshot().Length >= 2);
+        Assert.Equal(new[] { "create-pinned cam1 medium", "release-pinned cam1 medium" }, console.Snapshot());
+
+        // The next alert: what is left of this one is dimmed at once.
+        stage.Break();
+        using var next = new CameraTileViewModel(offline, h.Hub, h.Settings, pinned: true, alert: true);
+        _ = next.StartAsync();
+        Assert.True(next.IsStale);
+        stage.Play();
+        PumpUntil(() => next.IsPlaying);
+        Assert.False(next.IsStale);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

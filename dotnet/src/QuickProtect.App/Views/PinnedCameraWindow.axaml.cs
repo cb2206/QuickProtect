@@ -19,6 +19,8 @@ public partial class PinnedCameraWindow : Window
     /// <summary>An alert's button: show the camera in the panel.</summary>
     public event Action? PanelRequested;
     public event Action<PinnedCameraWindow>? FrameChanged;
+    /// <summary>The user has begun to move or resize it with the mouse.</summary>
+    public event Action? DragBegun;
 
     /// <summary>
     /// Camera aspect ratio (w/h) used to lock proportions on resize. Also sets the
@@ -152,8 +154,12 @@ public partial class PinnedCameraWindow : Window
 
     private void Move_Drag(object? sender, PointerPressedEventArgs e)
     {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        DragBegun?.Invoke();
+        BeginMoveDrag(e);
     }
+
+    private void Grips_ResizeBegun(object? sender, EventArgs e) => DragBegun?.Invoke();
 
     private void Close_Click(object? sender, RoutedEventArgs e) => CloseRequested?.Invoke(CameraId);
 

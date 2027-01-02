@@ -24,6 +24,8 @@ internal sealed class FakeLiveWindow(Camera camera) : ILiveAlertWindow
     public int Placed { get; private set; }
 
     public event Action? FrameChanged;
+    public event Action? Settles;
+    public event Action? DragBegun;
     public event Action? ScreensChanged;
     public event Action? Closed;
     public event Action? PanelRequested;
@@ -52,11 +54,20 @@ internal sealed class FakeLiveWindow(Camera camera) : ILiveAlertWindow
         IsClosed = true;
     }
 
+    /// <summary>With the mouse on the window itself, which the app notices.</summary>
+    public void UserDrags(int x, int y) { DragBegun?.Invoke(); UserMoves(x, y); }
+    /// <summary>It was mapped or moved itself, and the window manager answers with a place of its own.</summary>
+    public void SettlesAt(int x, int y) { Settles?.Invoke(); UserMoves(x, y); }
     public void UserMoves(int x, int y) { Position = new PixelPoint(x, y); FrameChanged?.Invoke(); }
     public void UserResizes(double w, double h) { Size = new(w, h); FrameChanged?.Invoke(); }
     public void CloseButton() => Closed?.Invoke();
     public void AskForPanel() => PanelRequested?.Invoke();
-    public void DisplayIs(FreeArea area) { Area = area; ScreensChanged?.Invoke(); }
+    public void DisplayIs(FreeArea area)
+    {
+        Area = area;
+        ScreensChanged?.Invoke();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    }
 }
 
 /// <summary>The live windows of alerts: what opens, where, and when it closes again.</summary>
@@ -214,6 +225,48 @@ public class LiveAlertManagerTests
         Assert.Equal(placed, second.Placed);
         s.Manager.Close("a");
         Assert.Equal(corner, second.Position);
+    });
+
+    /// <summary>What it does later with the same frame isn't a move either.</summary>
+    [Fact]
+    public void Where_a_window_settles_is_not_where_the_user_put_it() => Run(s =>
+    {
+        s.Show("a");
+        var a = s.Windows["a"];
+        a.UserMoves(a.Position.X + 30, a.Position.Y + 30);
+        s.Pass(2);
+        a.UserMoves(a.Position.X, a.Position.Y);
+        a.SettlesAt(a.Position.X - 50, a.Position.Y);
+        s.Pass(2);
+        a.UserResizes(a.Size.Width, a.Size.Height + 5); // the shape being corrected
+        s.Show("b");
+        Assert.Equal(900 - 2 * 180 - 16 - 10, s.Windows["b"].Position.Y); // above it, not in its corner
+        s.Settings.AlertCorner = AlertCorner.TopLeft;
+        s.Manager.Arrange();
+        Assert.Equal(new PixelPoint(16, 16), a.Position);
+        Assert.Equal(320, s.Settings.AlertWindowWidth);
+    });
+
+    [Fact]
+    public void A_drag_counts_at_once() => Run(s =>
+    {
+        s.Show("a");
+        s.Windows["a"].UserDrags(100, 100);
+        s.Show("b");
+        Assert.Equal(900 - 180 - 16, s.Windows["b"].Position.Y);
+        s.Settings.AlertCorner = AlertCorner.TopLeft;
+        s.Manager.Arrange();
+        Assert.Equal(new PixelPoint(100, 100), s.Windows["a"].Position);
+    });
+
+    [Fact]
+    public void A_window_on_a_display_that_goes_away_comes_back() => Run(s =>
+    {
+        s.Show("a");
+        var (a, corner) = (s.Windows["a"], s.Windows["a"].Position);
+        a.UserDrags(2400, 200);
+        a.DisplayIs(s.Area); // the display the alerts are on stays as it is
+        Assert.Equal(corner, a.Position);
     });
 
     [Fact]

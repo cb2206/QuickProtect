@@ -25,6 +25,7 @@ internal sealed class LiveAlertWindow : ILiveAlertWindow
         _tile = new CameraTileViewModel(camera, hub, settings, pinned: true, alert: true);
         _window = new PinnedCameraWindow(camera.Id) { DataContext = _tile, ShowActivated = false };
         _window.FrameChanged += _ => FrameChanged?.Invoke();
+        _window.DragBegun += () => DragBegun?.Invoke();
         _window.CloseRequested += _ => Closed?.Invoke();
         _window.PanelRequested += () => PanelRequested?.Invoke();
         _window.Closed += (_, _) =>
@@ -36,12 +37,15 @@ internal sealed class LiveAlertWindow : ILiveAlertWindow
         _window.Opened += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             if (_closed) return;
+            Settles?.Invoke();
             _ = _tile.StartAsync();
-            if (Hyprland.IsRunning) SettleOnHyprland();
+            if (Hyprland.IsRunning) _ = SettleOnHyprlandAsync();
         }, DispatcherPriority.Background);
     }
 
     public event Action? FrameChanged;
+    public event Action? Settles;
+    public event Action? DragBegun;
     public event Action? ScreensChanged;
     public event Action? Closed;
     public event Action? PanelRequested;
@@ -67,10 +71,15 @@ internal sealed class LiveAlertWindow : ILiveAlertWindow
     public void Show(PixelPoint position, PinnedWindowGeometry.Size size, double aspectRatio)
     {
         Place(position, size, aspectRatio);
-        // Window managers leave the focus alone for it, and a tiling one floats it.
-        if (OperatingSystem.IsLinux()) Hyprland.FloatWindow(_window);
+        // Window managers leave the focus alone for it, and a tiling one floats
+        // it. Not on KDE, which floats it anyway: it hides such windows while
+        // another app has the focus.
+        if (OperatingSystem.IsLinux() && !IsKde) Hyprland.FloatWindow(_window);
         _window.Show();
     }
+
+    private static bool IsKde => (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "")
+        .Split(':').Contains("KDE", StringComparer.OrdinalIgnoreCase);
 
     public void Place(PixelPoint position, PinnedWindowGeometry.Size size, double aspectRatio)
     {
@@ -85,17 +94,33 @@ internal sealed class LiveAlertWindow : ILiveAlertWindow
     /// and only takes a position for the display a window is on. Then it is
     /// pinned, to be there on every workspace.
     /// </summary>
-    private void SettleOnHyprland()
+    private async Task SettleOnHyprlandAsync()
     {
         var title = _window.Title ?? "";
-        var position = _placed;
-        var display = _window.Screens.All.FirstOrDefault(s => MainWindow.IsPlacedOn(s.Bounds, position))?.DisplayName;
-        if (display != null && !Hyprland.IsOnMonitor(title, display) && Hyprland.MoveToMonitor(title, display))
+        // Hyprland only lists the window once it is mapped, a moment after it
+        // opened. It is asked in the background: each question can take a while.
+        for (var attempt = 0; attempt < 40 && !_closed; attempt++)
         {
-            _window.Position = new PixelPoint(position.X, position.Y + 1); // the same one again wouldn't be sent
-            _window.Position = position;
+            var display = _window.Screens.All.FirstOrDefault(s => MainWindow.IsPlacedOn(s.Bounds, _placed))?.DisplayName;
+            var (isMapped, isMoved) = await Task.Run(() => Hyprland.OwnWindow(title) == null
+                ? (false, false)
+                : (true, display != null && !Hyprland.IsOnMonitor(title, display) && Hyprland.MoveToMonitor(title, display)));
+            if (_closed) return;
+            if (!isMapped)
+            {
+                await Task.Delay(50);
+                continue;
+            }
+            if (isMoved)
+            {
+                Settles?.Invoke();
+                var position = _placed;
+                _window.Position = new PixelPoint(position.X, position.Y + 1); // the same one again wouldn't be sent
+                _window.Position = position;
+            }
+            await Task.Run(() => Hyprland.PinWindow(title));
+            return;
         }
-        Hyprland.PinWindow(title);
     }
 
     private void OnScreensChanged(object? sender, EventArgs e) => ScreensChanged?.Invoke();

@@ -87,7 +87,7 @@
 
       <!-- Resize handles for the borderless window. No top/bottom edges: the
            height follows the width to keep the camera's aspect ratio. -->
-      <views:ResizeGrips VerticalEdges="False" />
+      <views:ResizeGrips VerticalEdges="False" ResizeBegun="Grips_ResizeBegun" />
     </Panel>
   </ThemeVariantScope>
 </Window>
