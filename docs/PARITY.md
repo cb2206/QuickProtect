@@ -408,8 +408,9 @@ notification brings the panel in front. Windows still needs:
     it was left at.
   - open on another display than the focused one: the tray icon, the hotkey and
     starting the app again bring the panel over instead of closing it unseen;
-    the next click closes it. Fullscreen and the wall monitor aren't brought
-    over: a click closes them, as before.
+    the next click closes it. So does opening a camera from an alert. Fullscreen
+    and the wall monitor aren't brought over: a click on the icon closes them, as
+    before, and an alert's camera is shown where they are.
   - drawing scale: each display's own, as Hyprland has it, in every window
     (`LinuxDisplayScaling`). `GDK_SCALE` is one whole number for all displays
     (Omarchy sets 2), so the panel used to be far too large on a display at

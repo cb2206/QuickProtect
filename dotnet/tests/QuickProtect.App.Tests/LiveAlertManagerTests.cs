@@ -17,6 +17,7 @@ internal sealed class FakeLiveWindow(Camera camera) : ILiveAlertWindow
     public PinnedWindowGeometry.Size Size { get; private set; }
     public double AspectRatio { get; private set; }
     public bool IsUnderPointer { get; set; }
+    public bool IsSizeChosen { get; set; } = true;
     public bool IsShown { get; private set; }
     public bool IsClosed { get; private set; }
     public List<string> Captions { get; } = new();
@@ -279,6 +280,22 @@ public class LiveAlertManagerTests
         Assert.Equal(480, s.Windows["yard"].Size.Width);
         s.Manager.Close("door");
         Assert.Equal(480, s.Settings.AlertWindowWidth);
+    });
+
+    /// <summary>A move to a display at another scaling changes the size as well.</summary>
+    [Fact]
+    public void A_size_nobody_chose_is_not_used_for_the_next_window() => Run(s =>
+    {
+        s.Show("door");
+        s.Pass(2);
+        s.Windows["door"].IsSizeChosen = false;
+        s.Windows["door"].UserDrags(2400, 200);
+        s.Windows["door"].UserResizes(200, 113);
+        s.Show("yard");
+        Assert.Equal(new PixelPoint(2400, 200), s.Windows["door"].Position);
+        Assert.Equal(320, s.Windows["yard"].Size.Width);
+        s.Manager.Close("door");
+        Assert.Equal(320, s.Settings.AlertWindowWidth);
     });
 
     [Fact]

@@ -19,13 +19,20 @@ internal sealed class LiveAlertWindow : ILiveAlertWindow
     private bool _closed;
     /// <summary>Where the app put it last.</summary>
     private PixelPoint _placed;
+    private PinnedWindowGeometry.Size _sized;
+    /// <summary>The last drag was one of its edges.</summary>
+    private bool _resizedByHand;
 
     public LiveAlertWindow(Camera camera, ProtectHub hub, AppSettings settings)
     {
         _tile = new CameraTileViewModel(camera, hub, settings, pinned: true, alert: true);
         _window = new PinnedCameraWindow(camera.Id) { DataContext = _tile, ShowActivated = false };
         _window.FrameChanged += _ => FrameChanged?.Invoke();
-        _window.DragBegun += () => DragBegun?.Invoke();
+        _window.DragBegun += isResize =>
+        {
+            _resizedByHand = isResize;
+            DragBegun?.Invoke();
+        };
         _window.CloseRequested += _ => Closed?.Invoke();
         _window.PanelRequested += () => PanelRequested?.Invoke();
         _window.Closed += (_, _) =>
@@ -53,6 +60,7 @@ internal sealed class LiveAlertWindow : ILiveAlertWindow
     public PixelPoint Position => _window.Position;
     public PinnedWindowGeometry.Size Size => new(_window.Width, _window.Height);
     public bool IsUnderPointer => _window.IsPointerOver;
+    public bool IsSizeChosen => _resizedByHand || _window.Screens.All.Select(s => s.Scaling).Distinct().Count() <= 1;
 
     /// <summary>Hyprland's focused display, where it opens new windows; elsewhere the primary one.</summary>
     public FreeArea FindArea()
@@ -84,6 +92,7 @@ internal sealed class LiveAlertWindow : ILiveAlertWindow
     public void Place(PixelPoint position, PinnedWindowGeometry.Size size, double aspectRatio)
     {
         _window.AspectRatio = aspectRatio;
+        _sized = size;
         _window.Width = size.Width;
         _window.Height = size.Height;
         _window.Position = _placed = position;
@@ -115,13 +124,40 @@ internal sealed class LiveAlertWindow : ILiveAlertWindow
             if (isMoved)
             {
                 Settles?.Invoke();
-                var position = _placed;
-                _window.Position = new PixelPoint(position.X, position.Y + 1); // the same one again wouldn't be sent
-                _window.Position = position;
+                SendPosition();
             }
             await Task.Run(() => Hyprland.PinWindow(title));
+            if (isMoved) await KeepSizeAsync();
             return;
         }
+    }
+
+    /// <summary>
+    /// Moved to a display at another scaling, the window gets another size, a
+    /// little later. That is nobody's choice, unless it is being dragged by now.
+    /// </summary>
+    private async Task KeepSizeAsync()
+    {
+        var isDragged = false;
+        void OnDrag(bool isResize) => isDragged = true;
+        _window.DragBegun += OnDrag;
+        for (var look = 0; look < 20 && !_closed && !isDragged; look++)
+        {
+            if (Math.Abs(_window.Width - _sized.Width) > 1 || Math.Abs(_window.Height - _sized.Height) > 1)
+            {
+                (_window.Width, _window.Height) = (_sized.Width, _sized.Height);
+                SendPosition();
+            }
+            await Task.Delay(25);
+        }
+        _window.DragBegun -= OnDrag;
+    }
+
+    private void SendPosition()
+    {
+        var position = _placed;
+        _window.Position = new PixelPoint(position.X, position.Y + 1); // the same one again wouldn't be sent
+        _window.Position = position;
     }
 
     private void OnScreensChanged(object? sender, EventArgs e) => ScreensChanged?.Invoke();

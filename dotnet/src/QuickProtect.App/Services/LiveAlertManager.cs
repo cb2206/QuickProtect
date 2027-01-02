@@ -15,6 +15,12 @@ public interface ILiveAlertWindow
     PixelPoint Position { get; }
     PinnedWindowGeometry.Size Size { get; }
     bool IsUnderPointer { get; }
+    /// <summary>
+    /// Whether another size now can be the user's doing. Between displays at
+    /// different scalings a window gets one by being moved, so there only
+    /// dragging its edges counts.
+    /// </summary>
+    bool IsSizeChosen { get; }
 
     /// <summary>Where new windows go. Known before this one is shown.</summary>
     FreeArea FindArea();
@@ -290,7 +296,7 @@ public sealed class LiveAlertManager : IDisposable
             (entry.SettledPosition, entry.SettledWidth) = (position, size.Width);
             return;
         }
-        var isResized = Math.Abs(size.Width - entry.SettledWidth) > 1;
+        var isResized = entry.Window.IsSizeChosen && Math.Abs(size.Width - entry.SettledWidth) > 1;
         if (!isResized && Math.Abs(position.X - entry.SettledPosition.X) <= 2
             && Math.Abs(position.Y - entry.SettledPosition.Y) <= 2) return;
         entry.Position = entry.SettledPosition = position;
