@@ -26,6 +26,8 @@ public partial class App : Application
     public UpdateChecker Updater { get; private set; } = null!;
     /// <summary>Shared per-camera stream clients (the macOS RTSPClientManager analog).</summary>
     public Video.VideoStreamCoordinator Streams { get; private set; } = null!;
+    /// <summary>Sleep and waking of the computer; anything that holds a connection may subscribe.</summary>
+    public IPowerSignal Power { get; private set; } = null!;
 
     private TrayIcon? _tray;
     private MainWindow? _mainWindow;
@@ -73,6 +75,7 @@ public partial class App : Application
             if (hadCertificateChange && !hasChange) Dispatcher.UIThread.Post(Streams.RetryFailedNow);
             hadCertificateChange = hasChange;
         };
+        Power = PowerSignalFactory.Create();
         PinnedWindows = new PinnedWindowManager(Hub, Settings);
         Updater = new UpdateChecker(CurrentVersion());
         Updater.StartPeriodicChecks();
@@ -475,6 +478,7 @@ public partial class App : Application
     {
         // Release server-side stream allocations before the process dies. The
         // keep-alive grace doesn't apply on quit — flush it immediately.
+        Power.Dispose();
         CancelStreamTeardown();
         Hub.CancelFetch();
         _hotkey?.Dispose();
