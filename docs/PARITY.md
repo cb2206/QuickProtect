@@ -140,8 +140,11 @@ port (`dotnet/`).
 - **Diagnostics** — `crash.log` (fatal), `video.log` (FFmpeg warnings/errors,
   truncated per session); `--open-panel` / `--no-dismiss` flags for testing.
 - **Windows installer** — Inno Setup (`installer/QuickProtect.iss`) via
-  `scripts/package-windows.ps1`, 7 wizard languages, closes the running tray app
-  on upgrade.
+  `scripts/package-windows.ps1`, 7 wizard languages. An update and an uninstall
+  both close the running app first, through Windows' Restart Manager; the
+  uninstaller removes nothing before the app has ended. CI installs, updates
+  (also from the released 1.6) and uninstalls it for real
+  (`scripts/test-installer.ps1`).
 - **Stream keep-alive on panel close** — hiding the panel defers stream
   teardown by a configurable grace (Settings → Connection: Off/5/10/30/60 s,
   default 10 s) so a quick reopen re-attaches to the still-connected streams
