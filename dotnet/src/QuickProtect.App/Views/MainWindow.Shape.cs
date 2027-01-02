@@ -246,7 +246,9 @@ public partial class MainWindow
         if (CurrentScreen() is not { } screen) return now;
         var area = IsOverlay ? OverlayArea(screen) : screen.WorkingArea;
         var k = screen.Scaling;
+        // A place past the left or top edge is none to go back to, whatever the size.
         var chosen = _place.Chosen(now);
+        chosen = new PixelPoint(Math.Max(chosen.X, area.X), Math.Max(chosen.Y, area.Y));
         var frame = PanelShape.ResizedFrame(
             new GridRect(chosen.X, chosen.Y, 0, 0), new GridSize(size.Width * k, size.Height * k),
             new GridRect(area.X, area.Y, area.Width, area.Height));
@@ -317,9 +319,6 @@ public partial class MainWindow
             // Hyprland no longer knows a closed window's display; this one is up to date.
             if (!IsUsersPosition(Position, expected: _placedAt, putAt: _putAt)
                 || _shapedOn is not { } display || Screens.All.FirstOrDefault(s => s.DisplayName == display) is not { } screen) return;
-            // Dragged so far past the edge that it wouldn't open there again: then where it was pulled back to.
-            var size = new PixelSize((int)Math.Round(ClientSize.Width * screen.Scaling), (int)Math.Round(ClientSize.Height * screen.Scaling));
-            if (RestorablePosition(chosen, size, [screen.Bounds]) == null) chosen = Position;
             AppSettings.Shared.SetPanelPositionOn(display, BoundsOf(screen), chosen.X, chosen.Y);
         }
         AppSettings.Shared.SetPanelPosition(chosen.X, chosen.Y);

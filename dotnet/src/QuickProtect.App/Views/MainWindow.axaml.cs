@@ -289,7 +289,10 @@ public partial class MainWindow : Window
         if (OpeningScreen(monitor) is not { } screen) return null;
         // As long as that spot is still on the screen, which may have another resolution by now.
         var size = new PixelSize((int)Math.Round(panel.Width * screen.Scaling), (int)Math.Round(panel.Height * screen.Scaling));
-        return SavedPositionOn(screen) is { } saved && RestorablePosition(saved, size, [ClearOfNeighbour(screen.Bounds, monitor != null ? Hyprland.PixelsPerLogical(screen.Bounds, monitor) : 1)]) is { } restored
+        var bounds = ClearOfNeighbour(screen.Bounds, monitor != null ? Hyprland.PixelsPerLogical(screen.Bounds, monitor) : 1);
+        // Before the cameras are known the panel can be twice as tall as it was left: then its center is off, but not its corner.
+        return SavedPositionOn(screen) is { } saved
+            && (RestorablePosition(saved, size, [bounds]) ?? (bounds.ContainsExclusive(saved) ? PulledOnto(bounds, saved, size) : null)) is { } restored
             ? (_place.Put(saved, restored), false, screen.DisplayName)
             : (CenteredOn(screen, panel, monitor), true, screen.DisplayName);
     }
@@ -464,12 +467,14 @@ public partial class MainWindow : Window
         foreach (var b in screens)
         {
             if (!b.Contains(center)) continue;
-            return new PixelPoint(
-                Math.Clamp(saved.X, b.X, Math.Max(b.X, b.Right - size.Width)),
-                Math.Clamp(saved.Y, b.Y, Math.Max(b.Y, b.Bottom - size.Height)));
+            return PulledOnto(b, saved, size);
         }
         return null;
     }
+
+    private static PixelPoint PulledOnto(PixelRect area, PixelPoint corner, PixelSize size)
+        => new(Math.Clamp(corner.X, area.X, Math.Max(area.X, area.Right - size.Width)),
+               Math.Clamp(corner.Y, area.Y, Math.Max(area.Y, area.Bottom - size.Height)));
 
     /// <summary>A kept-open panel reopens where it was left, if that is still on a screen.</summary>
     private bool RestoreSavedPosition()
@@ -494,10 +499,7 @@ public partial class MainWindow : Window
         if (Screens.All.FirstOrDefault(s => s.WorkingArea.Contains(point)) is { } home)
         {
             var size = new PixelSize((int)Math.Round(Width * home.Scaling), (int)Math.Round(Height * home.Scaling));
-            var area = home.WorkingArea;
-            Position = _place.Put(point, new PixelPoint(
-                Math.Clamp(point.X, area.X, Math.Max(area.X, area.Right - size.Width)),
-                Math.Clamp(point.Y, area.Y, Math.Max(area.Y, area.Bottom - size.Height))));
+            Position = _place.Put(point, PulledOnto(home.WorkingArea, point, size));
             return true;
         }
         return false;
