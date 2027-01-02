@@ -21,9 +21,10 @@ public partial class MainWindow : Window
         // Hyprland: a floating overlay instead of a focus-dismissed popover
         // (see Platform/Hyprland.cs for why focus loss can't be trusted there).
         if (IsOverlay) Hyprland.FloatWindow(this);
-        // "Keep the panel open": no focus-loss dismissal, on top, ✕ in the
-        // header. Applies at once when the setting changes.
+        // "Keep the panel open": no focus-loss dismissal, on top if wanted, ✕ in
+        // the header. Applies at once when the setting changes.
         ApplyKeepOpen();
+        WatchFocus();
         InitializeShape();
         PositionChanged += (_, _) =>
         {
@@ -59,6 +60,7 @@ public partial class MainWindow : Window
             vm.GridShapeChanged += (_, _) => ScheduleShape(ShapeDelay);
             vm.PropertyChanged += (_, e) =>
             {
+                if (e.PropertyName == nameof(MainViewModel.IsWallMonitor)) ApplyOnTop();
                 if (e.PropertyName != nameof(MainViewModel.IsFocusMode)) return;
                 AnimateFocus(vm);
                 if (vm.IsFocusMode)
@@ -119,6 +121,8 @@ public partial class MainWindow : Window
     {
         if (e.PropertyName == nameof(QuickProtect.Core.Services.AppSettings.ActiveProfileId))
             Avalonia.Threading.Dispatcher.UIThread.Post(OnProfileSwitched);
+        if (e.PropertyName == nameof(QuickProtect.Core.Services.AppSettings.PanelAlwaysOnTop))
+            Avalonia.Threading.Dispatcher.UIThread.Post(ApplyOnTop);
         if (e.PropertyName != nameof(QuickProtect.Core.Services.AppSettings.KeepPanelOpen)) return;
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
@@ -132,9 +136,7 @@ public partial class MainWindow : Window
     private void ApplyKeepOpen()
     {
         CloseButton.IsVisible = KeepsOpen;
-        // Above other windows like a pinned camera. The Hyprland overlay floats
-        // through its window type instead.
-        Topmost = !IsOverlay && KeepsOpen;
+        ApplyOnTop();
     }
 
     private IDisposable? _hyprlandEvents;
@@ -489,6 +491,7 @@ public partial class MainWindow : Window
         {
             if (change.GetNewValue<bool>())
             {
+                _focusLeftAt = null;
                 App.Instance.PanelOpened();
                 ShapeBeforeShowing();
                 if (IsOverlay)

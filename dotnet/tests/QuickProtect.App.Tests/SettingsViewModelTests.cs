@@ -1,4 +1,5 @@
 using QuickProtect.App.ViewModels;
+using QuickProtect.Core.Models;
 using QuickProtect.Core.Services;
 using QuickProtect.Core.Tests;
 using Xunit;
@@ -31,6 +32,95 @@ public class SettingsViewModelTests
 
         vm.KeepPanelOpen = false;
         Assert.False(new AppSettings(h.Prefs, h.Secrets).KeepPanelOpen);
+    });
+
+    [Fact]
+    public void Always_on_top_is_on_by_default_and_offered_only_for_a_panel_that_stays_open() => UiThread.Run(() =>
+    {
+        using var h = new ViewModelHarness();
+        var vm = NewSettings(h);
+        var raised = new List<string?>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        Assert.True(vm.PanelAlwaysOnTop);
+        Assert.False(vm.PanelAlwaysOnTopRowVisible);
+
+        vm.KeepPanelOpen = true;
+        Assert.Contains(nameof(vm.PanelAlwaysOnTopRowVisible), raised);
+        // Hyprland's overlay mode has neither row.
+        Assert.Equal(!Platform.Hyprland.IsRunning, vm.KeepPanelOpenRowVisible);
+        Assert.Equal(vm.KeepPanelOpenRowVisible, vm.PanelAlwaysOnTopRowVisible);
+
+        vm.PanelAlwaysOnTop = false;
+        Assert.False(h.Settings.PanelAlwaysOnTop);
+        Assert.False(h.Prefs.GetBool("unifi.panelAlwaysOnTop")); // the macOS key
+        var reloaded = new AppSettings(h.Prefs, h.Secrets);
+        Assert.False(reloaded.PanelAlwaysOnTop);
+        Assert.False(NewSettings(h, reloaded).PanelAlwaysOnTop);
+
+        // Remembered while the panel is a popover again.
+        vm.KeepPanelOpen = false;
+        Assert.False(vm.PanelAlwaysOnTopRowVisible);
+        Assert.False(h.Settings.PanelAlwaysOnTop);
+    });
+
+    [Fact]
+    public void Console_links_are_asked_for_only_while_links_go_to_the_portal() => UiThread.Run(() =>
+    {
+        using var h = new ViewModelHarness();
+        var vm = NewSettings(h);
+        var raised = new List<string?>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        Assert.Equal(new[] { Loc.Get("Local address"), "unifi.ui.com" }, vm.BrowserTargetOptions);
+        Assert.Equal(0, vm.BrowserTargetIndex);
+        Assert.False(vm.ConsoleLinksVisible);
+
+        vm.BrowserTargetIndex = 1;
+        Assert.True(vm.ConsoleLinksVisible);
+        Assert.Contains(nameof(vm.ConsoleLinksVisible), raised);
+        Assert.Equal(BrowserTarget.UnifiPortal, h.Settings.BrowserTarget);
+        var reloaded = new AppSettings(h.Prefs, h.Secrets);
+        Assert.Equal(1, NewSettings(h, reloaded).BrowserTargetIndex);
+
+        vm.BrowserTargetIndex = -1; // a list that is being refilled
+        Assert.Equal(BrowserTarget.UnifiPortal, h.Settings.BrowserTarget);
+        vm.BrowserTargetIndex = 0;
+        Assert.False(vm.ConsoleLinksVisible);
+        Assert.Equal(BrowserTarget.Local, h.Settings.BrowserTarget);
+    });
+
+    [Fact]
+    public void Each_site_has_its_own_console_link() => UiThread.Run(() =>
+    {
+        using var h = new ViewModelHarness();
+        var vm = NewSettings(h);
+        vm.AddSiteCommand.Execute(null);
+        vm.SiteName = "Cabin";
+        PumpFor(TimeSpan.FromMilliseconds(20));
+        var (first, cabin) = (vm.SiteRows[0], vm.SiteRows[1]);
+        var raised = new List<string?>();
+        cabin.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        Assert.Equal("", cabin.ConsoleLink);
+        Assert.False(cabin.HasUnusableConsoleLink);
+
+        // Typed a little at a time: the row stays, says so while there is no ID, and keeps the text.
+        cabin.ConsoleLink = "https://unifi.ui.com/cons";
+        PumpFor(TimeSpan.FromMilliseconds(20));
+        Assert.Same(cabin, vm.SiteRows[1]);
+        Assert.True(cabin.HasUnusableConsoleLink);
+        Assert.Contains(nameof(cabin.HasUnusableConsoleLink), raised);
+        cabin.ConsoleLink = "https://unifi.ui.com/consoles/ABC123:45/protect/dashboard";
+        PumpFor(TimeSpan.FromMilliseconds(20));
+        Assert.Same(cabin, vm.SiteRows[1]);
+        Assert.False(cabin.HasUnusableConsoleLink);
+        Assert.Equal("https://unifi.ui.com/consoles/ABC123:45/protect/dashboard", cabin.ConsoleLink);
+        Assert.Equal("ABC123:45", h.Settings.Sites[1].ConsoleId);
+        Assert.Null(h.Site.ConsoleId);
+        Assert.Equal("", first.ConsoleLink);
+
+        // The field gives null when it is emptied.
+        cabin.ConsoleLink = null;
+        Assert.False(cabin.HasUnusableConsoleLink);
+        Assert.Null(h.Settings.Sites[1].ConsoleId);
     });
 
     [Fact]
