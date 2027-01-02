@@ -213,7 +213,8 @@ public partial class App : Application
     {
         if (_mainWindow is { IsVisible: true })
         {
-            _mainWindow.BringForward();
+            if (_mainWindow.IsOnAnotherDisplay) ReopenOnFocusedDisplay(_mainWindow);
+            else _mainWindow.BringForward();
             return;
         }
         ToggleMainWindow();
@@ -223,8 +224,9 @@ public partial class App : Application
     {
         if (_mainWindow is { IsVisible: true })
         {
+            if (_mainWindow.IsOnAnotherDisplay) ReopenOnFocusedDisplay(_mainWindow);
             // Covered by other windows: closing it would look like nothing happened.
-            if (_mainWindow.IsOutOfSight) _mainWindow.BringForward();
+            else if (_mainWindow.IsOutOfSight) _mainWindow.BringForward();
             else _mainWindow.Hide();
             return;
         }
@@ -234,6 +236,24 @@ public partial class App : Application
         if (_mainWindow != null && (DateTime.UtcNow - _mainWindow.LastAutoHide).TotalMilliseconds < 400)
             return;
         OpenPanel();
+    }
+
+    /// <summary>
+    /// Hyprland: the panel comes to the user instead of closing where they aren't.
+    /// It opens anew once Hyprland has let go of the old window, which would
+    /// otherwise be taken for the new one.
+    /// </summary>
+    private void ReopenOnFocusedDisplay(MainWindow panel)
+    {
+        panel.Hide();
+        var attempts = 0;
+        DispatcherTimer.Run(() =>
+        {
+            if (panel.IsVisible) return false; // opened again meanwhile
+            if (Hyprland.OwnWindow(panel.Title ?? "") != null && ++attempts < 40) return true;
+            OpenPanel();
+            return false;
+        }, TimeSpan.FromMilliseconds(25));
     }
 
     /// <param name="quietly">Nobody asked for it just now (a wall monitor coming
@@ -290,6 +310,10 @@ public partial class App : Application
             _settingsWindow = new SettingsWindow { DataContext = new SettingsViewModel(Hub, Settings, Trust, Updater) };
             _settingsWindow.Closing += (_, e) => { e.Cancel = true; _settingsWindow!.Hide(); };
         }
+        // Hyprland opens a new window on the focused display, whatever place it asks for.
+        if (beside != null && Hyprland.IsRunning) Hyprland.FocusMonitor(beside.Id);
+        if (!_settingsWindow.IsVisible && MainWindow.MiddleOfDisplay(_settingsWindow, beside?.Id) is { } middle)
+            _settingsWindow.Position = middle;
         KeepSettingsAbovePanel();
         _settingsWindow.Show();
         if (beside != null)

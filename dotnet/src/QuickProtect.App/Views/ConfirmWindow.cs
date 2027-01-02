@@ -13,7 +13,8 @@ public sealed class ConfirmWindow : Window
 {
     private ConfirmWindow(string title, string message, string confirm)
     {
-        Title = "QuickProtect";
+        // Hyprland tells the app's windows apart by title, and the panel has this one.
+        Title = Platform.Hyprland.IsRunning ? title : "QuickProtect";
         Icon = ApertureIcon.CreateForWindow();
         SizeToContent = SizeToContent.WidthAndHeight;
         CanResize = false;

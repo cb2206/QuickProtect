@@ -113,7 +113,7 @@ public sealed class ResizeGrips : Panel
         var monitor = Hyprland.FocusedMonitor();
         var pixelsPerLogical = monitor != null ? Hyprland.PixelsPerLogical(screen.Bounds, monitor) : 1;
         _resize = new OwnResize(window, edge, cursor, window.Position,
-            new Size(window.Width, window.Height), pixelsPerLogical / screen.Scaling);
+            new Size(window.Width, window.Height), pixelsPerLogical / window.RenderScaling);
         e.Pointer.Capture((IInputElement?)e.Source);
     }
 
