@@ -73,6 +73,19 @@ public static class ControllerErrors
     }
 
     /// <summary>
+    /// Whether the same request may work in a while with nothing changed: the
+    /// network or the console isn't up, or too busy. Anything the console
+    /// answered on purpose (a rejected key, not a console at all) stays as it is.
+    /// </summary>
+    public static bool IsTransient(Exception ex) => ex switch
+    {
+        ProtectService.ApiException api => api.StatusCode == 429 || api.StatusCode >= 500,
+        HttpRequestException or IOException or TaskCanceledException or TimeoutException => true,
+        ObjectDisposedException => true, // overtaken by ProtectService.ResetConnections
+        _ => Find<SocketException>(ex) != null
+    };
+
+    /// <summary>
     /// A web page instead of the Integration API's JSON — typically a camera's
     /// own web server, reached because its IP was entered instead of the console's.
     /// </summary>

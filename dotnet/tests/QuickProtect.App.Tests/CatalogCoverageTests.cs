@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Resources;
 using QuickProtect.App.Localization;
+using QuickProtect.App.Video;
 using QuickProtect.Core.Services;
 using Xunit;
 
@@ -20,6 +21,8 @@ public class CatalogCoverageTests
     {
         var keys = new TheoryData<string>();
         foreach (var message in ControllerErrors.All) keys.Add(message);
+        // Why a stream doesn't play (shown on the tile).
+        foreach (var key in new[] { VideoStreamClient.NoVideoTrackMessage, VideoStreamClient.SilentMessage }) keys.Add(key);
         // Stream-quality menu (MainWindow.QualityName, "Use default" + " (name)").
         foreach (var key in new[] { "Use default", "Auto", "High", "Medium", "Low" }) keys.Add(key);
         // Multi-site strings built in view models (site placeholder, removal

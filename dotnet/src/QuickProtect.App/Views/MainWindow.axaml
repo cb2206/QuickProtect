@@ -160,12 +160,13 @@
                         ContextRequested="Tile_ContextRequested">
                   <Grid>
                     <video:VideoSurface Source="{Binding Client}" Fill="True" />
-                    <!-- Over a controller snapshot (waiting on the first keyframe): a light
-                         dim and a small corner spinner, so the still never reads as live. -->
-                    <Panel IsVisible="{Binding ShowsPlaceholder}" IsHitTestVisible="False">
+                    <!-- Over a controller snapshot (waiting on the first keyframe), or the last
+                         picture of a lost stream: a light dim and a small corner spinner, so
+                         the still never reads as live. -->
+                    <Panel IsVisible="{Binding ShowsStill}" IsHitTestVisible="False">
                       <Border Background="#40000000" />
                       <ProgressBar IsIndeterminate="True" Width="28" Height="3" Margin="10"
-                                   HorizontalAlignment="Right" VerticalAlignment="Top" />
+                                   HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding ShowsStillSpinner}" />
                     </Panel>
                     <!-- Fades away over the first picture. -->
                     <Border Background="{DynamicResource QpVideoBg}" IsHitTestVisible="False"
@@ -182,10 +183,13 @@
                                IsVisible="{Binding VideoUnavailable}" />
                     <!-- The engine's own reason when a stream fails (e.g. the controller
                          isn't receiving video from the camera), like the macOS failed tile. -->
-                    <TextBlock Text="{Binding StreamFailure}" Foreground="{DynamicResource QpTextTertiary}" FontSize="11"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12"
-                               TextAlignment="Center" TextWrapping="Wrap"
-                               IsVisible="{Binding StreamFailure, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <!-- On a dark plate: the last picture may be behind it. -->
+                    <Border IsVisible="{Binding StreamFailure, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                            Background="#B3000000" CornerRadius="6" Padding="9,6" Margin="10" IsHitTestVisible="False"
+                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding StreamFailure}" Foreground="{DynamicResource QpTextPrimary}" FontSize="11"
+                                 TextAlignment="Center" TextWrapping="Wrap" MaxWidth="320" />
+                    </Border>
                     <!-- Name chip overlays the video bottom-left (macOS AuroraCameraCell) -->
                     <Border Classes="nameChip" Classes.tiny="{Binding IsTiny}"
                             Background="{DynamicResource QpChip}" CornerRadius="6"
@@ -266,6 +270,19 @@
                             PointerMoved="FocusSurface_PointerMoved"
                             PointerReleased="FocusSurface_PointerReleased"
                             PointerWheelChanged="FocusSurface_PointerWheelChanged" />
+
+        <!-- As in the grid: a lost picture is dimmed, with the reason if there is one. -->
+        <Panel IsVisible="{Binding FocusTile.ShowsStill}" IsHitTestVisible="False">
+          <Border Background="#40000000" />
+          <ProgressBar IsIndeterminate="True" Width="28" Height="3" Margin="14,56"
+                       HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding FocusTile.ShowsStillSpinner}" />
+        </Panel>
+        <Border IsVisible="{Binding FocusTile.StreamFailure, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                Background="#B3000000" CornerRadius="6" Padding="9,6" Margin="10" IsHitTestVisible="False"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+          <TextBlock Text="{Binding FocusTile.StreamFailure}" Foreground="{DynamicResource QpTextPrimary}" FontSize="13"
+                     TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460" />
+        </Border>
 
         <Panel Name="FocusChrome">
         <!-- Top chrome bar (auto-hides in fullscreen) -->

@@ -231,11 +231,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         StartAll();
         StartBitrateUpdates();
         UpdateActivityWatch();
+        // A console that can't be reached is asked again while someone looks.
+        _service.IsPanelOpen = true;
     }
 
     public void PanelHidden()
     {
         _panelHidden = true;
+        _service.IsPanelOpen = false;
         StopBitrateUpdates();
         UpdateActivityWatch();
     }
@@ -528,12 +531,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
         // Add/refresh in profile order.
-        var added = new List<CameraTileViewModel>();
+        var toStart = new List<CameraTileViewModel>();
         for (var i = 0; i < visible.Count; i++)
         {
             var cam = visible[i];
             if (byId.TryGetValue(cam.Id, out var existing))
             {
+                // Back online: it had no stream to come back to.
+                if (!existing.IsOnline && cam.IsOnline && !existing.IsStarted && !IsFocusMode) toStart.Add(existing);
                 existing.UpdateFrom(cam);
                 var currentIndex = Tiles.IndexOf(existing);
                 if (currentIndex != i && i < Tiles.Count) Tiles.Move(currentIndex, i);
@@ -544,7 +549,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 tile.Activity = ActivityOf(tile);
                 Tiles.Insert(Math.Min(i, Tiles.Count), tile);
                 TileViews.Add(tile);
-                added.Add(tile);
+                toStart.Add(tile);
             }
         }
         HasCameras = Tiles.Count > 0;
@@ -552,7 +557,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnSearchQueryChanged(SearchQuery); // re-apply filter to any new tiles, and lay all of them out
         // Only now do the new ones know their size, and with it their quality.
         // A hidden panel starts its streams when it opens.
-        if (!_panelHidden) StartInTurns(added);
+        if (!_panelHidden) StartInTurns(toStart);
         GridShapeChanged?.Invoke(this, EventArgs.Empty);
 
         // The focus tile isn't in Tiles — refresh it too so the PTZ overlay

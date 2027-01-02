@@ -17,8 +17,8 @@ public enum VideoState
 /// One live RTSP stream: demux + decode on a dedicated thread, latest-frame-wins
 /// BGRA buffer for the UI. Mirrors the macOS RTSPClient behaviors that matter:
 /// the first decoded frame is displayed immediately, the last frame is kept on
-/// screen through reconnects, and a broken connection retries with backoff until
-/// <see cref="Stop"/>.
+/// screen through reconnects, and a broken or silent connection retries with
+/// backoff until <see cref="Stop"/>.
 ///
 /// Quality switches are seamless: the old session keeps decoding (live picture)
 /// while the new one connects and waits for its first keyframe on a second
@@ -41,9 +41,17 @@ public sealed class VideoStreamClient : IDisposable
     public event Action<bool>? HasAudioChanged;
 
     /// <summary>
-    /// The newest session failed to even open its URL
-    /// <see cref="OpenFailuresBeforeAllocationLost"/> times in a row (raised on
-    /// the decode thread, again after every further run of that many). The
+    /// The stream has shown a picture long enough to count as working again
+    /// (<see cref="StreamSession.ProvenAfter"/>). Raised on the decode thread,
+    /// once per session.
+    /// </summary>
+    public event Action? Recovered;
+
+    /// <summary>
+    /// The newest session got no video out of its URL
+    /// <see cref="FailuresBeforeAllocationLost"/> times in a row: it didn't open,
+    /// or stayed silent (raised on the decode thread, again after every further
+    /// run of that many). The
     /// controller keeps one URL per camera and quality and a DELETE from any
     /// client — another QuickProtect included — removes it; reconnecting to the
     /// same URL then never succeeds, so the owner should allocate a fresh one.
@@ -53,19 +61,34 @@ public sealed class VideoStreamClient : IDisposable
     /// <summary>Test hook: behave as if the URL stopped opening.</summary>
     internal void RaiseAllocationLostForTest() => AllocationLost?.Invoke();
 
+    /// <summary>Test hook: behave as if the stream had played for long enough.</summary>
+    internal void RaiseRecoveredForTest() => Recovered?.Invoke();
+
     /// <summary>
     /// Test hook: runs instead of the FFmpeg session (returns whether it ended
     /// cleanly). Lets tests drive the reconnect loop without depending on whether
-    /// another test has initialised the process-wide FFmpeg engine.
+    /// another test has initialised the process-wide FFmpeg engine. What the
+    /// session delivers it reports to <see cref="CurrentSession"/>.
     /// </summary>
     internal Func<string, bool>? SessionOverride { get; init; }
 
-    /// <summary>Consecutive open failures that raise <see cref="AllocationLost"/>.</summary>
-    internal const int OpenFailuresBeforeAllocationLost = 3;
+    /// <summary>Test hook: runs instead of the wait before a reconnect.</summary>
+    internal Action<TimeSpan>? WaitOverride { get; init; }
 
-    // Set by RunSession when avformat_open_input fails. Each session runs on its
-    // own thread, so a thread-static needs no generation bookkeeping.
-    [ThreadStatic] private static bool t_openFailed;
+    /// <summary>What the time limits are measured with.</summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    /// <summary>Consecutive fruitless sessions that raise <see cref="AllocationLost"/>.</summary>
+    internal const int FailuresBeforeAllocationLost = 3;
+
+    private static readonly TimeSpan BackoffInitial = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan BackoffMax = TimeSpan.FromSeconds(5);
+
+    [ThreadStatic] private static StreamSession? t_session;
+
+    /// <summary>The session of the calling decode thread: each runs on a thread of its own.</summary>
+    internal static StreamSession CurrentSession
+        => t_session ?? throw new InvalidOperationException("Not on a decode thread.");
 
     public VideoState State { get; private set; } = VideoState.Idle;
 
@@ -82,6 +105,9 @@ public sealed class VideoStreamClient : IDisposable
     /// </summary>
     public const string NoVideoTrackMessage =
         "The controller isn't receiving video from this camera. Restarting the camera in UniFi Protect usually fixes this.";
+
+    /// <summary>The connection stood, but without video (see <see cref="StreamSession.SilenceLimit"/>).</summary>
+    public const string SilentMessage = "The stream stopped sending video.";
 
     /// <summary>True while the current session carries a decodable audio track.</summary>
     public bool HasAudio { get; private set; }
@@ -150,7 +176,7 @@ public sealed class VideoStreamClient : IDisposable
     /// How long a superseded session keeps rendering while its successor has not
     /// painted yet. Settable so tests can exercise a handover without decoding.
     /// </summary>
-    internal static TimeSpan SwitchGrace { get; set; } = TimeSpan.FromSeconds(10);
+    internal TimeSpan SwitchGrace { get; init; } = TimeSpan.FromSeconds(10);
 
     // Deferred actions for quality switches: each entry runs once every session
     // with Gen <= Ceiling has fully ended (the coordinator releases the old
@@ -173,7 +199,7 @@ public sealed class VideoStreamClient : IDisposable
     /// </summary>
     public void SetAudioActive(bool active) => _audioActive = active;
 
-    /// <summary>Mute or unmute output. Takes effect immediately; decoding continues.</summary>
+    /// <summary>Mute or unmute output. Takes effect immediately; a muted stream decodes no audio.</summary>
     public void SetMuted(bool muted)
     {
         if (muted && !_audioMuted) _audioFlush = true; // drop what's queued
@@ -218,7 +244,7 @@ public sealed class VideoStreamClient : IDisposable
                     _url = url;
                     if (onPreviousSessionEnded != null)
                         _handoffs.Add((_latestGen, onPreviousSessionEnded));
-                    Volatile.Write(ref _switchDeadlineTicks, (DateTime.UtcNow + SwitchGrace).Ticks);
+                    Volatile.Write(ref _switchDeadlineTicks, (Clock.GetUtcNow() + SwitchGrace).UtcTicks);
                     StartSessionThreadLocked(url);
                 }
                 else
@@ -231,6 +257,7 @@ public sealed class VideoStreamClient : IDisposable
                 _threads.Clear();
                 _url = url;
                 _stop = false;
+                LastError = null; // about the stream before
                 _wake.Reset();
                 StartSessionThreadLocked(url);
                 fireNow = onPreviousSessionEnded; // no previous session
@@ -254,12 +281,21 @@ public sealed class VideoStreamClient : IDisposable
     /// audio write must not stall them. The thread exits on its own (the
     /// interrupt callback aborts blocking I/O); <see cref="Dispose"/> waits.
     /// </summary>
-    public void Stop()
+    public void Stop() => Stop(VideoState.Idle);
+
+    /// <summary>
+    /// Like <see cref="Stop()"/>, for a stream that starts again by itself once
+    /// its console answers (after sleep): it counts as connecting meanwhile, so
+    /// its tile keeps the last picture and says that it waits.
+    /// </summary>
+    public void Hold() => Stop(VideoState.Connecting);
+
+    private void Stop(VideoState then)
     {
         ClearPlaceholder(); // a snapshot belongs to the session it bridged
         lock (_ctrlLock) _stop = true;
         _wake.Set();
-        SetState(VideoState.Idle);
+        SetState(then);
     }
 
     /// <summary>
@@ -390,16 +426,45 @@ public sealed class VideoStreamClient : IDisposable
     {
         if (gen < _paintGen) return true;
         if (gen == _latestGen) return false;
-        return DateTime.UtcNow.Ticks > Volatile.Read(ref _switchDeadlineTicks);
+        return Clock.GetUtcNow().UtcTicks >= Volatile.Read(ref _switchDeadlineTicks);
+    }
+
+    /// <summary>
+    /// Whether this session's troubles are the tile's: not while an older one
+    /// still shows a picture that this one is only meant to take over.
+    /// </summary>
+    private bool SpeaksForStream(int gen)
+    {
+        if (gen == _paintGen) return true;
+        lock (_ctrlLock) return !_threads.Any(t => t.Gen < gen);
+    }
+
+    /// <summary>
+    /// The picture is gone and the client tries again. With a reason to show,
+    /// that stays until a frame arrives: a message that came and went with
+    /// every attempt couldn't be read.
+    /// </summary>
+    private void ReportReconnecting()
+        => SetSessionState(LastError != null ? VideoState.Failed : VideoState.Connecting);
+
+    private void ShowFailure(int gen, string reason)
+    {
+        if (!SpeaksForStream(gen)) return;
+        LastError = reason;
+        SetSessionState(VideoState.Failed);
     }
 
     /// <summary>Fires handoff actions whose sessions have all ended (see <see cref="_handoffs"/>).</summary>
     private void OnSessionThreadExit(int gen)
     {
         var fire = new List<Action>();
+        bool leftWithoutPicture;
         lock (_ctrlLock)
         {
-            _threads.RemoveAll(t => t.Gen == gen);
+            var wasRunning = _threads.RemoveAll(t => t.Gen == gen) > 0;
+            // The switch grace ran out: what was on screen no longer moves, and
+            // the newer session has nothing to show yet.
+            leftWithoutPicture = wasRunning && gen == _paintGen && _threads.Count > 0;
             for (var i = _handoffs.Count - 1; i >= 0; i--)
             {
                 var (ceiling, done) = _handoffs[i];
@@ -408,6 +473,7 @@ public sealed class VideoStreamClient : IDisposable
                 _handoffs.RemoveAt(i);
             }
         }
+        if (leftWithoutPicture) ReportReconnecting();
         foreach (var done in fire) done();
     }
 
@@ -415,33 +481,39 @@ public sealed class VideoStreamClient : IDisposable
     {
         try
         {
-            var backoff = TimeSpan.FromMilliseconds(500);
-            var openFailures = 0;
+            var backoff = BackoffInitial;
+            var fruitless = 0;
             while (!_stop && !Superseded(gen))
             {
-                SetState(HasFrame ? State : VideoState.Connecting);
-                var ok = false;
-                t_openFailed = false;
-                try { ok = SessionOverride?.Invoke(url) ?? RunSession(url, gen); }
+                if (SpeaksForStream(gen)) ReportReconnecting();
+                var session = new StreamSession(gen, Clock, () => Recovered?.Invoke());
+                t_session = session;
+                try { _ = SessionOverride?.Invoke(url) ?? RunSession(url, session); }
                 catch (Exception ex) { Log.Line($"[Video] session error: {ex.Message}"); }
 
                 if (_stop || Superseded(gen)) break;
-                // Only a URL the controller no longer answers counts — a session
-                // that opened and later broke is a network hiccup, not a lost
-                // allocation. A switch target that never opened counts too.
-                openFailures = t_openFailed ? openFailures + 1 : 0;
-                if (openFailures > 0 && openFailures % OpenFailuresBeforeAllocationLost == 0 && gen == _latestGen)
+                // A switch target that never showed anything counts too.
+                fruitless = session.WasFruitless ? fruitless + 1 : 0;
+                if (fruitless > 0 && fruitless % FailuresBeforeAllocationLost == 0 && gen == _latestGen)
                     AllocationLost?.Invoke();
-                // Broken stream: retry with backoff (keeping the last frame on
-                // screen). Only the painting session flips the UI to Connecting —
-                // a warming-up switch target must not spinner over a live picture.
-                if (gen == _paintGen) SetState(VideoState.Connecting);
+                // Retry with backoff, keeping the last frame on screen.
+                if (session.WentSilent)
+                {
+                    Log.Line($"[Video] no video for {StreamSession.SilenceLimit.TotalSeconds:0}s; reconnecting");
+                    ShowFailure(gen, SilentMessage);
+                }
+                else if (SpeaksForStream(gen)) ReportReconnecting();
+                // However the session ended: a camera that closes its stream
+                // again and again is no better than one that breaks it. Only a
+                // stream that worked for a while starts over at the short wait.
+                if (session.IsProven) backoff = BackoffInitial;
                 // Interruptible: Stop() sets _wake so the thread exits at once,
                 // and a session superseded by a quality switch leaves within a
                 // slice instead of sleeping out its backoff — the coordinator's
                 // release of the old allocation waits for that exit.
-                WaitUnlessSuperseded(ok ? TimeSpan.FromMilliseconds(500) : backoff, gen);
-                if (!ok) backoff = TimeSpan.FromTicks(Math.Min(backoff.Ticks * 2, TimeSpan.FromSeconds(5).Ticks));
+                if (WaitOverride is { } wait) wait(backoff);
+                else WaitUnlessSuperseded(backoff, gen);
+                backoff = TimeSpan.FromTicks(Math.Min(backoff.Ticks * 2, BackoffMax.Ticks));
             }
         }
         finally
@@ -504,14 +576,16 @@ public sealed class VideoStreamClient : IDisposable
     }
 
     /// <summary>One demux/decode session. Returns true when it ended cleanly (EOF).</summary>
-    private unsafe bool RunSession(string url, int gen)
+    private unsafe bool RunSession(string url, StreamSession session)
     {
+        var gen = session.Generation;
         AVFormatContext* fmt = ffmpeg.avformat_alloc_context();
         if (fmt == null) return false;
 
         // Abort blocking I/O on stop/supersession — without this a dead controller
-        // connection would hang the thread for the full socket timeout.
-        var interrupt = new AVIOInterruptCB_callback(_ => _stop || Superseded(gen) ? 1 : 0);
+        // connection would hang the thread for the full socket timeout — and when
+        // the video stays away.
+        var interrupt = new AVIOInterruptCB_callback(_ => _stop || Superseded(gen) || session.CheckSilence() ? 1 : 0);
         fmt->interrupt_callback.callback = interrupt;
 
         AVCodecContext* codec = null;
@@ -539,7 +613,7 @@ public sealed class VideoStreamClient : IDisposable
             ffmpeg.av_dict_free(&opts);
             if (rc < 0)
             {
-                t_openFailed = !_stop && !Superseded(gen); // an interrupted open isn't the URL's fault
+                session.OpenFailed = !_stop && !Superseded(gen); // an interrupted open isn't the URL's fault
                 return LogAv("open_input", rc);
             }
 
@@ -553,8 +627,7 @@ public sealed class VideoStreamClient : IDisposable
                 // Audio-only stream: keep retrying with backoff (the camera may
                 // be restarted meanwhile) but tell the tile why it's not playing
                 // instead of leaving the spinner up.
-                LastError = NoVideoTrackMessage;
-                SetState(VideoState.Failed);
+                ShowFailure(gen, NoVideoTrackMessage);
                 return LogAv("find_best_stream (no video track)", vs);
             }
 
@@ -722,11 +795,7 @@ public sealed class VideoStreamClient : IDisposable
                     ffmpeg.av_frame_unref(frm);
                     if (!published) return; // outpainted by a newer session: stop draining
 
-                    // First frame → Playing immediately (macOS DisplayImmediately parity).
-                    LastError = null;
-                    ClearPlaceholder();
-                    if (State != VideoState.Playing) SetState(VideoState.Playing);
-                    FrameReady?.Invoke();
+                    OnPicture(session);
                 }
             }
 
@@ -747,7 +816,9 @@ public sealed class VideoStreamClient : IDisposable
                 }
             }
 
-            while (!_stop && !Superseded(gen))
+            // The sound of a stream without video keeps av_read_frame returning,
+            // which the interrupt callback alone need not notice.
+            while (!_stop && !Superseded(gen) && !session.CheckSilence())
             {
                 // Audio routing changed: tear the sink down when released so an
                 // unfocused stream costs nothing, flush on mute.
@@ -761,13 +832,15 @@ public sealed class VideoStreamClient : IDisposable
                 if (audioCodec != null && packet->stream_index == audioIdx)
                 {
                     // Audio follows the painting session only — a warming-up
-                    // switch target must not double the soundtrack.
-                    if (_audioActive && gen == _paintGen)
+                    // switch target must not double the soundtrack. Muted, it
+                    // isn't worth decoding, nor an audio device of its own.
+                    if (_audioActive && !_audioMuted && gen == _paintGen)
                         DecodeAudio(audioCodec, packet, audioFrame, ref swr, ref sink, ref pcm);
                     ffmpeg.av_packet_unref(packet);
                     continue;
                 }
                 if (packet->stream_index != vs) { ffmpeg.av_packet_unref(packet); continue; }
+                session.VideoArrived();
                 var isKeyframe = (packet->flags & ffmpeg.AV_PKT_FLAG_KEY) != 0;
 
                 // Keep-alive grace: buffer instead of decode while the panel is
@@ -848,6 +921,31 @@ public sealed class VideoStreamClient : IDisposable
         }
     }
 
+    /// <summary>First frame → Playing immediately (macOS DisplayImmediately parity).</summary>
+    private void OnPicture(StreamSession session)
+    {
+        session.PictureShown();
+        LastError = null;
+        ClearPlaceholder();
+        if (State != VideoState.Playing) SetSessionState(VideoState.Playing);
+        FrameReady?.Invoke();
+    }
+
+    /// <summary>Test hook: the calling session decoded a (1×1) frame. False once a newer one paints.</summary>
+    internal bool PaintForTest()
+    {
+        var session = CurrentSession;
+        lock (_frameLock)
+        {
+            if (session.Generation < _paintGen) return false;
+            _paintGen = session.Generation;
+            (_frame, _width, _height, _stride) = (new byte[4], 1, 1, 4);
+            _seq++;
+        }
+        OnPicture(session);
+        return true;
+    }
+
     /// <summary>
     /// Decode one audio packet and queue the PCM on the sink. The resampler and
     /// sink are created lazily from the first decoded frame's real parameters
@@ -890,18 +988,21 @@ public sealed class VideoStreamClient : IDisposable
                 var outPlane = dst;
                 var got = ffmpeg.swr_convert(swr, &outPlane, maxSamples,
                     frame->extended_data, frame->nb_samples);
-                if (got > 0 && !_audioMuted) sink?.Write(pcm, got * outChannels * 2);
+                if (got > 0) sink?.Write(pcm, got * outChannels * 2);
             }
             ffmpeg.av_frame_unref(frame);
         }
     }
 
+    /// <summary>Opens the audio output (tests listen in instead).</summary>
+    internal Func<int, int, IAudioSink?> SinkFactory { get; init; } = AudioSink.Create;
+
     private unsafe IAudioSink? CreateSink(AVCodecContext* codec, int sampleRate, int channels)
     {
-        var sink = AudioSink.Create(sampleRate, channels);
+        var sink = SinkFactory(sampleRate, channels);
         if (sink != null)
             Log.Line($"[Audio] {ffmpeg.avcodec_get_name(codec->codec_id)} " +
-                     $"{sampleRate}Hz {channels}ch → sink started (muted={_audioMuted})");
+                     $"{sampleRate}Hz {channels}ch → sink started");
         return sink;
     }
 
@@ -930,5 +1031,11 @@ public sealed class VideoStreamClient : IDisposable
         if (State == s) return;
         State = s;
         StateChanged?.Invoke(s);
+    }
+
+    /// <summary>From a decode thread, which may notice late that the stream was stopped.</summary>
+    private void SetSessionState(VideoState s)
+    {
+        if (!_stop) SetState(s);
     }
 }

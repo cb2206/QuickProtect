@@ -34,18 +34,20 @@ internal sealed class ViewModelHarness : IDisposable
     /// without opening FFmpeg. Bodies in <see cref="UiThread.Run"/> run one at a
     /// time, so no other test sees it.
     /// </summary>
-    public static IDisposable StreamsFrom(IStreamAllocator allocator) => new StreamsOverride(allocator);
+    /// <param name="newClient">Makes each stream's client; sessions just end when null.</param>
+    /// <param name="isHeld">See <see cref="VideoStreamCoordinator.IsHeld"/>.</param>
+    public static StreamsOverride StreamsFrom(IStreamAllocator allocator, Func<VideoStreamClient>? newClient = null,
+                                              Func<Camera, bool>? isHeld = null)
+        => new(allocator, newClient ?? (static () => new VideoStreamClient { SessionOverride = static _ => false }), isHeld ?? (static _ => false));
 
-    private sealed class StreamsOverride : IDisposable
+    public sealed class StreamsOverride : IDisposable
     {
         private readonly VideoStreamCoordinator _coordinator;
+        public VideoStreamCoordinator Coordinator => _coordinator;
 
-        public StreamsOverride(IStreamAllocator allocator)
+        public StreamsOverride(IStreamAllocator allocator, Func<VideoStreamClient> newClient, Func<Camera, bool> isHeld)
         {
-            _coordinator = new VideoStreamCoordinator(allocator)
-            {
-                ClientFactory = static () => new VideoStreamClient { SessionOverride = static _ => false }
-            };
+            _coordinator = new VideoStreamCoordinator(allocator) { ClientFactory = newClient, IsHeld = isHeld };
             CameraTileViewModel.Streams = () => _coordinator;
         }
 

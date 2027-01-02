@@ -50,6 +50,18 @@
           <ProgressBar IsIndeterminate="True" Width="50" Height="4"
                        HorizontalAlignment="Center" VerticalAlignment="Center"
                        IsVisible="{Binding IsLoading}" />
+          <!-- The stream is gone: its last picture must not pass for live. -->
+          <Panel IsVisible="{Binding ShowsStill}" IsHitTestVisible="False">
+            <Border Background="#40000000" />
+            <ProgressBar IsIndeterminate="True" Width="28" Height="3" Margin="8"
+                         HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding ShowsStillSpinner}" />
+          </Panel>
+          <Border IsVisible="{Binding StreamFailure, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                  Background="#B3000000" CornerRadius="6" Padding="9,6" Margin="10" IsHitTestVisible="False"
+                  HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock Text="{Binding StreamFailure}" Foreground="{DynamicResource QpTextPrimary}" FontSize="11"
+                       TextAlignment="Center" TextWrapping="Wrap" MaxWidth="320" />
+          </Border>
           <!-- The controller's certificate changed: the stream can't connect
                until the user trusts the new key (shown from code-behind). -->
           <Border Name="CertificateOverlay" IsVisible="False" Background="#99000000">
