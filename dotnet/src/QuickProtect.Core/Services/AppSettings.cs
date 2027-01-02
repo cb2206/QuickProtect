@@ -35,6 +35,7 @@ public sealed partial class AppSettings : INotifyPropertyChanged
         _shapePanelToGrid = _prefs.GetBool(Keys.ShapePanelToGrid) ?? true;
         _highlightActivity = _prefs.GetBool(Keys.HighlightActivity) ?? true;
         _wallMonitorDisplay = _prefs.GetString(Keys.WallMonitorDisplay);
+        _browserTarget = BrowserTargetExtensions.FromRawValue(_prefs.GetString(Keys.BrowserTarget));
         _defaultStreamQuality = StreamQualityExtensions.FromRawValue(_prefs.GetString(Keys.DefaultStreamQuality)) ?? StreamQuality.Auto;
         _appearance = (AppearanceMode)(_prefs.GetInt(Keys.Appearance) ?? 0);
         _accentColorHex = _prefs.GetString(Keys.AccentColorHex) ?? "0a84ff";
@@ -106,7 +107,8 @@ public sealed partial class AppSettings : INotifyPropertyChanged
         var stored = _prefs.GetJson<List<Dictionary<string, string>>>(Keys.Sites) ?? new();
         var list = stored
             .Where(e => e.ContainsKey("id"))
-            .Select(e => MakeSite(e["id"], e.GetValueOrDefault("name") ?? "", e.GetValueOrDefault("address") ?? ""))
+            .Select(e => MakeSite(e["id"], e.GetValueOrDefault("name") ?? "", e.GetValueOrDefault("address") ?? "",
+                e.GetValueOrDefault("consoleID") is { } consoleId ? UnifiPortal.Link(consoleId) : ""))
             .ToList();
         if (list.Count == 0)
         {
@@ -121,9 +123,9 @@ public sealed partial class AppSettings : INotifyPropertyChanged
         return list;
     }
 
-    private ControllerSite MakeSite(string id, string name, string address)
+    private ControllerSite MakeSite(string id, string name, string address, string consoleLink = "")
     {
-        var site = new ControllerSite(id, name, address, _secrets,
+        var site = new ControllerSite(id, name, address, consoleLink, _secrets,
             LoadSecret(ControllerSite.Account(Keys.ApiKey, id)),
             LoadSecret(ControllerSite.Account(Keys.Username, id)),
             LoadSecret(ControllerSite.Account(Keys.Password, id)));
@@ -140,6 +142,30 @@ public sealed partial class AppSettings : INotifyPropertyChanged
         _prefs.SetJson(Keys.Sites, _sites.Select(s => s.ListEntry()).ToList());
         if (_sites.FirstOrDefault(s => s.Id == ControllerSite.LegacyId) is { } legacy)
             _prefs.SetString(Keys.IpAddress, legacy.IpAddress);
+    }
+
+    // MARK: - Links into the Protect web UI
+
+    private BrowserTarget _browserTarget;
+    /// <summary>Whether links into the Protect web UI open at the console's local address
+    /// (default) or at unifi.ui.com (see <see cref="ProtectUrl"/>).</summary>
+    public BrowserTarget BrowserTarget
+    {
+        get => _browserTarget;
+        set { _browserTarget = value; _prefs.SetString(Keys.BrowserTarget, value.RawValue()); Raise(); }
+    }
+
+    /// <summary>
+    /// The browser link to <paramref name="page"/> on <paramref name="site"/>,
+    /// following <see cref="BrowserTarget"/>. A site without a console link uses
+    /// its local address; null if it has none. Every link into the web UI comes
+    /// from here.
+    /// </summary>
+    public string? ProtectUrl(ProtectWebPage page, ControllerSite site)
+    {
+        if (BrowserTarget == BrowserTarget.UnifiPortal && site.ConsoleId is { } consoleId)
+            return $"{UnifiPortal.Link(consoleId)}/{page.Path}";
+        return ControllerAddress.Parse(site.IpAddress) is { } address ? $"{address.HttpsBase}/{page.Path}" : null;
     }
 
     // MARK: Profile seeding for a newly added site
@@ -668,6 +694,10 @@ public sealed partial class AppSettings : INotifyPropertyChanged
     private Dictionary<string, Dictionary<string, double>> PinnedRaw()
         => _prefs.GetJson<Dictionary<string, Dictionary<string, double>>>(Keys.PinnedCameras) ?? new();
 
+    /// <summary>Where each camera's window was when it was last unpinned.</summary>
+    private Dictionary<string, Dictionary<string, double>> PinnedLastFrames()
+        => _prefs.GetJson<Dictionary<string, Dictionary<string, double>>>(Keys.PinnedLastFrames) ?? new();
+
     public IReadOnlyList<PinnedCameraState> PinnedCameras()
         => PinnedRaw().Select(kv =>
         {
@@ -681,12 +711,14 @@ public sealed partial class AppSettings : INotifyPropertyChanged
 
     public bool IsPinned(string id) => PinnedRaw().ContainsKey(id);
 
+    /// <param name="frame">Without one the window reopens where it was when the
+    /// camera was last unpinned; a camera never pinned before has no frame yet.</param>
     public void SetPinned(string id, (double x, double y, double w, double h)? frame = null)
     {
         var all = PinnedRaw();
         all[id] = frame is { } f
             ? new() { ["x"] = f.x, ["y"] = f.y, ["w"] = f.w, ["h"] = f.h }
-            : new();
+            : PinnedLastFrames().GetValueOrDefault(id) ?? new();
         _prefs.SetJson(Keys.PinnedCameras, all);
         Raise(nameof(PinnedCameras));
     }
@@ -694,8 +726,14 @@ public sealed partial class AppSettings : INotifyPropertyChanged
     public void RemovePinned(string id)
     {
         var all = PinnedRaw();
-        if (!all.Remove(id)) return;
+        if (!all.Remove(id, out var removed)) return;
         _prefs.SetJson(Keys.PinnedCameras, all);
+        if (removed.Count > 0)
+        {
+            var last = PinnedLastFrames();
+            last[id] = removed;
+            _prefs.SetJson(Keys.PinnedLastFrames, last);
+        }
         Raise(nameof(PinnedCameras));
     }
 
@@ -798,6 +836,7 @@ public sealed partial class AppSettings : INotifyPropertyChanged
         public const string KeepPanelOpen = "unifi.keepPanelOpen";
         public const string ShapePanelToGrid = "unifi.shapePanelToGrid";
         public const string HighlightActivity = "unifi.highlightActivity";
+        public const string BrowserTarget = "unifi.browserTarget";
         public const string WallMonitorDisplay = "unifi.wallMonitorDisplay";
         public const string HiddenCameras = "unifi.hiddenCameras";
         public const string Profiles = "unifi.profiles";
@@ -825,6 +864,7 @@ public sealed partial class AppSettings : INotifyPropertyChanged
         public const string SecondaryLensPip = "unifi.secondaryLensPip";
         public const string SecondaryLensPipGrid = "unifi.secondaryLensPipGrid";
         public const string PinnedCameras = "unifi.pinnedCameras";
+        public const string PinnedLastFrames = "unifi.pinnedLastFrames";
         public const string Sites = "unifi.sites";
         public const string SeededSites = "unifi.seededSites";
     }
