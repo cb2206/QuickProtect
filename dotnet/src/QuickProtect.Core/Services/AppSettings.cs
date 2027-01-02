@@ -361,6 +361,34 @@ public sealed class AppSettings : INotifyPropertyChanged
     public void SetPanelPosition(int x, int y)
         => _prefs.SetJson(Keys.PanelPosition, new Dictionary<string, int> { ["x"] = x, ["y"] = y });
 
+    /// <summary>
+    /// Where the user last left the panel on that display, for Hyprland's overlay
+    /// mode, which opens it on the focused one. Kept in pixels from the display's
+    /// own corner (<paramref name="bounds"/>): where that is among the other
+    /// displays changes as they come and go. The single position from before
+    /// counts for the display it is on, until there is one kept this way.
+    /// </summary>
+    public (int X, int Y)? PanelPositionOn(string display, GridRect bounds)
+    {
+        var all = PanelPositions();
+        if (all.TryGetValue(display, out var p) && p.TryGetValue("x", out var x) && p.TryGetValue("y", out var y))
+            return ((int)bounds.X + x, (int)bounds.Y + y);
+        if (all.Count > 0 || PanelPosition() is not { } old
+            || old.X < bounds.X || old.X >= bounds.Right || old.Y < bounds.Y || old.Y >= bounds.Bottom) return null;
+        SetPanelPositionOn(display, bounds, old.X, old.Y);
+        return old;
+    }
+
+    public void SetPanelPositionOn(string display, GridRect bounds, int x, int y)
+    {
+        var all = PanelPositions();
+        all[display] = new() { ["x"] = x - (int)bounds.X, ["y"] = y - (int)bounds.Y };
+        _prefs.SetJson(Keys.PanelPositions, all);
+    }
+
+    private Dictionary<string, Dictionary<string, int>> PanelPositions()
+        => _prefs.GetJson<Dictionary<string, Dictionary<string, int>>>(Keys.PanelPositions) ?? new();
+
     // MARK: - Stream quality (global + per-camera)
 
     private StreamQuality _defaultStreamQuality;
@@ -810,6 +838,7 @@ public sealed class AppSettings : INotifyPropertyChanged
         public const string AutoStartPromptShown = "unifi.autoStartPromptShown";
         public const string PanelSize = "unifi.panelSize";
         public const string PanelPosition = "unifi.panelPosition";
+        public const string PanelPositions = "unifi.panelPositions";
         public const string Appearance = "unifi.appearance";
         public const string AccentColorHex = "unifi.accentColorHex";
         public const string Language = "unifi.language";

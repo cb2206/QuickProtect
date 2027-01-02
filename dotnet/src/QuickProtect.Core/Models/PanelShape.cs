@@ -14,6 +14,10 @@ public static class PanelShape
         return new GridSize(Math.Min(width, 1400), Math.Min(height, 900));
     }
 
+    /// <summary>No larger than <paramref name="room"/>; the proportions may change.</summary>
+    public static GridSize Within(GridSize size, GridSize room)
+        => new(Math.Min(size.Width, room.Width), Math.Min(size.Height, room.Height));
+
     /// <summary>
     /// Repeats <paramref name="shape"/> until it stops changing the size. In the
     /// smaller panel another arrangement can be the best one, which would leave

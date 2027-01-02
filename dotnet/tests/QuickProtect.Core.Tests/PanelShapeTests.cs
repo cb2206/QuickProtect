@@ -105,4 +105,14 @@ public class PanelShapeTests
         // Moved, not resized.
         Assert.Equal(PanelShape.SizeChange.None, Compare(shaped, byHand: true));
     }
+
+    /// <summary>The overlay opens on whichever display has the focus, a small one too.</summary>
+    [Theory]
+    [InlineData(968, 668, 960, 520, 960, 520)]
+    [InlineData(968, 400, 960, 520, 960, 400)]
+    [InlineData(600, 400, 960, 520, 600, 400)]
+    public void Panel_is_no_larger_than_the_room_its_display_has(double w, double h, double roomW, double roomH, double fitW, double fitH)
+    {
+        Assert.Equal(new GridSize(fitW, fitH), PanelShape.Within(new GridSize(w, h), new GridSize(roomW, roomH)));
+    }
 }

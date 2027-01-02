@@ -35,6 +35,8 @@ public partial class MainWindow
     private double _chromeHeight = 53;
     /// <summary>Where the overlay was centered; it recenters while it is still there.</summary>
     private PixelPoint? _centeredAt;
+    /// <summary>The display the overlay's size was last worked out for.</summary>
+    private string? _shapedOn;
     private DispatcherTimer? _shapeTimer;
     /// <summary>Windows only: a drag it runs itself. Nothing takes or saves a size meanwhile.</summary>
     private readonly WindowsSizeMove _sizeMove = new();
@@ -100,7 +102,9 @@ public partial class MainWindow
             if (!_profileSwitched) return;
         }
         _profileSwitched = false;
-        var target = vm.IsFocusMode ? _requested : ShapedSize();
+        var screen = Screens.ScreenFromWindow(this);
+        _shapedOn = screen?.DisplayName;
+        var target = vm.IsFocusMode ? RequestedOn(screen) : ShapedSize(screen);
         // The window manager won't have this size (a tiled window): asking
         // again would go on forever.
         if (refused && Same(target, _applied)) return;
@@ -112,7 +116,23 @@ public partial class MainWindow
                   new Rect(position.X, position.Y, target.Width, target.Height));
     }
 
-    private GridSize ShapedSize() => Vm?.ShapedPanelSize(_requested, _chromeHeight, MinimumPanelSize) ?? _requested;
+    private GridSize ShapedSize(Avalonia.Platform.Screen? screen)
+    {
+        var requested = RequestedOn(screen);
+        return Vm?.ShapedPanelSize(requested, _chromeHeight, MinimumPanelSize) ?? requested;
+    }
+
+    /// <summary>
+    /// The user's size, as far as this display has room for it. The overlay opens
+    /// on any of them, and past the edge it would show on the next one. Only for
+    /// now: the size that is saved stays the user's.
+    /// </summary>
+    private GridSize RequestedOn(Avalonia.Platform.Screen? screen)
+    {
+        if (!IsOverlay || screen == null) return _requested;
+        var area = OverlayArea(screen);
+        return PanelShape.Within(_requested, new GridSize(area.Width / screen.Scaling, area.Height / screen.Scaling));
+    }
 
     /// <summary>The button is still down, however long the pointer rests.</summary>
     private bool UserIsResizing => Grips.IsResizing || _sizeMove.IsUnderWay;
@@ -178,7 +198,15 @@ public partial class MainWindow
     private void ShapeBeforeShowing()
     {
         if (WindowState != WindowState.Normal) return;
-        SetSize(ShapedSize());
+        var screen = IsOverlay ? OpeningScreen(Hyprland.FocusedMonitor()) : null;
+        _shapedOn = screen?.DisplayName;
+        SetSize(ShapedSize(screen));
+    }
+
+    /// <summary>The overlay was moved to another display by hand: once it rests there, it has to fit that one.</summary>
+    private void ShapeOnNewDisplay()
+    {
+        if (IsOverlay && IsVisible && Screens.ScreenFromWindow(this)?.DisplayName != _shapedOn) ScheduleShape(ForeignResizeDelay);
     }
 
     private void SaveGeometry()
@@ -188,8 +216,10 @@ public partial class MainWindow
         var normal = WindowState == WindowState.Normal && !PanelIsMoving && !_sizeMove.IsUnderWay && !_returningToNormal && Vm is not { IsWallMonitor: true };
         if (normal) TakeUserSize();
         AppSettings.Shared.SetPanelSize(_requested.Width, _requested.Height);
-        if (KeepsOpen && normal && (!IsOverlay || IsUsersPosition(Position, expected: _placedAt, putAt: _putAt)))
-            AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);
+        if (!KeepsOpen || !normal || (IsOverlay && !IsUsersPosition(Position, expected: _placedAt, putAt: _putAt))) return;
+        AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);
+        if (IsOverlay && Screens.ScreenFromWindow(this) is { DisplayName: { } display } screen)
+            AppSettings.Shared.SetPanelPositionOn(display, BoundsOf(screen), Position.X, Position.Y);
     }
 
     /// <summary>

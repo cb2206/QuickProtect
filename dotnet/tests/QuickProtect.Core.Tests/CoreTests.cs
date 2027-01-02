@@ -400,6 +400,44 @@ public class AppSettingsTests
         Assert.Equal((-1200, 64), s.PanelPosition());
     }
 
+    private static readonly GridRect Laptop = new(0, 0, 3024, 1964);
+    private static readonly GridRect Remote = new(3024, 0, 1920, 1080);
+
+    [Fact]
+    public void Each_display_keeps_its_own_panel_position()
+    {
+        var s = New();
+        Assert.Null(s.PanelPositionOn("eDP-1", Laptop));
+        s.SetPanelPositionOn("eDP-1", Laptop, 200, 300);
+        s.SetPanelPositionOn("HEADLESS-1", Remote, 3124, 50);
+        Assert.Equal((200, 300), s.PanelPositionOn("eDP-1", Laptop));
+        Assert.Equal((3124, 50), s.PanelPositionOn("HEADLESS-1", Remote));
+        Assert.Null(s.PanelPositionOn("DP-3", Laptop));
+    }
+
+    [Fact]
+    public void Panel_position_moves_along_with_its_display()
+    {
+        var s = New();
+        s.SetPanelPositionOn("eDP-1", Laptop, 200, 300);
+        // Another display now comes first.
+        Assert.Equal((2120, 300), s.PanelPositionOn("eDP-1", Laptop with { X = 1920 }));
+    }
+
+    [Fact]
+    public void The_single_panel_position_from_before_counts_for_the_display_it_is_on()
+    {
+        var s = New();
+        s.SetPanelPosition(3520, 266);
+        Assert.Null(s.PanelPositionOn("eDP-1", Laptop));
+        Assert.Equal((3520, 266), s.PanelPositionOn("HEADLESS-1", Remote));
+        // It is kept there, whatever is saved later for another one.
+        s.SetPanelPositionOn("eDP-1", Laptop, 200, 300);
+        s.SetPanelPosition(200, 300);
+        Assert.Equal((3520, 266), s.PanelPositionOn("HEADLESS-1", Remote));
+        Assert.Null(s.PanelPositionOn("DP-3", Laptop));
+    }
+
     [Fact]
     public void Per_camera_quality_override_falls_back_to_default()
     {

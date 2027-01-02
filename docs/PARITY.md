@@ -355,16 +355,22 @@ Both platforms still need:
     (`X11PlatformOptions.OverlayPopups`): a separate popup window reaching
     past the panel lost focus to the window beneath once the pointer crossed
     onto it, which dismissed the menu and ended with Hyprland closing the panel.
-  - position: the panel reopens where it was last left (screen pixels, pulled
-    back onto its screen, centered if that monitor is gone), also when another
-    display has the focus: Hyprland maps a new window on the focused display, so
-    the panel's own display gets the focus first (`Hyprland.FocusMonitor`).
-    That takes the pointer there too, and both stay there after closing. If the
-    window still ends up elsewhere, it is moved over IPC
-    (`MainWindow.BringToDisplay`). The spot is saved on hide only once the user
-    has moved or resized the panel: until then it opens centered on the focused
-    display, and one pulled back from an edge, or centered because its display
-    is gone, keeps the spot it was left at.
+  - position: the panel opens on the display that has the focus, the one the
+    user is at, and where it was last left *there*; centered on a display it
+    was never arranged on. One display can be out of sight (a virtual one for
+    remote access), so a place on another one doesn't count. Places are kept
+    per display name and from that display's own corner, because its origin
+    shifts as others come and go (`AppSettings.PanelPositionOn`). If the focus
+    moves on before the window is mapped, it is moved over IPC
+    (`MainWindow.BringToDisplay`). A place is saved on hide only once the user
+    has moved or resized the panel; one pulled back from an edge keeps the spot
+    it was left at.
+  - open on another display than the focused one: the tray icon, the hotkey and
+    starting the app again bring the panel over instead of closing it unseen;
+    the next click closes it. Fullscreen and the wall monitor stay where they are.
+  - size: never larger than the free area of the display it is on, or the rest
+    would show on the next one. The size the user chose is kept and comes back
+    on a display with room for it.
   - resizing: Hyprland ignores an XWayland client's `_NET_WM_MOVERESIZE`, so
     the edge grips run the drag themselves — pointer from Hyprland's
     `cursorpos`, frame applied as ordinary size/position requests (which it
