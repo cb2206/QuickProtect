@@ -70,7 +70,7 @@ public static class PanelShape
 
     /// <summary>
     /// Equal but for rounding. Hyprland rounds a window's place and its size to
-    /// logical pixels, so at 125 % it comes back up to two real ones off.
+    /// logical pixels; at 125 % it comes back up to 1.6 units off.
     /// </summary>
     public static bool Same(GridSize a, GridSize b)
         => Math.Abs(a.Width - b.Width) <= 2 && Math.Abs(a.Height - b.Height) <= 2;

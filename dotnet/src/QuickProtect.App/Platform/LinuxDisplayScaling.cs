@@ -23,9 +23,8 @@ namespace QuickProtect.App.Platform;
 /// Translating GDK_SCALE into Avalonia's own variable before the platform
 /// initializes closes that gap. GTK only honors whole-number GDK_SCALE values,
 /// so a fractional monitor scale (1.25, 1.6) reaches us rounded — exactly the
-/// size those GTK neighbours render at. Anyone who wants the fractional value
-/// can set <c>AVALONIA_GLOBAL_SCALE_FACTOR</c> themselves; an explicit setting
-/// always wins.
+/// size those GTK neighbours render at. An explicit
+/// <c>AVALONIA_GLOBAL_SCALE_FACTOR</c> always wins, for all displays.
 ///
 /// One number can't suit two displays, though: what is right at 200 % is far too
 /// large beside it at 125 %. Hyprland tells the scale of each display, and the
@@ -76,9 +75,10 @@ internal static class LinuxDisplayScaling
     internal static string? ScreenFactors(double global, IReadOnlyList<Hyprland.Monitor> monitors)
     {
         if (monitors.All(m => m.Scale <= 1)) return null;
-        return string.Join(';', monitors
+        var factors = string.Join(';', monitors
             .Where(m => m.Name.Length > 0 && m.Name.IndexOfAny(['=', ';']) < 0 && m.Scale > 0)
             .Select(m => string.Create(CultureInfo.InvariantCulture, $"{m.Name}={m.Scale / global}")));
+        return factors.Length > 0 ? factors : null;
     }
 
     /// <summary>

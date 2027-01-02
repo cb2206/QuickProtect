@@ -97,6 +97,8 @@ public class PanelShapeTests
         PanelShape.SizeChange Compare(GridSize size, bool byHand) => PanelShape.Compare(size, shaped, requested, byHand);
 
         Assert.Equal(PanelShape.SizeChange.None, Compare(new(809, 700), byHand: false));
+        // Hyprland's rounding at 125 %.
+        Assert.Equal(PanelShape.SizeChange.None, Compare(new(808, 701.6), byHand: false));
         Assert.Equal(PanelShape.SizeChange.Chosen, Compare(new(900, 700), byHand: false));
         // A tiled window: asking for the shape again would go on forever.
         Assert.Equal(PanelShape.SizeChange.WentBack, Compare(requested, byHand: false));

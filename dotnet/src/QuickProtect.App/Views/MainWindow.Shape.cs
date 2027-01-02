@@ -48,8 +48,8 @@ public partial class MainWindow
     private string? _shapedOn;
     /// <summary>The display X11 had it on then, which can be another one while it hangs over an edge.</summary>
     private string? _seenOn;
-    /// <summary>Where it was last asked to go because it was drawn for the wrong display; only once.</summary>
-    private PixelPoint? _pulledTo;
+    /// <summary>How often it was asked back because it was drawn for the wrong display. Hyprland moves nothing that is being dragged.</summary>
+    private int _pulls;
     private DispatcherTimer? _shapeTimer;
     /// <summary>Windows only: a drag it runs itself. Nothing takes or saves a size meanwhile.</summary>
     private readonly WindowsSizeMove _sizeMove = new();
@@ -119,16 +119,16 @@ public partial class MainWindow
             _applied = PanelShape.Scaled(_applied, _unitsPerLogical / unitsBefore);
         }
         _seenOn = Screens.ScreenFromWindow(this)?.DisplayName;
-        if (!IsDrawnForAnotherDisplay) _pulledTo = null;
-        else if (PulledIn(_applied) is var inside && inside != Position && inside != _pulledTo)
+        if (IsDrawnForAnotherDisplay)
         {
-            // The size that came with the scale is nobody's choice either.
+            // The size that came with the scale is nobody's choice either, and none set now would be right.
             _returningToNormal = true;
-            _pulledTo = inside;
-            Position = inside;
-            ScheduleShape(ShapeDelay);
+            if (++_pulls > 10) return; // the next move brings it here again
+            Position = PulledIn(_applied);
+            ScheduleShape(_pulls == 1 ? ShapeDelay : ForeignResizeDelay);
             return;
         }
+        _pulls = 0;
         var refused = TakeUserSize();
         var returning = _returningToNormal;
         _returningToNormal = false;
@@ -257,6 +257,8 @@ public partial class MainWindow
         var screen = IsOverlay ? OpeningScreen(Hyprland.FocusedMonitor()) : null;
         ShapeFor(screen);
         _seenOn = _shapedOn;
+        // Avalonia changes the scale once the window is there, and may bring back the size from before.
+        if (IsDrawnForAnotherDisplay) _returningToNormal = true;
         SetSize(ShapedSize(screen));
         // Closed before the last look at its size: otherwise the next size chosen by hand would be taken for that one.
         if (_returningToNormal) ScheduleShape(ShapeDelay);
@@ -279,7 +281,7 @@ public partial class MainWindow
     private void ShapeOnNewDisplay()
     {
         if (!IsOverlay || !IsVisible) return;
-        if (IsOnUnseenDisplay) ScheduleShape(ForeignResizeDelay);
+        if (IsOnUnseenDisplay || IsDrawnForAnotherDisplay) ScheduleShape(ForeignResizeDelay);
         // Its new size came first, and it is still being moved.
         else if (_shapeTimer is { IsEnabled: true } timer) ScheduleShape(timer.Interval);
     }

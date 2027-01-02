@@ -308,7 +308,9 @@ public partial class App : Application
             _settingsWindow = new SettingsWindow { DataContext = new SettingsViewModel(Hub, Settings, Trust, Updater) };
             _settingsWindow.Closing += (_, e) => { e.Cancel = true; _settingsWindow!.Hide(); };
         }
-        if (!_settingsWindow.IsVisible && MainWindow.MiddleOfFocusedDisplay(_settingsWindow) is { } middle)
+        // Hyprland opens a new window on the focused display, whatever place it asks for.
+        if (beside != null && Hyprland.IsRunning) Hyprland.FocusMonitor(beside.Id);
+        if (!_settingsWindow.IsVisible && MainWindow.MiddleOfDisplay(_settingsWindow, beside?.Id) is { } middle)
             _settingsWindow.Position = middle;
         _settingsWindow.Show();
         if (beside != null)

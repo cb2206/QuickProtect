@@ -120,6 +120,7 @@ public class DisplayScalingTests
     public void ADisplayThatCannotBeNamedIsLeftOut()
     {
         Assert.Equal("DP-1=1", LinuxDisplayScaling.ScreenFactors(2, [Display("", 2), Display("A;B=C", 2), Display("DP-1", 2)]));
+        Assert.Null(LinuxDisplayScaling.ScreenFactors(2, [Display("", 2)]));
     }
 
     private static Hyprland.Monitor Display(string name, double scale) => new(name, 1920, 1080, scale, 0, 0, 0, 0);

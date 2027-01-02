@@ -258,7 +258,7 @@ public partial class MainWindow : Window
         if (OpeningScreen(monitor) is not { } screen) return null;
         // As long as that spot is still on the screen, which may have another resolution by now.
         var size = new PixelSize((int)Math.Round(panel.Width * screen.Scaling), (int)Math.Round(panel.Height * screen.Scaling));
-        return SavedPositionOn(screen) is { } saved && RestorablePosition(saved, size, [screen.Bounds]) is { } restored
+        return SavedPositionOn(screen) is { } saved && RestorablePosition(saved, size, [ClearOfNeighbour(screen.Bounds, screen.Scaling)]) is { } restored
             ? (restored, false, screen.DisplayName)
             : (CenteredOn(screen, panel, monitor), true, screen.DisplayName);
     }
@@ -289,14 +289,17 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The middle of Hyprland's focused monitor, for another window about to open.
-    /// Hyprland would put it there too, but only after Avalonia has chosen the
-    /// scale to draw it at: that of the display it was on before, or the primary one.
+    /// Where another window goes before it opens on Hyprland: the middle of
+    /// <paramref name="display"/>, or of the focused monitor. Hyprland would put it
+    /// there too, but only after Avalonia has chosen the scale to draw it at: that
+    /// of the display it was on before. Null when it already is on that display.
     /// </summary>
-    internal static PixelPoint? MiddleOfFocusedDisplay(Window window)
+    internal static PixelPoint? MiddleOfDisplay(Window window, string? display = null)
     {
-        if (Hyprland.FocusedMonitor() is not { } monitor
-            || window.Screens.All.FirstOrDefault(s => s.DisplayName == monitor.Name) is not { } screen) return null;
+        if (Hyprland.Monitors().FirstOrDefault(m => display == null ? m.Focused : m.Name == display) is not { } monitor
+            || window.Screens.All.FirstOrDefault(s => s.DisplayName == monitor.Name) is not { } screen
+            || (window.Screens.ScreenFromPoint(window.Position)?.DisplayName == monitor.Name
+                && Math.Abs(window.RenderScaling - screen.Scaling) < 0.01 && window.Position != default)) return null;
         var (area, middle) = (OverlayArea(screen, monitor), CenteredOn(screen, new GridSize(window.Width, window.Height), monitor));
         return new PixelPoint(Math.Max(area.X, middle.X), Math.Max(area.Y, middle.Y));
     }
@@ -306,6 +309,17 @@ public partial class MainWindow : Window
         => Screens.All.FirstOrDefault(s => monitor != null && s.DisplayName == monitor.Name)
            ?? Screens.Primary ?? Screens.All.FirstOrDefault();
 
+    /// <summary>
+    /// Without the left edge: exactly there, a window counts for the X11 display before
+    /// it as well, and Avalonia draws it at the smaller scale of the two. One of
+    /// Hyprland's pixels, or its rounding would undo it.
+    /// </summary>
+    private static PixelRect ClearOfNeighbour(PixelRect area, double pixelsPerLogical)
+    {
+        var edge = (int)Math.Ceiling(pixelsPerLogical);
+        return new PixelRect(area.X + edge, area.Y, area.Width - edge, area.Height);
+    }
+
     /// <summary>The part of <paramref name="screen"/> the bar leaves free, in the screen's pixels.</summary>
     private static PixelRect OverlayArea(Avalonia.Platform.Screen screen, Hyprland.Monitor? monitor = null)
     {
@@ -313,6 +327,7 @@ public partial class MainWindow : Window
         monitor ??= Hyprland.Monitors().FirstOrDefault(m => m.Name == screen.DisplayName);
         if (monitor == null) return area;
         var k = Hyprland.PixelsPerLogical(area, monitor);
+        if (monitor.ReservedLeft == 0) area = ClearOfNeighbour(area, k);
         return new PixelRect(
             area.X + (int)(monitor.ReservedLeft * k), area.Y + (int)(monitor.ReservedTop * k),
             area.Width - (int)((monitor.ReservedLeft + monitor.ReservedRight) * k),

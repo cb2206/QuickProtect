@@ -377,9 +377,16 @@ Both platforms still need:
     rescaled later, text and buttons have the right size after a restart. A
     scale set for the app itself (`AVALONIA_GLOBAL_SCALE_FACTOR` and the like)
     still counts for all displays.
+    Without `GDK_SCALE` the app is still drawn at 100 % everywhere. Pinned
+    windows save their size in the app's units: where the two scales differed,
+    they are smaller once after the update.
     Avalonia goes by the display X11 has at a window's top left corner, so the
     panel can't stay past the left edge where X11 has a display of another scale
     there (it comes back to the edge), and Settings is placed before it opens.
+    Known limit: exactly on the edge the corner counts for both displays, and
+    Avalonia takes the smaller scale. Windows keep a pixel clear of it, but
+    fullscreen and the wall monitor can't: on a display that follows one of a
+    smaller scale in Hyprland's list, their labels have that smaller size.
   - size: equally large on every display, in Hyprland's logical pixels. Up to
     1.6 the size was saved in the app's own units: on a display where the two
     scales differed, the panel has another size once after the update. It is
