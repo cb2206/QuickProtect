@@ -332,7 +332,16 @@ QuickProtect.</value></data>
   <data name="Its cameras disappear from every profile, and its API key and login are deleted from this computer." xml:space="preserve"><value>Le sue telecamere spariscono da tutti i profili, e la chiave API e le credenziali vengono eliminate da questo computer.</value></data>
   <data name="Camera panel" xml:space="preserve"><value>Pannello telecamere</value></data>
   <data name="Keep the panel open" xml:space="preserve"><value>Mantieni aperto il pannello</value></data>
-  <data name="Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open." xml:space="preserve"><value>Un clic altrove non lo chiude più. Resta sopra le altre finestre e si riapre dove l'hai lasciato. Chiudilo con il pulsante di chiusura, l'icona di QuickProtect o la scorciatoia da tastiera. Le sue telecamere continuano a trasmettere finché è aperto.</value></data>
+  <data name="Clicking elsewhere no longer closes it. It reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open." xml:space="preserve"><value>Un clic altrove non lo chiude più. Si riapre dove l'hai lasciato. Chiudilo con il pulsante di chiusura, l'icona di QuickProtect o la scorciatoia da tastiera. Le sue telecamere continuano a trasmettere finché è aperto.</value></data>
+  <data name="Always on top" xml:space="preserve"><value>Sempre in primo piano</value></data>
+  <data name="The panel floats above the windows of other apps. Turn this off to let them cover it." xml:space="preserve"><value>Il pannello resta sopra le finestre delle altre app. Disattiva questa opzione per permettere loro di coprirlo.</value></data>
+  <data name="Camera links" xml:space="preserve"><value>Link delle telecamere</value></data>
+  <data name="Open camera links in" xml:space="preserve"><value>Apri i link delle telecamere in</value></data>
+  <data name="Used by “Open in Protect” and when you double-click a camera." xml:space="preserve"><value>Vale per «Apri in Protect» e per il doppio clic su una telecamera.</value></data>
+  <data name="Local address" xml:space="preserve"><value>Indirizzo locale</value></data>
+  <data name="Console link" xml:space="preserve"><value>Link della console</value></data>
+  <data name="Open your console at unifi.ui.com, copy the address from the browser and paste it here. Without a link, a site opens at its local address." xml:space="preserve"><value>Apri la tua console su unifi.ui.com, copia l'indirizzo dal browser e incollalo qui. Senza link, un sito si apre al suo indirizzo locale.</value></data>
+  <data name="No console ID found in this link. It should look like unifi.ui.com/consoles/…" xml:space="preserve"><value>Nessun ID console trovato in questo link. Dovrebbe avere questo aspetto: unifi.ui.com/consoles/…</value></data>
   <data name="Layout" xml:space="preserve"><value>Disposizione</value></data>
   <data name="Fit All Cameras" xml:space="preserve"><value>Adatta tutte</value></data>
   <data name="One Large Camera" xml:space="preserve"><value>Una telecamera grande</value></data>

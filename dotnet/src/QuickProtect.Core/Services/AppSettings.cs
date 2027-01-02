@@ -32,9 +32,11 @@ public sealed class AppSettings : INotifyPropertyChanged
         _streamKeepAliveSeconds = ClampStreamKeepAlive(_prefs.GetInt(Keys.StreamKeepAliveSeconds) ?? StreamKeepAliveDefault);
         _pauseDecodeWhileClosed = _prefs.GetBool(Keys.PauseDecodeWhileClosed) ?? true;
         _keepPanelOpen = _prefs.GetBool(Keys.KeepPanelOpen) ?? false;
+        _panelAlwaysOnTop = _prefs.GetBool(Keys.PanelAlwaysOnTop) ?? true;
         _shapePanelToGrid = _prefs.GetBool(Keys.ShapePanelToGrid) ?? true;
         _highlightActivity = _prefs.GetBool(Keys.HighlightActivity) ?? true;
         _wallMonitorDisplay = _prefs.GetString(Keys.WallMonitorDisplay);
+        _browserTarget = BrowserTargetExtensions.FromRawValue(_prefs.GetString(Keys.BrowserTarget));
         _defaultStreamQuality = StreamQualityExtensions.FromRawValue(_prefs.GetString(Keys.DefaultStreamQuality)) ?? StreamQuality.Auto;
         _appearance = (AppearanceMode)(_prefs.GetInt(Keys.Appearance) ?? 0);
         _accentColorHex = _prefs.GetString(Keys.AccentColorHex) ?? "0a84ff";
@@ -105,7 +107,8 @@ public sealed class AppSettings : INotifyPropertyChanged
         var stored = _prefs.GetJson<List<Dictionary<string, string>>>(Keys.Sites) ?? new();
         var list = stored
             .Where(e => e.ContainsKey("id"))
-            .Select(e => MakeSite(e["id"], e.GetValueOrDefault("name") ?? "", e.GetValueOrDefault("address") ?? ""))
+            .Select(e => MakeSite(e["id"], e.GetValueOrDefault("name") ?? "", e.GetValueOrDefault("address") ?? "",
+                e.GetValueOrDefault("consoleID") is { } consoleId ? UnifiPortal.Link(consoleId) : ""))
             .ToList();
         if (list.Count == 0)
         {
@@ -120,9 +123,9 @@ public sealed class AppSettings : INotifyPropertyChanged
         return list;
     }
 
-    private ControllerSite MakeSite(string id, string name, string address)
+    private ControllerSite MakeSite(string id, string name, string address, string consoleLink = "")
     {
-        var site = new ControllerSite(id, name, address, _secrets,
+        var site = new ControllerSite(id, name, address, consoleLink, _secrets,
             LoadSecret(ControllerSite.Account(Keys.ApiKey, id)),
             LoadSecret(ControllerSite.Account(Keys.Username, id)),
             LoadSecret(ControllerSite.Account(Keys.Password, id)));
@@ -139,6 +142,30 @@ public sealed class AppSettings : INotifyPropertyChanged
         _prefs.SetJson(Keys.Sites, _sites.Select(s => s.ListEntry()).ToList());
         if (_sites.FirstOrDefault(s => s.Id == ControllerSite.LegacyId) is { } legacy)
             _prefs.SetString(Keys.IpAddress, legacy.IpAddress);
+    }
+
+    // MARK: - Links into the Protect web UI
+
+    private BrowserTarget _browserTarget;
+    /// <summary>Whether links into the Protect web UI open at the console's local address
+    /// (default) or at unifi.ui.com (see <see cref="ProtectUrl"/>).</summary>
+    public BrowserTarget BrowserTarget
+    {
+        get => _browserTarget;
+        set { _browserTarget = value; _prefs.SetString(Keys.BrowserTarget, value.RawValue()); Raise(); }
+    }
+
+    /// <summary>
+    /// The browser link to <paramref name="page"/> on <paramref name="site"/>,
+    /// following <see cref="BrowserTarget"/>. A site without a console link uses
+    /// its local address; null if it has none. Every link into the web UI comes
+    /// from here.
+    /// </summary>
+    public string? ProtectUrl(ProtectWebPage page, ControllerSite site)
+    {
+        if (BrowserTarget == BrowserTarget.UnifiPortal && site.ConsoleId is { } consoleId)
+            return $"{UnifiPortal.Link(consoleId)}/{page.Path}";
+        return ControllerAddress.Parse(site.IpAddress) is { } address ? $"{address.HttpsBase}/{page.Path}" : null;
     }
 
     // MARK: Profile seeding for a newly added site
@@ -214,13 +241,22 @@ public sealed class AppSettings : INotifyPropertyChanged
     private bool _keepPanelOpen;
     /// <summary>Whether the camera panel stays open until closed explicitly (its ✕, the
     /// tray icon, the hotkey, Escape) instead of hiding when focus moves elsewhere. A kept-open
-    /// panel stays on top of other windows and reopens where it was left
-    /// (<see cref="PanelPosition"/>). Hyprland's overlay mode behaves this way regardless.
-    /// Default off; macOS <c>keepPanelOpen</c>.</summary>
+    /// panel reopens where it was left (<see cref="PanelPosition"/>). Hyprland's overlay mode
+    /// behaves this way regardless. Default off; macOS <c>keepPanelOpen</c>.</summary>
     public bool KeepPanelOpen
     {
         get => _keepPanelOpen;
         set { _keepPanelOpen = value; _prefs.SetBool(Keys.KeepPanelOpen, value); Raise(); }
+    }
+
+    private bool _panelAlwaysOnTop;
+    /// <summary>Whether a kept-open panel stays in front of other apps' windows, or can be
+    /// covered by them like an ordinary window. Without <see cref="KeepPanelOpen"/> it has no
+    /// effect. Default on.</summary>
+    public bool PanelAlwaysOnTop
+    {
+        get => _panelAlwaysOnTop;
+        set { _panelAlwaysOnTop = value; _prefs.SetBool(Keys.PanelAlwaysOnTop, value); Raise(); }
     }
 
     private bool _shapePanelToGrid;
@@ -349,8 +385,9 @@ public sealed class AppSettings : INotifyPropertyChanged
 
     /// <summary>
     /// Where the user last left the camera panel, in screen pixels — used where
-    /// the panel is a movable window rather than anchored to the tray (Hyprland's
-    /// overlay mode, or <see cref="KeepPanelOpen"/>).
+    /// the panel is a movable window rather than anchored to the tray
+    /// (<see cref="KeepPanelOpen"/>). Hyprland's overlay mode has a place per
+    /// display instead (<see cref="PanelPositionOn"/>).
     /// </summary>
     public (int X, int Y)? PanelPosition()
     {
@@ -360,6 +397,34 @@ public sealed class AppSettings : INotifyPropertyChanged
 
     public void SetPanelPosition(int x, int y)
         => _prefs.SetJson(Keys.PanelPosition, new Dictionary<string, int> { ["x"] = x, ["y"] = y });
+
+    /// <summary>
+    /// Where the user last left the panel on that display, for Hyprland's overlay
+    /// mode, which opens it on the focused one. Kept in pixels from the display's
+    /// own corner (<paramref name="bounds"/>): where that is among the other
+    /// displays changes as they come and go. The single position from before
+    /// counts for the display it is on, until there is one kept this way.
+    /// </summary>
+    public (int X, int Y)? PanelPositionOn(string display, GridRect bounds)
+    {
+        var all = PanelPositions();
+        if (all.TryGetValue(display, out var p) && p != null && p.TryGetValue("x", out var x) && p.TryGetValue("y", out var y))
+            return ((int)bounds.X + x, (int)bounds.Y + y);
+        if (all.Count > 0 || PanelPosition() is not { } old
+            || old.X < bounds.X || old.X >= bounds.Right || old.Y < bounds.Y || old.Y >= bounds.Bottom) return null;
+        SetPanelPositionOn(display, bounds, old.X, old.Y);
+        return old;
+    }
+
+    public void SetPanelPositionOn(string display, GridRect bounds, int x, int y)
+    {
+        var all = PanelPositions();
+        all[display] = new() { ["x"] = x - (int)bounds.X, ["y"] = y - (int)bounds.Y };
+        _prefs.SetJson(Keys.PanelPositions, all);
+    }
+
+    private Dictionary<string, Dictionary<string, int>> PanelPositions()
+        => _prefs.GetJson<Dictionary<string, Dictionary<string, int>>>(Keys.PanelPositions) ?? new();
 
     // MARK: - Stream quality (global + per-camera)
 
@@ -667,6 +732,10 @@ public sealed class AppSettings : INotifyPropertyChanged
     private Dictionary<string, Dictionary<string, double>> PinnedRaw()
         => _prefs.GetJson<Dictionary<string, Dictionary<string, double>>>(Keys.PinnedCameras) ?? new();
 
+    /// <summary>Where each camera's window was when it was last unpinned.</summary>
+    private Dictionary<string, Dictionary<string, double>> PinnedLastFrames()
+        => _prefs.GetJson<Dictionary<string, Dictionary<string, double>>>(Keys.PinnedLastFrames) ?? new();
+
     public IReadOnlyList<PinnedCameraState> PinnedCameras()
         => PinnedRaw().Select(kv =>
         {
@@ -680,12 +749,14 @@ public sealed class AppSettings : INotifyPropertyChanged
 
     public bool IsPinned(string id) => PinnedRaw().ContainsKey(id);
 
+    /// <param name="frame">Without one the window reopens where it was when the
+    /// camera was last unpinned; a camera never pinned before has no frame yet.</param>
     public void SetPinned(string id, (double x, double y, double w, double h)? frame = null)
     {
         var all = PinnedRaw();
         all[id] = frame is { } f
             ? new() { ["x"] = f.x, ["y"] = f.y, ["w"] = f.w, ["h"] = f.h }
-            : new();
+            : PinnedLastFrames().GetValueOrDefault(id) ?? new();
         _prefs.SetJson(Keys.PinnedCameras, all);
         Raise(nameof(PinnedCameras));
     }
@@ -693,8 +764,14 @@ public sealed class AppSettings : INotifyPropertyChanged
     public void RemovePinned(string id)
     {
         var all = PinnedRaw();
-        if (!all.Remove(id)) return;
+        if (!all.Remove(id, out var removed)) return;
         _prefs.SetJson(Keys.PinnedCameras, all);
+        if (removed.Count > 0)
+        {
+            var last = PinnedLastFrames();
+            last[id] = removed;
+            _prefs.SetJson(Keys.PinnedLastFrames, last);
+        }
         Raise(nameof(PinnedCameras));
     }
 
@@ -795,8 +872,10 @@ public sealed class AppSettings : INotifyPropertyChanged
         public const string StreamKeepAliveSeconds = "unifi.streamKeepAliveSeconds";
         public const string PauseDecodeWhileClosed = "unifi.pauseDecodeWhileClosed";
         public const string KeepPanelOpen = "unifi.keepPanelOpen";
+        public const string PanelAlwaysOnTop = "unifi.panelAlwaysOnTop";
         public const string ShapePanelToGrid = "unifi.shapePanelToGrid";
         public const string HighlightActivity = "unifi.highlightActivity";
+        public const string BrowserTarget = "unifi.browserTarget";
         public const string WallMonitorDisplay = "unifi.wallMonitorDisplay";
         public const string HiddenCameras = "unifi.hiddenCameras";
         public const string Profiles = "unifi.profiles";
@@ -810,6 +889,7 @@ public sealed class AppSettings : INotifyPropertyChanged
         public const string AutoStartPromptShown = "unifi.autoStartPromptShown";
         public const string PanelSize = "unifi.panelSize";
         public const string PanelPosition = "unifi.panelPosition";
+        public const string PanelPositions = "unifi.panelPositions";
         public const string Appearance = "unifi.appearance";
         public const string AccentColorHex = "unifi.accentColorHex";
         public const string Language = "unifi.language";
@@ -824,6 +904,7 @@ public sealed class AppSettings : INotifyPropertyChanged
         public const string SecondaryLensPip = "unifi.secondaryLensPip";
         public const string SecondaryLensPipGrid = "unifi.secondaryLensPipGrid";
         public const string PinnedCameras = "unifi.pinnedCameras";
+        public const string PinnedLastFrames = "unifi.pinnedLastFrames";
         public const string Sites = "unifi.sites";
         public const string SeededSites = "unifi.seededSites";
     }

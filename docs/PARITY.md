@@ -68,8 +68,9 @@ port (`dotnet/`).
 - **Layout profiles** — create/rename/delete, per-camera show/hide, size,
   reorder (Settings list **and** in-grid drag-to-reorder with persistence).
 - **Focus view** — instant entry (adopts the grid stream, quality upgrades
-  seamlessly), fit/fill, snapshot (S), fullscreen (F), click video to return,
-  double-click opens in Protect, overlay chrome/PTZ pad/hints/PiP like
+  seamlessly), fit/fill, snapshot (S), fullscreen (F), click to return,
+  double-click opens in Protect (both also beside a letterboxed picture and for
+  a camera without one), overlay chrome/PTZ pad/hints/PiP like
   AuroraFocusOverlay.
 - **Digital zoom + pan** — 1–8× (`DigitalZoom` in Core, unit-tested):
   Ctrl+scroll or `+`/`−` zoom, `0` resets, scroll or drag pans (arrows on
@@ -87,6 +88,10 @@ port (`dotnet/`).
   `PtzBurstTimer` in Core, unit-tested).
 - **Pinned always-on-top windows** — borderless, top-most, draggable, aspect-locked
   resize, frame persistence, restore-on-launch, independent pinned allocation.
+  A camera pinned again reopens where its window was last
+  (`unifi.pinnedLastFrames`, as on macOS), pulled back onto a display if it
+  would hang over an edge or its display is gone
+  (`PinnedWindowManager`).
   The controller shares one allocation per camera + quality between the panel
   and a pin, so both apps release through a ledger (`StreamAllocationLedger`,
   unit-tested on both sides): no DELETE while the other owner holds the key or
@@ -199,13 +204,34 @@ port (`dotnet/`).
   (`PanelPlacement.restoredOrigin` / `MainWindow.RestorablePosition`, here
   within the screen's working area); the spot is saved as it changes, not
   only on close (the Hyprland overlay keeps its own save-on-hide and
-  restores against the full screen bounds). On top: macOS lowers the level from `.popUpMenu` to
-  `.floating` (a long-lived window shouldn't cover other apps' menus), pinned
-  windows stay above it (`.popUpMenu + 1`), and Settings opens at the panel's
-  level instead of closing it; here the panel is `Topmost` like the pinned
-  windows, so whichever was clicked last is in front. Hyprland's overlay mode
+  restores against the full screen bounds). Hyprland's overlay mode
   already behaves this way, so the row is hidden there. Streams keep running
   for as long as the panel is open, which the setting's hint says.
+
+- **Always on top** — a switch for the kept-open panel, shown while "Keep the
+  panel open" is on; on by default, `unifi.panelAlwaysOnTop`. On: macOS lowers
+  the level from `.popUpMenu` to `.floating` (a long-lived window shouldn't
+  cover other apps' menus), pinned windows stay above it (`.popUpMenu + 1`),
+  and Settings opens at the panel's level instead of closing it; here the panel
+  is `Topmost` like the pinned windows, so whichever was clicked last is in
+  front, and Settings is `Topmost` with it. Off: an ordinary window others can
+  cover, and the tray icon or hotkey brings a covered one forward instead of
+  closing it (`MainWindow.OnTop.cs`; how each system tells that it is covered
+  is in the platform notes). While "Keep the panel open" is on, a wall monitor
+  stays on top either way. Hidden in Hyprland's overlay mode, like the row above
+  it.
+
+- **Camera links at unifi.ui.com** — Settings → Connection → Camera links:
+  `unifi.browserTarget` (local address by default) and, while unifi.ui.com is
+  chosen, one console link per site, stored as `consoleID` in the site-list
+  entry. A full link or the bare ID works; a site without one uses its local
+  address. All links come from `AppSettings` with the page paths and the parsing
+  in `ProtectWebLink` (Swift and Core).
+
+- **"Open in Protect" opens the camera's timeline** — `protect/timelapse/<camera>`
+  (live picture, recordings and detections on one page) at either address, from
+  the menu and on double-click. `ProtectWebPage.Timeline` also takes a moment
+  (`?start=`, for alerts); whether Protect jumps to it is not yet confirmed.
 
 - **Camera overview** (built and tried on Linux, and on Windows with one display;
   see Pending for the rest):
@@ -260,21 +286,10 @@ On Windows and Linux alike:
   camera and at most four, stacked in the corner chosen in Settings
   (`unifi.alertCorner`), closing by themselves, not saved as pinned; none for a
   camera that is pinned already, and pinning one closes it.
-- **Camera links at unifi.ui.com** — macOS has Settings → Connection → Camera
-  links: `browserTarget` (`unifi.browserTarget`, local address by default) and
-  one console link per site, stored as `consoleID` in the site-list entry. All
-  links come from `AppSettings.protectURL(_:on:)` in `ProtectWebLink.swift`
-  (page paths, `UnifiPortal.consoleID(from:)`); a site without a console link
-  uses its local address. Here "Open in Protect" always uses the local address.
-- **"Open in Protect" opens the camera's timeline** — macOS opens
-  `protect/timelapse/<camera>` (live picture, recordings and detections on one
-  page), from the menu and on double-click, at either address. Here
-  `MainViewModel` still opens the dashboard with the camera's side panel
-  (`protect/dashboard/all/sidepanel/device/<camera>`).
 
-Nothing else on Linux, though the camera overview has only been run on Hyprland;
-its GNOME and KDE paths (a window-manager resize, placing the wall monitor by
-position) are untried. There nothing tells the app when a window-manager
+Nothing else is missing on Linux, though the camera overview has only been run
+on Hyprland; its GNOME and KDE paths (a window-manager resize, placing the wall
+monitor by position) are untried. There nothing tells the app when a window-manager
 resize ends, so the panel may take the grid's shape during a pause of more than
 0.7 s in the drag. Windows still needs:
 
@@ -283,17 +298,8 @@ resize ends, so the panel may take the grid's shape during a pause of more than
   suspending when it is unplugged and coming back with it; two equal monitors
   side by side (told apart by device path, covered by tests only).
 - **Activity highlights on Windows** — not yet seen on real motion there.
-
-Both platforms still need:
-
-- **Always on top** — macOS has a switch for the kept-open panel (Settings →
-  General → Camera panel, shown while "Keep the panel open" is on; default on;
-  key `unifi.panelAlwaysOnTop`). Off, the panel is an ordinary window others can
-  cover, and the icon or hotkey brings a fully covered one forward instead of
-  closing it. Here the panel is always `Topmost`. The macOS hint of "Keep the
-  panel open" no longer mentions staying on top; the one here still does.
-- **Pinned window frame after unpinning** — macOS reopens a camera's window
-  where it was last (`unifi.pinnedLastFrames`); here `RemovePinned` drops it.
+- **Pinned windows at another scaling and the fullscreen grid with "Always on
+  top" off** — not yet tried by hand there.
 
 ## Intentional differences from macOS
 
@@ -309,7 +315,7 @@ Both platforms still need:
 | Per-display panel size | per-profile **and** per-display | per-profile | multi-monitor display identity is less stable off macOS; revisit if needed |
 | Cameras tab with several sites | one section per site | one list, each row labelled with its site | the list's ▲/▼ reorder works on the whole profile order; sections would split it |
 | Site connection change | refetch after typing settles (800 ms debounce) | refetch when the field loses focus | fields commit on focus loss here, as for every other setting |
-
+| Fullscreen grid with "Always on top" off | stays in front | other windows can cover it, like any fullscreen window | the same rule as for the panel; the tray icon or hotkey brings it back |
 | Wall monitor's display | matched by its display UUID | matched by its connector on Linux, by its monitor device path on Windows | the one name X11 and Hyprland share; Windows' own names are the same for equal monitors, or missing |
 
 ## Platform notes (Linux)
@@ -335,8 +341,26 @@ Both platforms still need:
   all under that extension, so keep the menu (first item "Open QuickProtect"
   is the mitigation). KDE Plasma follows the SNI spec — left-click activates
   there, matching Windows.
+- A double-click on the tray icon or the app's icon opens the panel like a single
+  one: clicks within the system's double-click time after it appears are dropped
+  (`MainWindow.DropSecondClick`). Otherwise the second one enlarged the camera under
+  the pointer, which Hyprland moves into the middle of a newly focused window.
+  Nor does it close the panel through the tray icon, except on Windows without
+  "Keep the panel open": there the taskbar click dismisses it first.
 - Wayland ignores absolute window positioning: the popover anchor and pinned
-  window restore degrade to compositor placement; X11 behaves.
+  window restore degrade to compositor placement; X11 behaves. Pinned windows
+  reopen in their place on Hyprland, which opens them on the focused display
+  first (`PinnedWindowManager.SettleOnHyprland`; tried on 0.57 with two virtual
+  displays, also at 100 % beside 200 %). Not if two pinned cameras have the same
+  name: Hyprland tells our windows apart by title only, so they stay on the
+  focused display. sway keeps only the size.
+- **"Always on top" switched off: the focus decides whether the panel is
+  covered.** Through XWayland the app doesn't see the Wayland windows in front of
+  it. So the tray icon closes the panel while it has the focus, or lost it less
+  than 2 s ago (opening the tray menu takes the focus too), and otherwise brings
+  it forward, also if it was in plain sight. A second click then closes it.
+  A panel on top that stayed on another GNOME or KDE workspace is closed by the
+  first click and opens with the second. Tried on sway; GNOME and KDE are untried.
 - **Hyprland / Omarchy: overlay mode** (`Platform/Hyprland.cs`, verified on
   Hyprland 0.56 / Omarchy 2026-09-26). With `follow_mouse = 1` the pointer
   crossing a tiled window on its way from the bar focuses that window, so the
@@ -356,16 +380,45 @@ Both platforms still need:
     (`X11PlatformOptions.OverlayPopups`): a separate popup window reaching
     past the panel lost focus to the window beneath once the pointer crossed
     onto it, which dismissed the menu and ended with Hyprland closing the panel.
-  - position: the panel reopens where it was last left (screen pixels, pulled
-    back onto its screen, centered if that monitor is gone), also when another
-    display has the focus: Hyprland maps a new window on the focused display, so
-    the panel's own display gets the focus first (`Hyprland.FocusMonitor`).
-    That takes the pointer there too, and both stay there after closing. If the
-    window still ends up elsewhere, it is moved over IPC
-    (`MainWindow.BringToDisplay`). The spot is saved on hide only once the user
-    has moved or resized the panel: until then it opens centered on the focused
-    display, and one pulled back from an edge, or centered because its display
-    is gone, keeps the spot it was left at.
+  - position: the panel opens on the display that has the focus, the one the
+    user is at, and where it was last left *there*; centered on a display it
+    was never arranged on. One display can be out of sight (a virtual one for
+    remote access), so a place on another one doesn't count. Places are kept
+    per display name and from that display's own corner, because its origin
+    shifts as others come and go (`AppSettings.PanelPositionOn`). If the focus
+    moves on before the window is mapped, it is moved over IPC
+    (`MainWindow.BringToDisplay`). A place is saved on hide only once the user
+    has moved or resized the panel; one pulled back from an edge keeps the spot
+    it was left at.
+  - open on another display than the focused one: the tray icon, the hotkey and
+    starting the app again bring the panel over instead of closing it unseen;
+    the next click closes it. Fullscreen and the wall monitor aren't brought
+    over: a click closes them, as before.
+  - drawing scale: each display's own, as Hyprland has it, in every window
+    (`LinuxDisplayScaling`). `GDK_SCALE` is one whole number for all displays
+    (Omarchy sets 2), so the panel used to be far too large on a display at
+    125 % beside one at 200 %, and a bit too large on a single one at 160 %.
+    Avalonia reads the scales once, at launch: on a display that is connected or
+    rescaled later, text and buttons have the right size after a restart. A
+    scale set for the app itself (`AVALONIA_GLOBAL_SCALE_FACTOR` and the like)
+    still counts for all displays.
+    Without `GDK_SCALE` the app is still drawn at 100 % everywhere. Pinned
+    windows save their size in the app's units: where the two scales differed,
+    they are smaller once after the update.
+    Avalonia goes by the display X11 has at a window's top left corner, so the
+    panel can't stay past the left edge where X11 has a display of another scale
+    there (it comes back to the edge), and Settings is placed before it opens.
+    Known limit: exactly on the edge the corner counts for both displays, and
+    Avalonia takes the smaller scale. The panel, Settings and pinned windows
+    keep a pixel clear of it, but fullscreen and the wall monitor can't: on a display that follows
+    one of a smaller scale in Hyprland's list, their labels have that smaller size.
+  - size: equally large on every display, in Hyprland's logical pixels. Up to
+    1.6 the size was saved in the app's own units: on a display where the two
+    scales differed, the panel has another size once after the update. It is
+    never larger than the free area of the display
+    it is on, or the rest would show on the next one. The size the user chose
+    is kept and comes back on a display with room for it, unless they resize
+    the panel in between. Which display that is, Hyprland says (`MainWindow.CurrentScreen`).
   - resizing: Hyprland ignores an XWayland client's `_NET_WM_MOVERESIZE`, so
     the edge grips run the drag themselves — pointer from Hyprland's
     `cursorpos`, frame applied as ordinary size/position requests (which it
@@ -442,6 +495,15 @@ Verified on Windows 11 with one display, 2026-12-26:
   `QueryDisplayConfig` (`WindowsDisplays`), which names the model and the
   connector; it stays the same through a change of resolution and a restart.
   The menus still show the name.
+- **Panel out of sight**: with "Always on top" switched off, `WindowsCover` goes
+  through the windows in front of the panel and checks whether they hide all of
+  it; while any strip shows, the tray icon closes the panel, as on macOS
+  (`occlusionState`). Always-on-top, click-through, minimized and cloaked windows
+  don't count, and a strip behind the taskbar isn't in sight. With the switch on
+  or off, a minimized panel comes back too, and for one left behind on another
+  virtual desktop Windows switches to that desktop; on macOS the panel is on
+  every desktop. Tried on Windows 11 on 2027-01-01, except for the other desktop
+  with the switch on.
 - **Resizing**: Windows runs the drag and reports its start and end
   (`WM_ENTERSIZEMOVE`, `WM_EXITSIZEMOVE`; `WindowsSizeMove`). The panel is shaped
   and saved only afterwards.

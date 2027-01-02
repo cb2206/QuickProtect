@@ -332,7 +332,16 @@ QuickProtect.</value></data>
   <data name="Its cameras disappear from every profile, and its API key and login are deleted from this computer." xml:space="preserve"><value>Its cameras disappear from every profile, and its API key and login are deleted from this computer.</value></data>
   <data name="Camera panel" xml:space="preserve"><value>Camera panel</value></data>
   <data name="Keep the panel open" xml:space="preserve"><value>Keep the panel open</value></data>
-  <data name="Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open." xml:space="preserve"><value>Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open.</value></data>
+  <data name="Clicking elsewhere no longer closes it. It reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open." xml:space="preserve"><value>Clicking elsewhere no longer closes it. It reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it's open.</value></data>
+  <data name="Always on top" xml:space="preserve"><value>Always on top</value></data>
+  <data name="The panel floats above the windows of other apps. Turn this off to let them cover it." xml:space="preserve"><value>The panel floats above the windows of other apps. Turn this off to let them cover it.</value></data>
+  <data name="Camera links" xml:space="preserve"><value>Camera links</value></data>
+  <data name="Open camera links in" xml:space="preserve"><value>Open camera links in</value></data>
+  <data name="Used by “Open in Protect” and when you double-click a camera." xml:space="preserve"><value>Used by “Open in Protect” and when you double-click a camera.</value></data>
+  <data name="Local address" xml:space="preserve"><value>Local address</value></data>
+  <data name="Console link" xml:space="preserve"><value>Console link</value></data>
+  <data name="Open your console at unifi.ui.com, copy the address from the browser and paste it here. Without a link, a site opens at its local address." xml:space="preserve"><value>Open your console at unifi.ui.com, copy the address from the browser and paste it here. Without a link, a site opens at its local address.</value></data>
+  <data name="No console ID found in this link. It should look like unifi.ui.com/consoles/…" xml:space="preserve"><value>No console ID found in this link. It should look like unifi.ui.com/consoles/…</value></data>
   <data name="Layout" xml:space="preserve"><value>Layout</value></data>
   <data name="Fit All Cameras" xml:space="preserve"><value>Fit All Cameras</value></data>
   <data name="One Large Camera" xml:space="preserve"><value>One Large Camera</value></data>

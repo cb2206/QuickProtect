@@ -175,7 +175,11 @@ public partial class App : Application
             IsVisible = true
         };
         // Left-click opens the camera panel (right-click shows the menu natively).
-        _tray.Clicked += (_, _) => ToggleMainWindow();
+        _tray.Clicked += (_, _) =>
+        {
+            // A double-click opens the panel like a click; its second half doesn't close it again.
+            if (_mainWindow is not { JustOpened: true }) ToggleMainWindow();
+        };
         AttachTrayIcon(this, _tray);
     }
 
@@ -223,7 +227,8 @@ public partial class App : Application
     {
         if (_mainWindow is { IsVisible: true })
         {
-            _mainWindow.Activate();
+            if (_mainWindow.IsOnAnotherDisplay) ReopenOnFocusedDisplay(_mainWindow);
+            else _mainWindow.BringForward();
             return;
         }
         ToggleMainWindow();
@@ -233,7 +238,10 @@ public partial class App : Application
     {
         if (_mainWindow is { IsVisible: true })
         {
-            _mainWindow.Hide();
+            if (_mainWindow.IsOnAnotherDisplay) ReopenOnFocusedDisplay(_mainWindow);
+            // Covered by other windows: closing it would look like nothing happened.
+            else if (_mainWindow.IsOutOfSight) _mainWindow.BringForward();
+            else _mainWindow.Hide();
             return;
         }
         // A tray click first deactivates the panel (outside-click dismiss fires),
@@ -242,6 +250,24 @@ public partial class App : Application
         if (_mainWindow != null && (DateTime.UtcNow - _mainWindow.LastAutoHide).TotalMilliseconds < 400)
             return;
         OpenPanel();
+    }
+
+    /// <summary>
+    /// Hyprland: the panel comes to the user instead of closing where they aren't.
+    /// It opens anew once Hyprland has let go of the old window, which would
+    /// otherwise be taken for the new one.
+    /// </summary>
+    private void ReopenOnFocusedDisplay(MainWindow panel)
+    {
+        panel.Hide();
+        var attempts = 0;
+        DispatcherTimer.Run(() =>
+        {
+            if (panel.IsVisible) return false; // opened again meanwhile
+            if (Hyprland.OwnWindow(panel.Title ?? "") != null && ++attempts < 40) return true;
+            OpenPanel();
+            return false;
+        }, TimeSpan.FromMilliseconds(25));
     }
 
     /// <param name="quietly">Nobody asked for it just now (a wall monitor coming
@@ -267,7 +293,7 @@ public partial class App : Application
         _mainWindow.ShowActivated = !quietly;
         _mainWindow.Show();
         _mainWindow.OpenedAsWindow();
-        if (!quietly) _mainWindow.Activate();
+        if (!quietly) _mainWindow.BringForward();
         _ = Hub.FetchCamerasAsync();
         return _mainWindow;
     }
@@ -298,12 +324,27 @@ public partial class App : Application
             _settingsWindow = new SettingsWindow { DataContext = new SettingsViewModel(Hub, Settings, Trust, Updater) };
             _settingsWindow.Closing += (_, e) => { e.Cancel = true; _settingsWindow!.Hide(); };
         }
+        // Hyprland opens a new window on the focused display, whatever place it asks for.
+        if (beside != null && Hyprland.IsRunning) Hyprland.FocusMonitor(beside.Id);
+        if (!_settingsWindow.IsVisible && MainWindow.MiddleOfDisplay(_settingsWindow, beside?.Id) is { } middle)
+            _settingsWindow.Position = middle;
+        KeepSettingsAbovePanel();
         _settingsWindow.Show();
         if (beside != null)
             _settingsWindow.Position = new PixelPoint(
                 beside.Bounds.X + Math.Max(0, (beside.Bounds.Width - (int)(_settingsWindow.Width * _settingsWindow.RenderScaling)) / 2),
                 beside.Bounds.Y + Math.Max(0, (beside.Bounds.Height - (int)(_settingsWindow.Height * _settingsWindow.RenderScaling)) / 2));
         _settingsWindow.Activate();
+    }
+
+    /// <summary>
+    /// A panel that stays on top would hide Settings, so Settings is on top too
+    /// while that panel is up. Not for the wall monitor, which has its own display.
+    /// </summary>
+    public void KeepSettingsAbovePanel()
+    {
+        if (_settingsWindow != null)
+            _settingsWindow.Topmost = _mainWindow is { IsVisible: true, Topmost: true } && !WallMonitor.IsActive;
     }
 
     private static string CurrentVersion()
@@ -371,6 +412,7 @@ public partial class App : Application
     /// </summary>
     public void PanelOpened()
     {
+        KeepSettingsAbovePanel();
         CancelStreamTeardown();
         Streams.SetRenderPaused(false);
     }
@@ -384,6 +426,7 @@ public partial class App : Application
     public void PanelClosed(MainViewModel vm)
     {
         WallMonitor.PanelHidden();
+        KeepSettingsAbovePanel();
         CancelStreamTeardown();
         var grace = Settings.StreamKeepAliveSeconds;
         if (grace <= 0)

@@ -651,13 +651,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public StreamQuality? QualityFor(CameraTileViewModel tile) => _settings.StreamQualityFor(tile.Camera.Id);
     public StreamQuality DefaultQuality => _settings.DefaultStreamQuality;
 
-    /// <summary>Open the camera in the controller's web UI (macOS "Open in Protect").</summary>
+    /// <summary>Open the camera's timeline in the Protect web UI (macOS "Open in Protect").</summary>
     /// <returns>False when the camera's console isn't known (any more).</returns>
     public bool OpenInProtect(CameraTileViewModel tile)
     {
         // The console this camera belongs to.
-        if (_service.ControllerAddressFor(tile.Camera) is not { } address) return false;
-        Platform.UrlOpener.Open($"{address.HttpsBase}/protect/dashboard/all/sidepanel/device/{Uri.EscapeDataString(tile.Camera.Id)}");
+        if (_service.SiteFor(tile.Camera) is not { } site
+            || _settings.ProtectUrl(ProtectWebPage.Timeline(tile.Camera.Id), site) is not { } url) return false;
+        Platform.UrlOpener.Open(url);
         return true;
     }
 

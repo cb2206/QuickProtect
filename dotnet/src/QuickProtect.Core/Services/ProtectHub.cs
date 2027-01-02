@@ -391,8 +391,6 @@ public sealed partial class ProtectHub : INotifyPropertyChanged, IStreamAllocato
 
     // MARK: - Per-camera routing
 
-    public ControllerAddress? ControllerAddressFor(Camera camera) => ServiceFor(camera)?.ControllerAddress;
-
     public Task<(string url, string quality)?> CreateRtspStreamUrlAsync(Camera camera, string quality = "medium")
         => ServiceFor(camera)?.CreateRtspStreamUrlAsync(camera, quality)
            ?? Task.FromResult<(string url, string quality)?>(null);

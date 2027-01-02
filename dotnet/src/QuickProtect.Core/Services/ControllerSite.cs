@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using QuickProtect.Core.Models;
 
 namespace QuickProtect.Core.Services;
 
@@ -8,8 +9,8 @@ namespace QuickProtect.Core.Services;
 /// Integration API key and the optional classic-API login used for PTZ. Port
 /// of the macOS <c>ControllerSite</c>.
 /// <para>
-/// The site list (id, name, address) lives in preferences; the three secrets
-/// live in the secret store under per-site accounts. The site migrated from
+/// The site list (id, name, address, console ID) lives in preferences; the three
+/// secrets live in the secret store under per-site accounts. The site migrated from
 /// the single-controller configuration keeps the original account names
 /// (<c>unifi.apiKey</c> …), so upgrading never moves a secret.
 /// </para>
@@ -21,7 +22,7 @@ public sealed class ControllerSite : INotifyPropertyChanged
 
     private readonly ISecretStore _secrets;
 
-    /// <summary>Set by <see cref="AppSettings"/> to persist the list when the name or address changes.</summary>
+    /// <summary>Set by <see cref="AppSettings"/> to persist the list when the name, address or console ID changes.</summary>
     internal Action? OnListChange { get; set; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -32,12 +33,13 @@ public sealed class ControllerSite : INotifyPropertyChanged
     /// </summary>
     public event EventHandler? ConnectionChanged;
 
-    internal ControllerSite(string id, string name, string ipAddress, ISecretStore secrets,
+    internal ControllerSite(string id, string name, string ipAddress, string consoleLink, ISecretStore secrets,
                             string apiKey, string username, string password)
     {
         Id = id;
         _name = name;
         _ipAddress = ipAddress;
+        _consoleLink = consoleLink;
         _secrets = secrets;
         _apiKey = apiKey;
         _username = username;
@@ -69,6 +71,31 @@ public sealed class ControllerSite : INotifyPropertyChanged
             ConnectionChanged?.Invoke(this, EventArgs.Empty);
         }
     }
+
+    private string _consoleLink;
+    /// <summary>
+    /// This console's unifi.ui.com link (or bare console ID) as the user entered
+    /// it. Only the ID found in it is stored, and shown as a link again after a
+    /// restart; not a secret.
+    /// </summary>
+    public string ConsoleLink
+    {
+        get => _consoleLink;
+        set
+        {
+            if (_consoleLink == value) return;
+            var stored = ConsoleId;
+            _consoleLink = value;
+            if (ConsoleId != stored) OnListChange?.Invoke();
+            Raise();
+        }
+    }
+
+    /// <summary>The console ID that unifi.ui.com links need; null without a usable link.</summary>
+    public string? ConsoleId => UnifiPortal.ConsoleId(ConsoleLink);
+
+    /// <summary>Something was entered as the console link, but it holds no console ID.</summary>
+    public bool HasUnusableConsoleLink => ConsoleId == null && !string.IsNullOrWhiteSpace(ConsoleLink);
 
     private string _apiKey;
     /// <summary>Integration API key. Sensitive — secret store only.</summary>
@@ -129,8 +156,17 @@ public sealed class ControllerSite : INotifyPropertyChanged
             _secrets.Remove(Account(key, Id));
     }
 
+    /// <summary>
+    /// Stored form of the site-list entry (no secrets). Strings only: versions
+    /// before the console ID read the list as string dictionaries and would drop
+    /// every site over another value type.
+    /// </summary>
     internal Dictionary<string, string> ListEntry()
-        => new() { ["id"] = Id, ["name"] = Name, ["address"] = IpAddress };
+    {
+        var entry = new Dictionary<string, string> { ["id"] = Id, ["name"] = Name, ["address"] = IpAddress };
+        if (ConsoleId is { } consoleId) entry["consoleID"] = consoleId;
+        return entry;
+    }
 
     private void Raise([CallerMemberName] string? name = null)
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));

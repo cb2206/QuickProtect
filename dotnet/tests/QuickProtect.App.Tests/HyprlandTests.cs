@@ -87,6 +87,18 @@ public class HyprlandTests
             Hyprland.ParseMonitors(json).Select(m => (m.Name, m.Id, m.Workspace)));
     }
 
+    /// <summary>X11 has the display as it stands, Hyprland as it was before the turn.</summary>
+    [Theory]
+    [InlineData(0, 1920, 1080)]
+    [InlineData(1, 1080, 1920)]
+    [InlineData(2, 1920, 1080)]
+    [InlineData(7, 1080, 1920)]
+    public void ScaleOfATurnedMonitorIsRight(int transform, int x11Width, int x11Height)
+    {
+        var json = $$"""[{"name":"DP-1","width":1920,"height":1080,"scale":1.25,"transform":{{transform}}}]""";
+        Assert.Equal(1.25, Hyprland.PixelsPerLogical(new Avalonia.PixelRect(0, 0, x11Width, x11Height), Hyprland.ParseMonitors(json)[0]), 6);
+    }
+
     /// <summary>1 is maximized, which is not what the wall monitor asked for.</summary>
     [Theory]
     [InlineData(0, false)]
@@ -97,5 +109,16 @@ public class HyprlandTests
     {
         var json = $$"""[{"address":"0xa","pid":42,"title":"QuickProtect","pinned":false,"fullscreen":{{state}},"monitor":3}]""";
         Assert.Equal(new Hyprland.Client("0xa", false, fullscreen, 3), Hyprland.FindClient(json, 42, "QuickProtect"));
+    }
+
+    /// <summary>A bool now, an int in older versions.</summary>
+    [Theory]
+    [InlineData("""{"option": "xwayland:force_zero_scaling", "bool": true, "set": true }""", true)]
+    [InlineData("""{"option": "xwayland:force_zero_scaling", "bool": false, "set": false }""", false)]
+    [InlineData("""{"option": "xwayland:force_zero_scaling", "int": 1, "set": true }""", true)]
+    [InlineData("""{"option": "xwayland:force_zero_scaling", "int": 0, "set": false }""", false)]
+    public void ReadsAnOnOffOption(string json, bool on)
+    {
+        Assert.Equal(on, Hyprland.ParseSwitch(json));
     }
 }

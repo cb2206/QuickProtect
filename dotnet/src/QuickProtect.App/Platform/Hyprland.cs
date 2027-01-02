@@ -111,6 +111,33 @@ internal static class Hyprland
         monitor.Width > 0 ? screenBounds.Width / (monitor.Width / monitor.Scale) : 1;
 
     /// <summary>
+    /// X11 apps get a display's real pixels and have to scale themselves
+    /// (<c>force_zero_scaling</c>); otherwise Hyprland enlarges what they draw.
+    /// </summary>
+    public static bool LeavesXWaylandUnscaled()
+    {
+        var json = Request("j/getoption xwayland:force_zero_scaling");
+        if (json == null) return false;
+        try
+        {
+            return ParseSwitch(json);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            Log.Line($"[Hyprland] unreadable option: {e.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>An on/off option: a bool, an int in older versions.</summary>
+    internal static bool ParseSwitch(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("bool", out var on) ? on.GetBoolean()
+            : doc.RootElement.GetProperty("int").GetInt32() != 0;
+    }
+
+    /// <summary>
     /// The pointer in Hyprland's global logical coordinates. Unlike positions an
     /// X11 client reports relative to its own window, it stays exact while that
     /// window is being moved underneath the pointer.
@@ -150,8 +177,10 @@ internal static class Hyprland
                 ? r.EnumerateArray().Select(v => v.GetInt32()).ToArray()
                 : [];
             int At(int i) => i < reserved.Length ? reserved[i] : 0;
+            // Hyprland gives the size before the monitor is turned; odd transforms are a quarter turn.
+            var turned = m.TryGetProperty("transform", out var t) && t.GetInt32() % 2 == 1;
             monitors.Add(new Monitor(m.GetProperty("name").GetString() ?? "",
-                m.GetProperty("width").GetInt32(), m.GetProperty("height").GetInt32(),
+                m.GetProperty(turned ? "height" : "width").GetInt32(), m.GetProperty(turned ? "width" : "height").GetInt32(),
                 m.GetProperty("scale").GetDouble(), At(0), At(1), At(2), At(3),
                 m.TryGetProperty("focused", out var focused) && focused.GetBoolean(),
                 m.TryGetProperty("activeWorkspace", out var ws) && ws.TryGetProperty("id", out var wsId) ? wsId.GetInt32() : 0,
@@ -201,7 +230,11 @@ internal static class Hyprland
 
     /// <summary>Whether this process's window titled <paramref name="title"/> is on that monitor.</summary>
     public static bool IsOnMonitor(string title, string monitorName)
-        => OwnWindow(title) is { } client && Monitors().Any(m => m.Name == monitorName && m.Id == client.MonitorId);
+        => MonitorOf(title)?.Name == monitorName;
+
+    /// <summary>The monitor this process's window titled <paramref name="title"/> is on; null while it isn't mapped.</summary>
+    public static Monitor? MonitorOf(string title)
+        => OwnWindow(title) is { } client ? Monitors().FirstOrDefault(m => m.Id == client.MonitorId) : null;
 
     /// <summary>
     /// Moves this process's window titled <paramref name="title"/> to a monitor,
