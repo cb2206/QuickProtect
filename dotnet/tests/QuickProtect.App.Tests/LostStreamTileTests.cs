@@ -125,6 +125,31 @@ public class LostStreamTileTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public void The_status_pill_leaves_out_lost_streams_until_they_are_back() => OnUi(stage =>
+    {
+        using var h = new ViewModelHarness(CameraList(("cam1", "Front", "CONNECTED"), ("cam2", "Yard", "CONNECTED"), ("cam3", "Shed", "DISCONNECTED")));
+        using var streams = StreamsFrom(new VideoStreamCoordinatorTests.FakeAllocator(), stage.NewClient);
+        using var vm = new MainViewModel(h.Hub, h.Settings);
+        vm.PanelShown();
+        // Streams that only begin are no trouble.
+        Assert.Equal((2, false), (vm.StreamCount, vm.HasTrouble));
+        PumpUntil(() => vm.Tiles.Count(t => t.IsPlaying) == 2);
+        Assert.Equal((2, false), (vm.StreamCount, vm.HasTrouble));
+
+        stage.Break();
+        PumpUntil(() => vm.StreamCount == 0);
+        Assert.True(vm.HasTrouble);
+        Assert.Contains("0", vm.StreamCountLabel);
+        stage.FallSilent();
+        PumpUntil(() => vm.Tiles.Count(t => t.StreamFailure != null) == 2);
+        Assert.Equal((0, true), (vm.StreamCount, vm.HasTrouble));
+
+        stage.Play();
+        PumpUntil(() => vm.Tiles.Count(t => t.IsPlaying) == 2);
+        Assert.Equal((2, false), (vm.StreamCount, vm.HasTrouble));
+    });
+
+    [Fact]
     public void A_camera_that_comes_back_online_starts_by_itself() => OnUi(stage =>
     {
         using var h = new ViewModelHarness(CameraList(("cam1", "Front", "CONNECTED"), ("cam2", "Yard", "DISCONNECTED")));

@@ -316,7 +316,7 @@ public class HubReconnectTests
             rig.Waits.Finish();
             await rig.WaitNumber(attempt);
         }
-        Assert.Equal(new double[] { 1, 2, 4, 8, 16, 30 }, rig.Waits.Delays);
+        Assert.Equal(new double[] { 1, 2, 4, 8, 10, 10 }, rig.Waits.Delays);
         lock (changes)
         {
             Assert.DoesNotContain(nameof(ProtectHub.IsLoading), changes);

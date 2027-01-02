@@ -27,6 +27,7 @@ public class MainViewModelTests
         using var h = new ViewModelHarness(ThreeCameras);
         h.Settings.SetCameraOrder(new[] { "cam3", "cam1", "cam2" });
         h.Settings.SetHidden(true, "cam2");
+        using var streams = StreamsFrom(new VideoStreamCoordinatorTests.FakeAllocator()); // none of them is refused
         using var vm = new MainViewModel(h.Hub, h.Settings);
 
         Assert.Equal(new[] { "cam3", "cam1" }, Ids(vm));
@@ -48,6 +49,7 @@ public class MainViewModelTests
     public void A_new_camera_list_updates_tiles_in_place() => UiThread.Run(() =>
     {
         using var h = new ViewModelHarness(ThreeCameras);
+        using var streams = StreamsFrom(new VideoStreamCoordinatorTests.FakeAllocator()); // none of them is refused
         using var vm = new MainViewModel(h.Hub, h.Settings);
         var driveway = Tile(vm, "cam1");
         var door = Tile(vm, "cam3");
@@ -91,6 +93,16 @@ public class MainViewModelTests
     });
 
     [Fact]
+    public void A_console_without_cameras_shows_the_hint() => UiThread.Run(() =>
+    {
+        using var h = new ViewModelHarness("[]");
+        using var vm = new MainViewModel(h.Hub, h.Settings);
+        Assert.False(vm.ShowErrorBanner);
+        Assert.True(vm.ShowEmptyState);
+        Assert.False(vm.HasTrouble);
+    });
+
+    [Fact]
     public void A_failing_console_shows_the_error_banner_until_it_recovers() => UiThread.Run(() =>
     {
         using var h = new ViewModelHarness(ThreeCameras, fetch: false);
@@ -100,7 +112,8 @@ public class MainViewModelTests
 
         Assert.Equal(Localization.Loc.Get(ControllerErrors.ApiKeyRejected), vm.ErrorMessage);
         Assert.True(vm.ShowErrorBanner);
-        Assert.True(vm.ShowEmptyState);
+        Assert.False(vm.ShowEmptyState); // the error says it all; nobody knows about the cameras
+        Assert.True(vm.HasTrouble);
         Assert.Empty(vm.Tiles);
 
         h.Console.Override = null;

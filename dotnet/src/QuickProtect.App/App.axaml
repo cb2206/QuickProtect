@@ -44,6 +44,7 @@
           <Color x:Key="QpStatusRedColor">#FFFF453A</Color>
           <Color x:Key="QpStatusRedSurfaceColor">#33FF453A</Color>
           <Color x:Key="QpStatusOrangeSurfaceColor">#33FF9F0A</Color>
+          <Color x:Key="QpStatusOrangeTextColor">#FFFF9F0A</Color>
           <Color x:Key="QpVideoBgColor">#FF000000</Color>
 
           <SolidColorBrush x:Key="QpPopoverBg" Color="{StaticResource QpPopoverBgColor}" />
@@ -68,6 +69,7 @@
           <SolidColorBrush x:Key="QpStatusRed" Color="{StaticResource QpStatusRedColor}" />
           <SolidColorBrush x:Key="QpStatusRedSurface" Color="{StaticResource QpStatusRedSurfaceColor}" />
           <SolidColorBrush x:Key="QpStatusOrangeSurface" Color="{StaticResource QpStatusOrangeSurfaceColor}" />
+          <SolidColorBrush x:Key="QpStatusOrangeText" Color="{StaticResource QpStatusOrangeTextColor}" />
           <SolidColorBrush x:Key="QpVideoBg" Color="{StaticResource QpVideoBgColor}" />
           <SolidColorBrush x:Key="QpDialogBg" Color="{StaticResource QpDialogBgColor}" />
           <SolidColorBrush x:Key="QpDialogBorder" Color="{StaticResource QpDialogBorderColor}" />
@@ -98,6 +100,7 @@
           <Color x:Key="QpStatusRedColor">#FFFF453A</Color>
           <Color x:Key="QpStatusRedSurfaceColor">#33FF453A</Color>
           <Color x:Key="QpStatusOrangeSurfaceColor">#33FF9F0A</Color>
+          <Color x:Key="QpStatusOrangeTextColor">#FF9A5700</Color>
           <Color x:Key="QpVideoBgColor">#FF000000</Color>
 
           <SolidColorBrush x:Key="QpPopoverBg" Color="{StaticResource QpPopoverBgColor}" />
@@ -122,6 +125,7 @@
           <SolidColorBrush x:Key="QpStatusRed" Color="{StaticResource QpStatusRedColor}" />
           <SolidColorBrush x:Key="QpStatusRedSurface" Color="{StaticResource QpStatusRedSurfaceColor}" />
           <SolidColorBrush x:Key="QpStatusOrangeSurface" Color="{StaticResource QpStatusOrangeSurfaceColor}" />
+          <SolidColorBrush x:Key="QpStatusOrangeText" Color="{StaticResource QpStatusOrangeTextColor}" />
           <SolidColorBrush x:Key="QpVideoBg" Color="{StaticResource QpVideoBgColor}" />
           <SolidColorBrush x:Key="QpDialogBg" Color="{StaticResource QpDialogBgColor}" />
           <SolidColorBrush x:Key="QpDialogBorder" Color="{StaticResource QpDialogBorderColor}" />
