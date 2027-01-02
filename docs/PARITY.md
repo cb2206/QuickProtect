@@ -298,9 +298,8 @@ resize ends, so the panel may take the grid's shape during a pause of more than
   suspending when it is unplugged and coming back with it; two equal monitors
   side by side (told apart by device path, covered by tests only).
 - **Activity highlights on Windows** — not yet seen on real motion there.
-- **Always on top, switched off** — not yet tried by hand there. The check
-  whether other windows cover the panel has a CI test with real windows;
-  bringing the panel forward has none.
+- **Camera links at unifi.ui.com, pinned windows at another scaling and the
+  fullscreen grid with "Always on top" off** — not yet tried by hand there.
 
 ## Intentional differences from macOS
 
@@ -455,11 +454,13 @@ Verified on Windows 11 with one display, 2026-12-26:
   `QueryDisplayConfig` (`WindowsDisplays`), which names the model and the
   connector; it stays the same through a change of resolution and a restart.
   The menus still show the name.
-- **Covered panel** ("Always on top" switched off; tested in CI, not by hand):
-  `WindowsCover` goes through the windows in front of the panel and checks
-  whether they hide all of it. Always-on-top, click-through, minimized and
-  cloaked windows don't count, and a strip behind the taskbar isn't in sight. A
-  panel on another virtual desktop counts as covered.
+- **Panel out of sight**: with "Always on top" switched off, `WindowsCover` goes
+  through the windows in front of the panel and checks whether they hide all of
+  it; while any strip shows, the tray icon closes the panel, as on macOS
+  (`occlusionState`). Always-on-top, click-through, minimized and cloaked windows
+  don't count, and a strip behind the taskbar isn't in sight. With the switch on
+  or off, a minimized panel or one left behind on another virtual desktop is
+  brought forward too; on macOS the panel is on every desktop.
 - **Resizing**: Windows runs the drag and reports its start and end
   (`WM_ENTERSIZEMOVE`, `WM_EXITSIZEMOVE`; `WindowsSizeMove`). The panel is shaped
   and saved only afterwards.
