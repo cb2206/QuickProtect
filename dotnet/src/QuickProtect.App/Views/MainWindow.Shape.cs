@@ -103,6 +103,8 @@ public partial class MainWindow
         }
         _profileSwitched = false;
         var screen = Screens.ScreenFromWindow(this);
+        // Its display is gone: where Hyprland put it instead is nobody's choice.
+        if (IsOverlay && _shapedOn is { } before && Screens.All.All(s => s.DisplayName != before)) _putAt = Position;
         _shapedOn = screen?.DisplayName;
         var target = vm.IsFocusMode ? RequestedOn(screen) : ShapedSize(screen);
         // The window manager won't have this size (a tiled window): asking
@@ -201,12 +203,17 @@ public partial class MainWindow
         var screen = IsOverlay ? OpeningScreen(Hyprland.FocusedMonitor()) : null;
         _shapedOn = screen?.DisplayName;
         SetSize(ShapedSize(screen));
+        // Closed before the last look at its size: otherwise the next size chosen by hand would be taken for that one.
+        if (_returningToNormal) ScheduleShape(ShapeDelay);
     }
 
     /// <summary>The overlay was moved to another display by hand: once it rests there, it has to fit that one.</summary>
     private void ShapeOnNewDisplay()
     {
-        if (IsOverlay && IsVisible && Screens.ScreenFromWindow(this)?.DisplayName != _shapedOn) ScheduleShape(ForeignResizeDelay);
+        if (!IsOverlay || !IsVisible || Screens.ScreenFromWindow(this) is not { } screen || screen.DisplayName == _shapedOn) return;
+        // Hyprland keeps the logical size, which is another one in pixels there.
+        _returningToNormal = true;
+        ScheduleShape(ForeignResizeDelay);
     }
 
     private void SaveGeometry()
@@ -216,10 +223,14 @@ public partial class MainWindow
         var normal = WindowState == WindowState.Normal && !PanelIsMoving && !_sizeMove.IsUnderWay && !_returningToNormal && Vm is not { IsWallMonitor: true };
         if (normal) TakeUserSize();
         AppSettings.Shared.SetPanelSize(_requested.Width, _requested.Height);
-        if (!KeepsOpen || !normal || (IsOverlay && !IsUsersPosition(Position, expected: _placedAt, putAt: _putAt))) return;
-        AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);
-        if (IsOverlay && Screens.ScreenFromWindow(this) is { DisplayName: { } display } screen)
+        if (!KeepsOpen || !normal) return;
+        if (IsOverlay)
+        {
+            if (!IsUsersPosition(Position, expected: _placedAt, putAt: _putAt)
+                || Screens.ScreenFromWindow(this) is not { DisplayName: { } display } screen) return;
             AppSettings.Shared.SetPanelPositionOn(display, BoundsOf(screen), Position.X, Position.Y);
+        }
+        AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);
     }
 
     /// <summary>
