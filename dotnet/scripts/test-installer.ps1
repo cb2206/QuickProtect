@@ -1,9 +1,12 @@
 # Installs the built Windows installer for real and checks what a user relies on:
 # an update and an uninstall both end a running app, and an uninstall leaves
 # nothing behind.
-#   powershell -File dotnet/scripts/test-installer.ps1
+#   powershell -File dotnet/scripts/test-installer.ps1 [-Released <installer>]
+# With -Released it also updates that older version while it runs.
 # Meant for CI (ci-dotnet.yml): it writes settings and installs for the current
 # user, so it refuses to run where QuickProtect is already in use.
+
+param([string]$Released)
 
 $ErrorActionPreference = "Stop"
 $setup = Get-ChildItem (Join-Path (Split-Path -Parent $PSScriptRoot) "dist\QuickProtect-Setup-*-win-x64.exe") | Select-Object -First 1
@@ -46,7 +49,8 @@ function Wait-Until([scriptblock]$condition, [int]$seconds) {
 # The app from the install folder; another program may have the same name.
 function Get-App { @(Get-Process QuickProtect -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) }
 
-function Invoke-Timed([string]$name, [string]$file) {
+# -Older: the running app is a released version, which may have to be killed.
+function Invoke-Timed([string]$name, [string]$file, [switch]$Older) {
     $log = Join-Path $work "$name.log"
     $ran = (Get-App).Count -gt 0
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -55,11 +59,12 @@ function Invoke-Timed([string]$name, [string]$file) {
     if ($ran) {
         $gone = Wait-Until { (Get-App).Count -eq 0 } 60
         Write-Host ("  the app was gone after {0:n1} s" -f $clock.Elapsed.TotalSeconds)
-        Check "the app ends soon" ($gone -and $clock.Elapsed.TotalSeconds -lt 15)
+        Check "the app ends" $gone
+        if (-not $Older) { Check "it ends soon" ($clock.Elapsed.TotalSeconds -lt 15) }
         $said = if (Test-Path $output) { Get-Content $output -Raw } else { "" }
         [regex]::Matches($said, '(?m)^\[Quit\].*$') | ForEach-Object { Write-Host "    app | $($_.Value.Trim())" }
         # Killed instead, it would leave its video streams open on the console.
-        Check "it quit by itself" ($said -match '\[Quit\] cleaned up')
+        if (-not $Older) { Check "it quit by itself" ($said -match '\[Quit\] cleaned up') }
     }
     if ($process.WaitForExit(120000)) { Check "$name succeeds (exit code $($process.ExitCode))" ($process.ExitCode -eq 0) }
     else { $process.Kill(); Check "$name ends within two minutes" $false }
@@ -71,7 +76,7 @@ function Invoke-Timed([string]$name, [string]$file) {
     Check "$name needs no restart of Windows" ($text -match 'Need to restart Windows\? No')
 }
 
-function Start-App([string[]]$arguments) {
+function Start-App([string[]]$arguments, [switch]$Older) {
     # Set up, with one camera on Notification: that makes the app register with Windows.
     New-Item -ItemType Directory $config -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $config "preferences.json"),
@@ -79,9 +84,38 @@ function Start-App([string[]]$arguments) {
     $script:output = Join-Path $work ("app-" + [Guid]::NewGuid().ToString("N") + ".txt")
     $more = if ($arguments) { @{ ArgumentList = $arguments } } else { @{} }
     Start-Process $exe -RedirectStandardOutput $output @more
-    Check "the app starts and registers for notifications" (Wait-Until { (Get-App) -and (Test-Path $keys[0]) -and (Test-Path $alerts) } 60)
+    if ($Older) { Check "the released app starts" (Wait-Until { (Get-App).Count -gt 0 } 60) }
+    else { Check "the app starts and registers for notifications" (Wait-Until { (Get-App) -and (Test-Path $keys[0]) -and (Test-Path $alerts) } 60) }
     Start-Sleep -Seconds 3 # past its start, with its tray icon or panel up
     Check "the app keeps running" ((Get-App).Count -eq 1)
+}
+
+# What Windows asks every app before it signs the user out. Nobody is signed out here.
+Add-Type -Namespace QuickProtect -Name SignOut -MemberDefinition @"
+    private delegate bool Each(System.IntPtr window, System.IntPtr state);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumWindows(Each each, System.IntPtr state);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(System.IntPtr window, out int process);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] private static extern int GetClassName(System.IntPtr window, System.Text.StringBuilder name, int size);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern System.IntPtr SendMessageTimeout(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l, uint flags, uint wait, out System.IntPtr result);
+    public static string Ask(int app) {
+        string answer = "no window to ask";
+        EnumWindows((window, state) => {
+            int process; GetWindowThreadProcessId(window, out process);
+            var name = new System.Text.StringBuilder(256); GetClassName(window, name, 256);
+            if (process != app || !name.ToString().StartsWith("AvaloniaMessageWindow")) return true;
+            System.IntPtr result;
+            var sent = SendMessageTimeout(window, 0x11, System.IntPtr.Zero, new System.IntPtr(unchecked((int)0x80000000)), 0, 20000, out result);
+            answer = sent == System.IntPtr.Zero ? "no answer" : result == System.IntPtr.Zero ? "no" : "yes";
+            return false;
+        }, System.IntPtr.Zero);
+        return answer;
+    }
+"@
+
+function Request-SignOut {
+    $answer = [QuickProtect.SignOut]::Ask((Get-App)[0].Id)
+    Write-Host "  may Windows sign out? The app says: $answer"
+    return $answer
 }
 
 function Invoke-Uninstall([string]$name) {
@@ -114,9 +148,25 @@ try {
         Start-App $state[1]
         Invoke-Update "update-$($state[0])"
         Start-App $state[1]
+        Check "the app lets Windows sign out" ((Request-SignOut) -eq "yes")
+        Check "and ends" (Wait-Until { (Get-App).Count -eq 0 } 15)
+        Start-App $state[1]
         Invoke-Uninstall "uninstall-$($state[0])"
     }
     Check "another program of the same name still runs" (-not $other.HasExited)
+
+    if ($Released) {
+        foreach ($state in @(@("tray", @()), @("panel", @("--open-panel")))) {
+            Write-Host "Update the released version while it runs ($($state[0]))"
+            Invoke-Timed "released-$($state[0])" $Released
+            Start-App $state[1] -Older
+            # Only for the record: a released version can't be changed any more.
+            if ((Request-SignOut) -eq "yes") { $null = Wait-Until { (Get-App).Count -eq 0 } 15; Start-App $state[1] -Older }
+            Invoke-Timed "update-released-$($state[0])" $setup.FullName -Older
+            Start-App $state[1] # the new one
+            Invoke-Uninstall "uninstall-updated-$($state[0])"
+        }
+    }
 
     Write-Host "Uninstall when the app isn't running"
     Invoke-Update "install-idle"

@@ -119,5 +119,14 @@ jobs:
       - name: Build installer
         run: powershell -File dotnet/scripts/package-windows.ps1
 
+      # Users update from a released version, whose own code runs at that moment.
+      - name: Fetch the released 1.6
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o released.exe \
+            https://github.com/cb2206/QuickProtect/releases/download/v1.6/QuickProtect-Setup-1.6-win-x64.exe
+          echo "b04db7636d66fc62756f96d8ed07fbbbb8fca23ee4b0a00e9c52f9c5ba412afc  released.exe" | sha256sum -c -
+
       - name: Install, update and uninstall
-        run: powershell -File dotnet/scripts/test-installer.ps1
+        run: powershell -File dotnet/scripts/test-installer.ps1 -Released "$env:RUNNER_TEMP\released.exe"
