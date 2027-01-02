@@ -150,6 +150,12 @@ public sealed class VideoStreamClient : IDisposable
     private long _seq;
 
     private readonly object _ctrlLock = new();
+    /// <summary>
+    /// Held while a session decides whether it still speaks for the stream and
+    /// says so: an old one must not report its end over the first picture of the
+    /// one that took over, nor any over a stop.
+    /// </summary>
+    private readonly object _reportLock = new();
     private readonly List<(int Gen, Thread Thread)> _threads = new();
     private string? _url;
     private volatile bool _stop;
@@ -295,7 +301,7 @@ public sealed class VideoStreamClient : IDisposable
         ClearPlaceholder(); // a snapshot belongs to the session it bridged
         lock (_ctrlLock) _stop = true;
         _wake.Set();
-        SetState(then);
+        lock (_reportLock) SetState(then);
     }
 
     /// <summary>
@@ -436,6 +442,7 @@ public sealed class VideoStreamClient : IDisposable
     private bool SpeaksForStream(int gen)
     {
         if (gen == _paintGen) return true;
+        if (gen < _paintGen) return false;
         lock (_ctrlLock) return !_threads.Any(t => t.Gen < gen);
     }
 
@@ -444,14 +451,22 @@ public sealed class VideoStreamClient : IDisposable
     /// that stays until a frame arrives: a message that came and went with
     /// every attempt couldn't be read.
     /// </summary>
-    private void ReportReconnecting()
-        => SetSessionState(LastError != null ? VideoState.Failed : VideoState.Connecting);
+    private void ReportReconnecting(int gen)
+    {
+        lock (_reportLock)
+        {
+            if (SpeaksForStream(gen)) SetSessionState(LastError != null ? VideoState.Failed : VideoState.Connecting);
+        }
+    }
 
     private void ShowFailure(int gen, string reason)
     {
-        if (!SpeaksForStream(gen)) return;
-        LastError = reason;
-        SetSessionState(VideoState.Failed);
+        lock (_reportLock)
+        {
+            if (!SpeaksForStream(gen)) return;
+            LastError = reason;
+            SetSessionState(VideoState.Failed);
+        }
     }
 
     /// <summary>Fires handoff actions whose sessions have all ended (see <see cref="_handoffs"/>).</summary>
@@ -473,7 +488,7 @@ public sealed class VideoStreamClient : IDisposable
                 _handoffs.RemoveAt(i);
             }
         }
-        if (leftWithoutPicture) ReportReconnecting();
+        if (leftWithoutPicture) ReportReconnecting(gen);
         foreach (var done in fire) done();
     }
 
@@ -485,7 +500,7 @@ public sealed class VideoStreamClient : IDisposable
             var fruitless = 0;
             while (!_stop && !Superseded(gen))
             {
-                if (SpeaksForStream(gen)) ReportReconnecting();
+                ReportReconnecting(gen);
                 var session = new StreamSession(gen, Clock, () => Recovered?.Invoke());
                 t_session = session;
                 try { _ = SessionOverride?.Invoke(url) ?? RunSession(url, session); }
@@ -502,7 +517,7 @@ public sealed class VideoStreamClient : IDisposable
                     Log.Line($"[Video] no video for {StreamSession.SilenceLimit.TotalSeconds:0}s; reconnecting");
                     ShowFailure(gen, SilentMessage);
                 }
-                else if (SpeaksForStream(gen)) ReportReconnecting();
+                else ReportReconnecting(gen);
                 // However the session ended: a camera that closes its stream
                 // again and again is no better than one that breaks it. Only a
                 // stream that worked for a while starts over at the short wait.
@@ -582,9 +597,9 @@ public sealed class VideoStreamClient : IDisposable
         AVFormatContext* fmt = ffmpeg.avformat_alloc_context();
         if (fmt == null) return false;
 
-        // Abort blocking I/O on stop/supersession — without this a dead controller
-        // connection would hang the thread for the full socket timeout — and when
-        // the video stays away.
+        // Abort blocking I/O on stop/supersession, and when the video stays away.
+        // Nothing else ends a wait for a console that keeps the connection open
+        // and sends nothing, from connecting on.
         var interrupt = new AVIOInterruptCB_callback(_ => _stop || Superseded(gen) || session.CheckSilence() ? 1 : 0);
         fmt->interrupt_callback.callback = interrupt;
 
@@ -607,7 +622,8 @@ public sealed class VideoStreamClient : IDisposable
             ffmpeg.av_dict_set(&opts, "fflags", "nobuffer", 0);      // low latency: no demux buffering
             ffmpeg.av_dict_set(&opts, "flags", "low_delay", 0);
             ffmpeg.av_dict_set(&opts, "analyzeduration", "700000", 0); // 0.7s max probe — fast startup
-            ffmpeg.av_dict_set(&opts, "timeout", "5000000", 0);      // 5s socket timeout (µs)
+            // No socket timeout: a shorter one would end a silent session first,
+            // and hide both the reason and that the URL brings nothing.
 
             var rc = ffmpeg.avformat_open_input(&fmt, url, null, &opts);
             ffmpeg.av_dict_free(&opts);
@@ -925,9 +941,12 @@ public sealed class VideoStreamClient : IDisposable
     private void OnPicture(StreamSession session)
     {
         session.PictureShown();
-        LastError = null;
         ClearPlaceholder();
-        if (State != VideoState.Playing) SetSessionState(VideoState.Playing);
+        lock (_reportLock)
+        {
+            LastError = null;
+            if (State != VideoState.Playing) SetSessionState(VideoState.Playing);
+        }
         FrameReady?.Invoke();
     }
 

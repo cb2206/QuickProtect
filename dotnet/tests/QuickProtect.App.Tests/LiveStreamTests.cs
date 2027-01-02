@@ -140,4 +140,113 @@ public class LiveStreamTests
             End(live.Server);
         }
     }
+
+    /// <summary>
+    /// Passes the first connection on to a stream until <see cref="Freeze"/>.
+    /// From then on everything stays connected, new connections too, and
+    /// nothing is sent: a console that hangs.
+    /// </summary>
+    private sealed class FreezingRelay : IDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource _end = new();
+        private readonly Uri _source;
+        private readonly Task _serving;
+        private volatile bool _frozen;
+        private int _connections;
+
+        public FreezingRelay(string source)
+        {
+            _source = new Uri(source);
+            _listener.Start();
+            _serving = ServeAsync();
+        }
+
+        public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/live";
+        public int Connections => Volatile.Read(ref _connections);
+        public void Freeze() => _frozen = true;
+
+        private async Task ServeAsync()
+        {
+            var held = new List<TcpClient>();
+            try
+            {
+                using var source = new TcpClient();
+                while (true)
+                {
+                    var client = await _listener.AcceptTcpClientAsync(_end.Token);
+                    held.Add(client);
+                    if (Interlocked.Increment(ref _connections) > 1) continue;
+                    await source.ConnectAsync(_source.Host, _source.Port, _end.Token);
+                    _ = client.GetStream().CopyToAsync(source.GetStream(), _end.Token);
+                    _ = PassOnAsync(source.GetStream(), client.GetStream());
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // The test is over.
+            }
+            finally
+            {
+                foreach (var client in held) client.Dispose();
+            }
+        }
+
+        private async Task PassOnAsync(NetworkStream from, NetworkStream to)
+        {
+            var buffer = new byte[16 * 1024];
+            int n;
+            while (!_frozen && (n = await from.ReadAsync(buffer, _end.Token)) > 0)
+                await to.WriteAsync(buffer.AsMemory(0, n), _end.Token);
+        }
+
+        public void Dispose()
+        {
+            _end.Cancel();
+            _serving.Wait(TimeSpan.FromSeconds(5));
+            _listener.Dispose();
+            _end.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task A_console_that_stays_connected_and_sends_nothing_at_all_counts_as_silent()
+    {
+        if (await Serve(videoSeconds: 30) is not { } live) return;
+        try
+        {
+            using var relay = new FreezingRelay(live.Url);
+            var clock = new ManualClock();
+            using var client = new VideoStreamClient { Clock = clock };
+            var (frames, lost) = (0, 0);
+            client.FrameReady += () => Interlocked.Increment(ref frames);
+            client.AllocationLost += () => Interlocked.Increment(ref lost);
+            client.Start(relay.Url);
+            await Until(() => Volatile.Read(ref frames) > 5, "picture");
+
+            // Only the silence limit ends the session; a shorter one of the
+            // socket's own would hide why, and that the URL brings nothing.
+            relay.Freeze();
+            await Task.Delay(7000);
+            Assert.Equal(1, relay.Connections);
+            Assert.Equal(VideoState.Playing, client.State);
+            clock.Advance(StreamSession.SilenceLimit);
+            await Until(() => client.State == VideoState.Failed, "silence noticed");
+            Assert.Equal(VideoStreamClient.SilentMessage, client.LastError);
+
+            // So do the connections after it, until a new URL is asked for.
+            for (var n = 2; n <= 1 + VideoStreamClient.FailuresBeforeAllocationLost; n++)
+            {
+                Assert.Equal(0, Volatile.Read(ref lost));
+                await Until(() => relay.Connections == n, $"connection {n}");
+                clock.Advance(StreamSession.SilenceLimit);
+            }
+            await Until(() => Volatile.Read(ref lost) == 1, "new URL asked for");
+            Assert.Equal(VideoStreamClient.SilentMessage, client.LastError);
+        }
+        finally
+        {
+            End(live.Server);
+        }
+    }
 }
