@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using QuickProtect.App.ViewModels;
 using QuickProtect.App.Views;
@@ -52,12 +53,16 @@ public sealed class PinnedWindowManager
     public void Pin(Camera camera)
     {
         if (_open.ContainsKey(camera.Id)) return;
+        // Brings back the frame the window had when the camera was last unpinned.
         if (!_settings.IsPinned(camera.Id)) _settings.SetPinned(camera.Id);
-        OpenWindow(camera, X: null, Y: null, W: null, H: null);
+        if (_settings.PinnedCameras().FirstOrDefault(p => p.CameraId == camera.Id) is { } state)
+            OpenWindow(camera, state);
     }
 
     public void Unpin(string cameraId)
     {
+        // A move still waiting to be saved is part of the frame to come back to.
+        if (_open.TryGetValue(cameraId, out var entry) && _dirtyFrames.Remove(entry.window)) PersistFrameNow(entry.window);
         _settings.RemovePinned(cameraId);
         CloseWindow(cameraId);
     }
@@ -70,17 +75,17 @@ public sealed class PinnedWindowManager
             if (_open.ContainsKey(state.CameraId)) continue;
             var camera = _service.Cameras.FirstOrDefault(c => c.Id == state.CameraId);
             if (camera == null) continue;
-            OpenWindow(camera, state.X, state.Y, state.W, state.H);
+            OpenWindow(camera, state);
         }
     }
 
-    private void OpenWindow(Camera camera, double? X, double? Y, double? W, double? H)
+    private void OpenWindow(Camera camera, AppSettings.PinnedCameraState state)
     {
         var tile = new CameraTileViewModel(camera, _service, _settings, pinned: true);
 
         // Size from the saved frame, else default to the cached aspect ratio.
         var ar = _settings.CachedAspectRatio(camera.Id) ?? PinnedWindowGeometry.FallbackAspect;
-        var size = W is { } w && H is { } h && w > 0 && h > 0
+        var size = state is { W: { } w, H: { } h }
             ? new PinnedWindowGeometry.Size(w, h)
             : PinnedWindowGeometry.DefaultSize(ar);
 
@@ -94,8 +99,8 @@ public sealed class PinnedWindowManager
             Height = size.Height,
             AspectRatio = ar
         };
-        if (X is { } x && Y is { } y)
-            window.Position = new PixelPoint((int)x, (int)y);
+        if (state is { X: { } x, Y: { } y })
+            window.Position = OnScreen(new PixelPoint((int)x, (int)y), size, WorkAreas(window));
         // Hyprland: float instead of tile, and follow the user across
         // workspaces like the macOS pins do across Spaces.
         if (Platform.Hyprland.IsRunning)
@@ -118,6 +123,34 @@ public sealed class PinnedWindowManager
         window.Opened += (_, _) => Dispatcher.UIThread.Post(() => _ = tile.StartAsync(),
             DispatcherPriority.Background);
         window.Show();
+    }
+
+    /// <summary>The displays' free areas, the primary one first. Works before the window is shown.</summary>
+    private static List<(PixelRect Area, double Scaling)> WorkAreas(Window window)
+        => window.Screens.All.OrderByDescending(s => s.IsPrimary).Select(s => (s.WorkingArea, s.Scaling)).ToList();
+
+    /// <summary>
+    /// A saved position with the whole window on a display: the one it overlaps
+    /// most, or the first (primary) one if its own is gone. A window larger than
+    /// the display keeps its top left corner, and with it its header, in sight.
+    /// Port of the macOS <c>PinnedCameraController.clamp</c>.
+    /// </summary>
+    /// <param name="saved">In screen pixels, unlike <paramref name="size"/>, which each
+    /// display's scaling turns into pixels.</param>
+    internal static PixelPoint OnScreen(PixelPoint saved, PinnedWindowGeometry.Size size,
+        IReadOnlyList<(PixelRect Area, double Scaling)> displays)
+    {
+        if (displays.Count == 0) return saved;
+        PixelSize On(double scaling) => new((int)Math.Round(size.Width * scaling), (int)Math.Round(size.Height * scaling));
+        var (area, scaling) = displays.MaxBy(d =>
+        {
+            var shared = d.Area.Intersect(new PixelRect(saved, On(d.Scaling)));
+            return (long)shared.Width * shared.Height;
+        });
+        var pixels = On(scaling);
+        return new PixelPoint(
+            Math.Clamp(saved.X, area.X, Math.Max(area.X, area.Right - pixels.Width)),
+            Math.Clamp(saved.Y, area.Y, Math.Max(area.Y, area.Bottom - pixels.Height)));
     }
 
     private void PersistFrame(PinnedCameraWindow window)
