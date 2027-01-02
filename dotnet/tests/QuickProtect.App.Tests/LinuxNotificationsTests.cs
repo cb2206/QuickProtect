@@ -204,6 +204,27 @@ public sealed class LinuxNotificationsTests(ITestOutputHelper output)
         await Until(() => unanswered.Access == NotificationAccess.Allowed, "the service was noticed");
     }
 
+    /// <summary>Signing out ends the service and the app together.</summary>
+    [Fact]
+    public async Task It_ends_while_the_service_comes_and_goes()
+    {
+        if (!OperatingSystem.IsLinux() || PrivateBus.FindDaemon() is not { } daemon) return;
+        using var bus = await PrivateBus.StartAsync(daemon);
+        using var ended = new CancellationTokenSource();
+        var service = Task.Run(async () =>
+        {
+            while (!ended.IsCancellationRequested) (await FakeService.StartAsync(bus.Address, Full)).Dispose();
+        });
+        for (var i = 0; i < 300; i++)
+        {
+            var notifications = new LinuxNotifications(bus.Address, _ => { }, () => { });
+            await notifications.RefreshAccessAsync().WaitAsync(Timeout);
+            await Task.Run(notifications.Dispose).WaitAsync(Timeout);
+        }
+        ended.Cancel();
+        await service.WaitAsync(Timeout);
+    }
+
     private static async Task Until(Func<bool> condition, string what)
     {
         for (var i = 0; i < 500 && !condition(); i++) await Task.Delay(20);

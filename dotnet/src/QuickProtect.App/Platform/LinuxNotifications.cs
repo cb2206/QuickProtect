@@ -146,13 +146,16 @@ internal sealed class LinuxNotifications : IAlertNotifier
 
     private void Drop()
     {
+        DBusConnection? connection;
         lock (_gate)
         {
-            _connection?.Dispose();
-            _connection = null;
+            (connection, _connection) = (_connection, null);
             _posted.Clear();
             _order.Clear();
         }
+        // Outside the lock: it waits for a signal just being handled, and that
+        // one takes the lock.
+        connection?.Dispose();
     }
 
     /// <summary>The connection, listening for clicks; null without a session bus.</summary>

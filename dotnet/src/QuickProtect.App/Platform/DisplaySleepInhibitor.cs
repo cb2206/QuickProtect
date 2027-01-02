@@ -56,11 +56,11 @@ internal sealed class DisplaySleepInhibitor : IDisposable
     public void Stop()
     {
         _windows?.Stop();
-        lock (_gate)
-        {
-            _connection?.Dispose();
-            _connection = null;
-        }
+        DBusConnection? connection;
+        lock (_gate) (connection, _connection) = (_connection, null);
+        // Outside the lock: it waits for a signal just being handled, and that
+        // one takes the lock.
+        connection?.Dispose();
     }
 
     private async Task InhibitAsync(DBusConnection connection)
