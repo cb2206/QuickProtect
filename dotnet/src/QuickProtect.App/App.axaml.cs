@@ -581,6 +581,7 @@ public partial class App : Application
         // renderer is already stopped, so a further signal has nothing left to
         // race with and the runtime's own exit() is safe again.
         _termination?.Dispose();
+        if (OperatingSystem.IsWindows()) WindowsMessageLoop.Wake();
         Log.Line($"[Quit] cleaned up in {clock.ElapsedMilliseconds} ms");
     }
 }
