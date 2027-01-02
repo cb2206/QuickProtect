@@ -37,6 +37,8 @@ public partial class MainWindow
     private PixelPoint? _centeredAt;
     /// <summary>The display the overlay's size was last worked out for.</summary>
     private string? _shapedOn;
+    /// <summary>The display X11 had it on then, which can be another one while it hangs over an edge.</summary>
+    private string? _seenOn;
     private DispatcherTimer? _shapeTimer;
     /// <summary>Windows only: a drag it runs itself. Nothing takes or saves a size meanwhile.</summary>
     private readonly WindowsSizeMove _sizeMove = new();
@@ -101,6 +103,7 @@ public partial class MainWindow
             if (_shapedOn is { } before && Screens.All.All(s => s.DisplayName != before)) _putAt = Position;
             _shapedOn = screen?.DisplayName;
         }
+        _seenOn = Screens.ScreenFromWindow(this)?.DisplayName;
         var refused = TakeUserSize();
         var returning = _returningToNormal;
         _returningToNormal = false;
@@ -109,7 +112,7 @@ public partial class MainWindow
         {
             // Hyprland remembers an older size than the one before fullscreen.
             if (returning) SetSize(FittedTo(screen, _applied));
-            if (moved) Position = PositionFor(_applied);
+            if (moved) Position = PulledIn(_applied);
             if (!_profileSwitched) return;
         }
         _profileSwitched = false;
@@ -119,10 +122,17 @@ public partial class MainWindow
         if (refused && Same(target, _applied)) return;
         var current = new GridSize(ClientSize.Width, ClientSize.Height);
         if (Same(target, current)) return;
-        var position = PositionFor(target);
-        if (_putAt is { } put && SamePlace(Position, put)) _putAt = position;
+        var position = PulledIn(target);
         MovePanel(new Rect(Position.X, Position.Y, current.Width, current.Height),
                   new Rect(position.X, position.Y, target.Width, target.Height));
+    }
+
+    /// <summary>Where the panel goes with this size; still not the user's place if it wasn't before.</summary>
+    private PixelPoint PulledIn(GridSize size)
+    {
+        var position = PositionFor(size);
+        if (_putAt is { } put && SamePlace(Position, put)) _putAt = position;
+        return position;
     }
 
     private GridSize ShapedSize(Avalonia.Platform.Screen? screen)
@@ -218,7 +228,7 @@ public partial class MainWindow
     {
         if (WindowState != WindowState.Normal) return;
         var screen = IsOverlay ? OpeningScreen(Hyprland.FocusedMonitor()) : null;
-        _shapedOn = screen?.DisplayName;
+        _shapedOn = _seenOn = screen?.DisplayName;
         SetSize(ShapedSize(screen));
         // Closed before the last look at its size: otherwise the next size chosen by hand would be taken for that one.
         if (_returningToNormal) ScheduleShape(ShapeDelay);
@@ -227,17 +237,20 @@ public partial class MainWindow
     /// <summary>The overlay was moved to another display by hand: once it rests there, it has to fit that one.</summary>
     private void ShapeOnNewDisplay()
     {
-        if (!IsOverlay || !IsVisible || Screens.ScreenFromWindow(this) is not { } screen || screen.DisplayName == _shapedOn) return;
-        // Closed before that, neither its size nor its place is the user's.
-        _returningToNormal = true;
-        ScheduleShape(ForeignResizeDelay);
+        if (!IsOverlay || !IsVisible) return;
+        if (IsOnUnseenDisplay) ScheduleShape(ForeignResizeDelay);
+        // Its new size came first, and it is still being moved.
+        else if (_shapeTimer is { IsEnabled: true } timer) ScheduleShape(timer.Interval);
     }
+
+    /// <summary>Since the last look at its size the overlay got to another display, where Hyprland gives it another one.</summary>
+    private bool IsOnUnseenDisplay => IsOverlay && Screens.ScreenFromWindow(this) is { } screen && screen.DisplayName != _seenOn;
 
     private void SaveGeometry()
     {
         // Between displays the wall monitor has sizes and positions nobody chose;
         // so does a panel on its way to another shape.
-        var normal = WindowState == WindowState.Normal && !PanelIsMoving && !_sizeMove.IsUnderWay && !_returningToNormal && Vm is not { IsWallMonitor: true };
+        var normal = WindowState == WindowState.Normal && !PanelIsMoving && !_sizeMove.IsUnderWay && !_returningToNormal && !IsOnUnseenDisplay && Vm is not { IsWallMonitor: true };
         if (normal) TakeUserSize();
         AppSettings.Shared.SetPanelSize(_requested.Width, _requested.Height);
         if (!KeepsOpen || !normal) return;
