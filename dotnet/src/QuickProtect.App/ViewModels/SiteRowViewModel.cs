@@ -3,7 +3,7 @@ using QuickProtect.Core.Services;
 
 namespace QuickProtect.App.ViewModels;
 
-/// <summary>One entry of Settings' site list: label, address and connection state.</summary>
+/// <summary>One entry of Settings' site list: label, address, connection state and console link.</summary>
 public sealed partial class SiteRowViewModel : ObservableObject
 {
     public SiteRowViewModel(ControllerSite site) => Site = site;
@@ -14,6 +14,20 @@ public sealed partial class SiteRowViewModel : ObservableObject
     [ObservableProperty] private string _address = "";
     [ObservableProperty] private bool _connected;
     [ObservableProperty] private string _statusText = "";
+
+    /// <summary>The site's unifi.ui.com link, applied as it is typed or pasted.</summary>
+    public string? ConsoleLink
+    {
+        get => Site.ConsoleLink;
+        set
+        {
+            Site.ConsoleLink = value ?? "";
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasUnusableConsoleLink));
+        }
+    }
+
+    public bool HasUnusableConsoleLink => Site.HasUnusableConsoleLink;
 
     /// <summary>Re-reads the site and its service (address, name, last fetch result).</summary>
     public void Refresh(ProtectService? service)

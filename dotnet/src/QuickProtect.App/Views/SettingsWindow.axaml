@@ -173,13 +173,23 @@
                   <Grid Classes="row" ColumnDefinitions="*,Auto" IsVisible="{Binding KeepPanelOpenRowVisible}">
                     <StackPanel Grid.Column="0" Spacing="2">
                       <TextBlock Text="{loc:Loc 'Keep the panel open'}" Classes="rowLabel" />
-                      <TextBlock Text="{loc:Loc 'Clicking elsewhere no longer closes it. It stays on top of other windows and reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it\'s open.'}"
+                      <TextBlock Text="{loc:Loc 'Clicking elsewhere no longer closes it. It reopens where you left it. Close it with its close button, the QuickProtect icon or the keyboard shortcut. Its cameras keep streaming while it\'s open.'}"
                                  Classes="rowHint" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsChecked="{Binding KeepPanelOpen}"
                                   OnContent="{x:Null}" OffContent="{x:Null}" />
                   </Grid>
                   <Border Classes="hairline" IsVisible="{Binding KeepPanelOpenRowVisible}" />
+                  <Grid Classes="row" ColumnDefinitions="*,Auto" IsVisible="{Binding PanelAlwaysOnTopRowVisible}">
+                    <StackPanel Grid.Column="0" Spacing="2">
+                      <TextBlock Text="{loc:Loc 'Always on top'}" Classes="rowLabel" />
+                      <TextBlock Text="{loc:Loc 'The panel floats above the windows of other apps. Turn this off to let them cover it.'}"
+                                 Classes="rowHint" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding PanelAlwaysOnTop}"
+                                  OnContent="{x:Null}" OffContent="{x:Null}" />
+                  </Grid>
+                  <Border Classes="hairline" IsVisible="{Binding PanelAlwaysOnTopRowVisible}" />
                   <Grid Classes="row" ColumnDefinitions="*,Auto">
                     <StackPanel Grid.Column="0" Spacing="2">
                       <TextBlock Text="{loc:Loc 'Match the panel to the cameras'}" Classes="rowLabel" />
@@ -334,6 +344,51 @@
                     <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" Classes="rowHint"
                                VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" />
                   </Grid>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel Spacing="6">
+              <TextBlock Text="{loc:Loc 'Camera links'}" Classes="cardCaption" />
+              <Border Classes="card">
+                <StackPanel>
+                  <Grid Classes="row" ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,12,0">
+                      <TextBlock Text="{loc:Loc 'Open camera links in'}" Classes="rowLabel" />
+                      <TextBlock Text="{loc:Loc 'Used by “Open in Protect” and when you double-click a camera.'}" Classes="rowHint" />
+                    </StackPanel>
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding BrowserTargetOptions}"
+                              SelectedIndex="{Binding BrowserTargetIndex}" Width="160" VerticalAlignment="Center" />
+                  </Grid>
+                  <StackPanel IsVisible="{Binding ConsoleLinksVisible}">
+                    <Border Classes="hairline" />
+                    <TextBlock Text="{loc:Loc 'Open your console at unifi.ui.com, copy the address from the browser and paste it here. Without a link, a site opens at its local address.'}"
+                               Classes="rowHint" TextWrapping="Wrap" Margin="14,10" />
+                    <ItemsControl ItemsSource="{Binding SiteRows}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SiteRowViewModel">
+                          <StackPanel>
+                            <Border Classes="hairline" />
+                            <Grid Classes="row" ColumnDefinitions="*,Auto">
+                              <Panel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="{Binding DisplayName}" Classes="rowLabel"
+                                           IsVisible="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).HasMultipleSites}" />
+                                <TextBlock Text="{loc:Loc 'Console link'}" Classes="rowLabel"
+                                           IsVisible="{Binding !$parent[ItemsControl].((vm:SettingsViewModel)DataContext).HasMultipleSites}" />
+                              </Panel>
+                              <StackPanel Grid.Column="1" Spacing="4" Width="300">
+                                <TextBox Text="{Binding ConsoleLink}" PlaceholderText="https://unifi.ui.com/consoles/…"
+                                         AutomationProperties.Name="{loc:Loc 'Console link'}" />
+                                <TextBlock Text="{loc:Loc 'No console ID found in this link. It should look like unifi.ui.com/consoles/…'}"
+                                           Classes="rowHint" Foreground="{DynamicResource QpStatusRed}" TextWrapping="Wrap"
+                                           IsVisible="{Binding HasUnusableConsoleLink}" />
+                              </StackPanel>
+                            </Grid>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -626,6 +681,11 @@
                   <Grid Classes="row" ColumnDefinitions="*,Auto">
                     <TextBlock Grid.Column="0" Text="{loc:Loc 'Zoom (PTZ)'}" Classes="rowLabel" />
                     <TextBlock Grid.Column="1" Text="I · O" Classes="keyHint" />
+                  </Grid>
+                  <Border Classes="hairline" />
+                  <Grid Classes="row" ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="{loc:Loc 'Open in Protect'}" Classes="rowLabel" />
+                    <TextBlock Grid.Column="1" Text="{loc:Loc 'Double-click'}" Classes="keyHint" />
                   </Grid>
                   <Border Classes="hairline" />
                   <Grid Classes="row" ColumnDefinitions="*,Auto">

@@ -32,6 +32,7 @@ public sealed partial class AppSettings : INotifyPropertyChanged
         _streamKeepAliveSeconds = ClampStreamKeepAlive(_prefs.GetInt(Keys.StreamKeepAliveSeconds) ?? StreamKeepAliveDefault);
         _pauseDecodeWhileClosed = _prefs.GetBool(Keys.PauseDecodeWhileClosed) ?? true;
         _keepPanelOpen = _prefs.GetBool(Keys.KeepPanelOpen) ?? false;
+        _panelAlwaysOnTop = _prefs.GetBool(Keys.PanelAlwaysOnTop) ?? true;
         _shapePanelToGrid = _prefs.GetBool(Keys.ShapePanelToGrid) ?? true;
         _highlightActivity = _prefs.GetBool(Keys.HighlightActivity) ?? true;
         _wallMonitorDisplay = _prefs.GetString(Keys.WallMonitorDisplay);
@@ -241,13 +242,22 @@ public sealed partial class AppSettings : INotifyPropertyChanged
     private bool _keepPanelOpen;
     /// <summary>Whether the camera panel stays open until closed explicitly (its ✕, the
     /// tray icon, the hotkey, Escape) instead of hiding when focus moves elsewhere. A kept-open
-    /// panel stays on top of other windows and reopens where it was left
-    /// (<see cref="PanelPosition"/>). Hyprland's overlay mode behaves this way regardless.
-    /// Default off; macOS <c>keepPanelOpen</c>.</summary>
+    /// panel reopens where it was left (<see cref="PanelPosition"/>). Hyprland's overlay mode
+    /// behaves this way regardless. Default off; macOS <c>keepPanelOpen</c>.</summary>
     public bool KeepPanelOpen
     {
         get => _keepPanelOpen;
         set { _keepPanelOpen = value; _prefs.SetBool(Keys.KeepPanelOpen, value); Raise(); }
+    }
+
+    private bool _panelAlwaysOnTop;
+    /// <summary>Whether a kept-open panel stays in front of other apps' windows, or can be
+    /// covered by them like an ordinary window. Without <see cref="KeepPanelOpen"/> it has no
+    /// effect. Default on.</summary>
+    public bool PanelAlwaysOnTop
+    {
+        get => _panelAlwaysOnTop;
+        set { _panelAlwaysOnTop = value; _prefs.SetBool(Keys.PanelAlwaysOnTop, value); Raise(); }
     }
 
     private bool _shapePanelToGrid;
@@ -834,6 +844,7 @@ public sealed partial class AppSettings : INotifyPropertyChanged
         public const string StreamKeepAliveSeconds = "unifi.streamKeepAliveSeconds";
         public const string PauseDecodeWhileClosed = "unifi.pauseDecodeWhileClosed";
         public const string KeepPanelOpen = "unifi.keepPanelOpen";
+        public const string PanelAlwaysOnTop = "unifi.panelAlwaysOnTop";
         public const string ShapePanelToGrid = "unifi.shapePanelToGrid";
         public const string HighlightActivity = "unifi.highlightActivity";
         public const string BrowserTarget = "unifi.browserTarget";

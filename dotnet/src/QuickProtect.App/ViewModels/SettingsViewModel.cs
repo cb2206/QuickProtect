@@ -134,8 +134,15 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>"Keep the panel open" (issue #1). Hidden on Hyprland, whose
     /// overlay mode already keeps the panel up until it is closed.</summary>
-    [ObservableProperty] private bool _keepPanelOpen;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PanelAlwaysOnTopRowVisible))]
+    private bool _keepPanelOpen;
     public bool KeepPanelOpenRowVisible { get; } = !Platform.Hyprland.IsRunning;
+
+    /// <summary>"Always on top" only means something for a panel that stays open.</summary>
+    [ObservableProperty] private bool _panelAlwaysOnTop;
+    public bool PanelAlwaysOnTopRowVisible => KeepPanelOpenRowVisible && KeepPanelOpen;
+    partial void OnPanelAlwaysOnTopChanged(bool value) => _settings.PanelAlwaysOnTop = value;
 
     /// <summary>The panel takes the shape of the camera grid.</summary>
     [ObservableProperty] private bool _shapePanelToGrid;
@@ -200,6 +207,21 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnPauseDecodeWhileClosedChanged(bool value)
         => _settings.PauseDecodeWhileClosed = value;
+
+    // Where "Open in Protect" leads; the console links are on the site rows.
+    public string[] BrowserTargetOptions { get; } = { Localization.Loc.Get("Local address"), UnifiPortal.Host };
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConsoleLinksVisible))]
+    private int _browserTargetIndex;
+
+    public bool ConsoleLinksVisible => BrowserTargetIndex == (int)BrowserTarget.UnifiPortal;
+
+    partial void OnBrowserTargetIndexChanged(int value)
+    {
+        if (value < 0 || value >= BrowserTargetOptions.Length) return;
+        _settings.BrowserTarget = (BrowserTarget)value;
+    }
 
     // Language picker: index 0 = system default, then one per supported culture.
     // The language names themselves are endonyms and stay untranslated.
@@ -279,6 +301,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _languageIndex = Math.Max(0, Array.IndexOf(LanguageCodes, settings.LanguageOverride));
         _showFocusOverlayControls = settings.ShowFocusOverlayControls;
         _keepPanelOpen = settings.KeepPanelOpen;
+        _panelAlwaysOnTop = settings.PanelAlwaysOnTop;
         _shapePanelToGrid = settings.ShapePanelToGrid;
         _highlightActivity = settings.HighlightActivity;
         _accentIndex = Math.Max(0, Array.IndexOf(AccentHexes, settings.AccentColorHex));
@@ -289,6 +312,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _keepAliveIndex = keepAliveIdx >= 0 ? keepAliveIdx
             : Array.IndexOf(KeepAliveValues, AppSettings.StreamKeepAliveDefault);
         _pauseDecodeWhileClosed = settings.PauseDecodeWhileClosed;
+        _browserTargetIndex = (int)settings.BrowserTarget;
         RefreshCertState();
         RefreshHotkey();
         RefreshBadge();
