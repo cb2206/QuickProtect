@@ -407,10 +407,14 @@ notification brings the panel in front. Windows still needs:
     has moved or resized the panel; one pulled back from an edge keeps the spot
     it was left at.
   - open on another display than the focused one: the tray icon, the hotkey and
-    starting the app again bring the panel over instead of closing it unseen;
-    the next click closes it. So does opening a camera from an alert. Fullscreen
+    starting the app again bring the panel over instead of closing it unseen,
+    and so does opening a camera from an alert; the next click on the icon
+    closes the panel. Fullscreen
     and the wall monitor aren't brought over: a click on the icon closes them, as
     before, and an alert's camera is shown where they are.
+  - live windows of alerts: one moved to a display at another scaling can change
+    its own size. Where scalings differ, only dragging the window's edges sets
+    the width of later ones, not resizing with Hyprland's keys.
   - drawing scale: each display's own, as Hyprland has it, in every window
     (`LinuxDisplayScaling`). `GDK_SCALE` is one whole number for all displays
     (Omarchy sets 2), so the panel used to be far too large on a display at
