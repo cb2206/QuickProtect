@@ -76,7 +76,7 @@ function Invoke-Timed([string]$name, [string]$file, [switch]$Older) {
     Check "$name needs no restart of Windows" ($text -match 'Need to restart Windows\? No')
 }
 
-function Start-App([string[]]$arguments, [switch]$Older) {
+function Start-App([string[]]$arguments, [switch]$Older, [int]$Age = 3000) {
     # Set up, with one camera on Notification: that makes the app register with Windows.
     New-Item -ItemType Directory $config -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $config "preferences.json"),
@@ -86,7 +86,7 @@ function Start-App([string[]]$arguments, [switch]$Older) {
     Start-Process $exe -RedirectStandardOutput $output @more
     if ($Older) { Check "the released app starts" (Wait-Until { (Get-App).Count -gt 0 } 60) }
     else { Check "the app starts and registers for notifications" (Wait-Until { (Get-App) -and (Test-Path $keys[0]) -and (Test-Path $alerts) } 60) }
-    Start-Sleep -Seconds 3 # past its start, with its tray icon or panel up
+    Start-Sleep -Milliseconds $Age # by default past its start, with its tray icon or panel up
     Check "the app keeps running" ((Get-App).Count -eq 1)
 }
 
@@ -116,6 +116,36 @@ function Request-SignOut {
     $answer = [QuickProtect.SignOut]::Ask((Get-App)[0].Id)
     Write-Host "  may Windows sign out? The app says: $answer"
     return $answer
+}
+
+# The way Setup and the uninstaller close it.
+Add-Type -Namespace QuickProtect -Name RestartManager -MemberDefinition @"
+    [System.Runtime.InteropServices.DllImport("rstrtmgr.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] private static extern int RmStartSession(out uint session, int flags, System.Text.StringBuilder key);
+    [System.Runtime.InteropServices.DllImport("rstrtmgr.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] private static extern int RmRegisterResources(uint session, uint files, string[] names, uint apps, System.IntPtr app, uint services, string[] service);
+    [System.Runtime.InteropServices.DllImport("rstrtmgr.dll")] private static extern int RmShutdown(uint session, uint flags, System.IntPtr status);
+    [System.Runtime.InteropServices.DllImport("rstrtmgr.dll")] private static extern int RmEndSession(uint session);
+    public static int Close(string file) {
+        uint session;
+        int error = RmStartSession(out session, 0, new System.Text.StringBuilder(64));
+        if (error != 0) return error;
+        error = RmRegisterResources(session, 1, new[] { file }, 0, System.IntPtr.Zero, 0, null);
+        if (error == 0) error = RmShutdown(session, 1, System.IntPtr.Zero);
+        RmEndSession(session);
+        return error;
+    }
+"@
+
+# Closes the app at several moments after its start, when different things are under way.
+function Test-Closing {
+    foreach ($age in 0, 300, 700, 1200, 2000, 3000, 4500, 6500) {
+        Start-App @() -Age $age
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $answer = [QuickProtect.RestartManager]::Close($exe)
+        $seconds = $clock.Elapsed.TotalSeconds
+        $itself = (Get-Content $output -Raw) -match '\[Quit\] cleaned up'
+        Check ("closed {0} ms after its start: {1:n1} s, answer {2}, by itself: {3}" -f $age, $seconds, $answer, $itself) `
+            ($answer -eq 0 -and $itself -and $seconds -lt 15 -and (Get-App).Count -eq 0)
+    }
 }
 
 function Invoke-Uninstall([string]$name) {
@@ -168,8 +198,9 @@ try {
         }
     }
 
-    Write-Host "Uninstall when the app isn't running"
+    Write-Host "Close the app at different moments, then uninstall when it isn't running"
     Invoke-Update "install-idle"
+    Test-Closing
     Invoke-Uninstall "uninstall-idle"
 }
 finally {
