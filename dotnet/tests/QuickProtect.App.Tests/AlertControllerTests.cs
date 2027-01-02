@@ -59,13 +59,17 @@ public class AlertControllerTests
             };
             Harness.Console.Controller.OnWebSocket = async (_, socket) =>
             {
+                // Ends with its connection: otherwise it would take the next one's first message.
+                using var gone = CancellationTokenSource.CreateLinkedTokenSource(_over.Token);
+                var reading = EndWithConnection(socket, gone);
                 try
                 {
                     while (true)
-                        await socket.SendAsync(Encoding.UTF8.GetBytes(await Task.Run(() => _messages.Take(_over.Token))),
+                        await socket.SendAsync(Encoding.UTF8.GetBytes(await Task.Run(() => _messages.Take(gone.Token))),
                             WebSocketMessageType.Text, true, CancellationToken.None);
                 }
-                catch (OperationCanceledException) { /* the test is over */ }
+                catch (OperationCanceledException) { /* the connection or the test is over */ }
+                await reading;
             };
             if (fetch) Harness.Refetch();
             before?.Invoke(this);
@@ -89,6 +93,17 @@ public class AlertControllerTests
         public HashSet<string> Pinned { get; } = new();
         public List<string> Opened { get; } = new();
         public List<string> Urls { get; } = new();
+
+        private static async Task EndWithConnection(WebSocket socket, CancellationTokenSource gone)
+        {
+            var buffer = new byte[256];
+            try
+            {
+                while ((await socket.ReceiveAsync(buffer, gone.Token)).MessageType != WebSocketMessageType.Close) { }
+            }
+            catch (Exception e) when (e is WebSocketException or IOException or OperationCanceledException) { /* gone as well */ }
+            gone.Cancel();
+        }
 
         public void Detect(string camera, string id, string kind = "person")
             => _messages.Add($$"""{"type":"add","item":{"id":"{{id}}","type":"smartDetectZone","device":"{{camera}}","smartDetectTypes":["{{kind}}"]} }""");
@@ -125,14 +140,15 @@ public class AlertControllerTests
     [Fact]
     public void A_camera_on_screen_already_gets_no_live_window() => UiThread.Run(() =>
     {
-        using var s = new Setup(Watch);
+        using var s = new Setup(s => s.Settings.SetAlertMode(AlertMode.LiveVideo, ["cam1", "cam2", "cam3"]));
         s.Pinned.Add("cam1");
         s.InView.Add("cam2");
         s.Detect("cam1", "a");
         s.Detect("cam2", "b");
-        PumpFor(TimeSpan.FromMilliseconds(500));
-        Assert.Empty(s.Windows);
-        Assert.Equal(0, s.Sounds);
+        s.Detect("cam3", "c"); // nobody sees this one; once it shows, the others have been through
+        PumpUntil(() => s.Windows.Count > 0);
+        Assert.Equal("cam3", s.Windows.Single().Camera.Id);
+        Assert.Equal(1, s.Sounds);
     });
 
     private static void OpenLive(Setup s, params string[] cameras)
@@ -241,17 +257,18 @@ public class AlertControllerTests
     [Fact]
     public void A_camera_in_plain_sight_is_not_announced() => UiThread.Run(() =>
     {
-        using var s = new Setup(Notify);
+        using var s = new Setup(s => s.Settings.SetAlertMode(AlertMode.Notification, ["cam1", "cam2"]));
         s.InView.Add("cam1");
         s.Detect("cam1", "seen");
-        PumpFor(TimeSpan.FromMilliseconds(500));
-        Assert.Empty(s.Notifier.Posted);
+        s.Detect("cam2", "elsewhere"); // once this one is posted, the first has been through
+        PumpUntil(() => s.Notifier.Posted.Count > 0);
+        Assert.Equal("elsewhere", s.Notifier.Posted.Single().EventId);
         s.InView.Clear();
         s.Settings.AlertSound = false;
         s.Detect("cam1", "seen"); // still the same event
         s.Detect("cam1", "unseen");
-        PumpUntil(() => s.Notifier.Posted.Count > 0);
-        Assert.Equal(("unseen", false), (s.Notifier.Posted.Single().EventId, s.Notifier.Posted.Single().Sound));
+        PumpUntil(() => s.Notifier.Posted.Count > 1);
+        Assert.Equal(new[] { ("elsewhere", true), ("unseen", false) }, s.Notifier.Posted.Select(n => (n.EventId, n.Sound)));
     });
 
     [Fact]
