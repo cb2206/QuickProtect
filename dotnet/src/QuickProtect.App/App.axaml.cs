@@ -94,7 +94,11 @@ public partial class App : Application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             desktop.Exit += (_, _) => OnExit();
             // Before the windows close, which would otherwise end the wall monitor.
-            desktop.ShutdownRequested += (_, _) => WallMonitor.Quitting();
+            desktop.ShutdownRequested += (_, _) =>
+            {
+                Log.Line("[Quit] asked by the system");
+                WallMonitor.Quitting();
+            };
             // A termination signal (logout, systemctl --user stop, the dev
             // scripts' pkill) has to leave through that same Exit, not through
             // the runtime's exit() — see LinuxTerminationSignal. Held for the
@@ -273,8 +277,8 @@ public partial class App : Application
             _mainWindow.Closing += (_, e) =>
             {
                 // Hide instead of destroy so streams can be torn down on hide.
-                e.Cancel = true;
-                if (!e.IsProgrammatic)
+                e.Cancel = OnlyHides(e.CloseReason);
+                if (e.Cancel && !e.IsProgrammatic)
                 {
                     Log.Line("[Panel] close requested by the window manager; hiding");
                     WallMonitor.ClosedByWindowManager();
@@ -284,6 +288,14 @@ public partial class App : Application
         }
         return _mainWindow;
     }
+
+    /// <summary>
+    /// Closing the panel or the settings only hides them, except when the whole
+    /// app is to end: a refusal there is the app's answer to Windows, which then
+    /// can't update it, sign the user out or shut down.
+    /// </summary>
+    internal static bool OnlyHides(WindowCloseReason reason)
+        => reason is not (WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown);
 
     private void ShowOnboarding()
     {
@@ -309,7 +321,7 @@ public partial class App : Application
         if (_settingsWindow == null)
         {
             _settingsWindow = new SettingsWindow { DataContext = new SettingsViewModel(Hub, Settings, Trust, Updater, Alerts.Notifier) };
-            _settingsWindow.Closing += (_, e) => { e.Cancel = true; _settingsWindow!.Hide(); };
+            _settingsWindow.Closing += (_, e) => { e.Cancel = OnlyHides(e.CloseReason); _settingsWindow!.Hide(); };
         }
         KeepSettingsAbovePanel();
         _settingsWindow.Show();
@@ -541,6 +553,7 @@ public partial class App : Application
 
     private void OnExit()
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         // Release server-side stream allocations before the process dies. The
         // keep-alive grace doesn't apply on quit — flush it immediately.
         CloseAlerts();
@@ -567,5 +580,6 @@ public partial class App : Application
         // renderer is already stopped, so a further signal has nothing left to
         // race with and the runtime's own exit() is safe again.
         _termination?.Dispose();
+        Log.Line($"[Quit] cleaned up in {clock.ElapsedMilliseconds} ms");
     }
 }

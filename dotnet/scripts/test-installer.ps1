@@ -27,6 +27,7 @@ foreach ($used in @($app, $data, $config) + $keys) {
 $work = Join-Path ([IO.Path]::GetTempPath()) ("qp-installer-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory $work | Out-Null
 $failures = @()
+$output = ""
 
 function Check([string]$what, [bool]$ok) {
     Write-Host ("  {0}  {1}" -f $(if ($ok) { "ok    " } else { "FAILED" }), $what)
@@ -47,17 +48,27 @@ function Get-App { @(Get-Process QuickProtect -ErrorAction SilentlyContinue | Wh
 
 function Invoke-Timed([string]$name, [string]$file) {
     $log = Join-Path $work "$name.log"
+    $ran = (Get-App).Count -gt 0
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $process = Start-Process $file -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/LOG=`"$log`""
     $null = $process.Handle # or the exit code is lost
-    if (-not $process.WaitForExit(120000)) { $process.Kill(); Check "$name ends within two minutes" $false }
-    else { Check "$name succeeds (exit code $($process.ExitCode))" ($process.ExitCode -eq 0) }
+    if ($ran) {
+        $gone = Wait-Until { (Get-App).Count -eq 0 } 60
+        Write-Host ("  the app was gone after {0:n1} s" -f $clock.Elapsed.TotalSeconds)
+        Check "the app ends soon" ($gone -and $clock.Elapsed.TotalSeconds -lt 15)
+        $said = if (Test-Path $output) { Get-Content $output -Raw } else { "" }
+        [regex]::Matches($said, '(?m)^\[Quit\].*$') | ForEach-Object { Write-Host "    app | $($_.Value.Trim())" }
+        # Killed instead, it would leave its video streams open on the console.
+        Check "it quit by itself" ($said -match '\[Quit\] cleaned up')
+    }
+    if ($process.WaitForExit(120000)) { Check "$name succeeds (exit code $($process.ExitCode))" ($process.ExitCode -eq 0) }
+    else { $process.Kill(); Check "$name ends within two minutes" $false }
+    # An uninstaller goes on for a moment in a copy of itself.
+    Check "$name is complete" (Wait-Until { (Test-Path $log) -and ((Get-Content $log -Raw) -match 'Log closed\.') } 30)
     $text = if (Test-Path $log) { Get-Content $log -Raw } else { "" }
-    Write-Host ("  {0} took {1:n1} s" -f $name, $clock.Elapsed.TotalSeconds)
-    [regex]::Matches($text, '(?im)^.*(restart manager|RmShutdown|shutting down|could not be shut|QuickProtect (is|has)|exception|failed|need to restart).*$') |
-        ForEach-Object { Write-Host "    | $($_.Value.Trim())" }
+    [regex]::Matches($text, '(?im)^.*(The Restart Manager|RmShutdown returned|shutting down|could not be shut|QuickProtect (is|has)|exception|failed|need to restart).*$') |
+        Select-Object -First 12 | ForEach-Object { Write-Host "    | $($_.Value.Trim())" }
     Check "$name needs no restart of Windows" ($text -match 'Need to restart Windows\? No')
-    $script:seconds = $clock.Elapsed.TotalSeconds
 }
 
 function Start-App([string[]]$arguments) {
@@ -65,7 +76,9 @@ function Start-App([string[]]$arguments) {
     New-Item -ItemType Directory $config -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $config "preferences.json"),
         '{"unifi.ipAddress":"127.0.0.1:9","unifi.hasCompletedOnboarding":true,"unifi.autoStartPromptShown":true,"unifi.alertModes":{"cam1":"notification"}}')
-    if ($arguments) { Start-Process $exe -ArgumentList $arguments } else { Start-Process $exe }
+    $script:output = Join-Path $work ("app-" + [Guid]::NewGuid().ToString("N") + ".txt")
+    $more = if ($arguments) { @{ ArgumentList = $arguments } } else { @{} }
+    Start-Process $exe -RedirectStandardOutput $output @more
     Check "the app starts and registers for notifications" (Wait-Until { (Get-App) -and (Test-Path $keys[0]) -and (Test-Path $alerts) } 60)
     Start-Sleep -Seconds 3 # past its start, with its tray icon or panel up
     Check "the app keeps running" ((Get-App).Count -eq 1)
@@ -81,31 +94,32 @@ function Invoke-Uninstall([string]$name) {
     Check "the notification pictures are gone" (-not (Test-Path $alerts))
     foreach ($key in $keys) { Check "$(Split-Path -Leaf $key) is gone from the registry" (-not (Test-Path $key)) }
     Check "start at login is gone" ($null -eq (Get-ItemProperty $run -Name QuickProtect -ErrorAction SilentlyContinue))
-    Check "the app was ended without a long wait" ($script:seconds -lt 25)
+}
+
+function Invoke-Update([string]$name) {
+    Invoke-Timed $name $setup.FullName
+    Check "the app is installed" (Test-Path $exe)
 }
 
 $other = $null
 try {
-    Write-Host "Uninstall while the app sits in the tray, beside another program of the same name"
     New-Item -ItemType Directory (Join-Path $work "other") | Out-Null
     $namesake = Join-Path $work "other\QuickProtect.exe"
     Copy-Item "$env:SystemRoot\System32\PING.EXE" $namesake
     $other = Start-Process $namesake -ArgumentList "-t", "127.0.0.1" -PassThru -WindowStyle Hidden
-    Invoke-Timed "install" $setup.FullName
-    Start-App @()
-    Invoke-Uninstall "uninstall-tray"
-    Check "the other program still runs" (-not $other.HasExited)
 
-    Write-Host "Update, then uninstall, while the panel is open"
-    Invoke-Timed "install-again" $setup.FullName
-    Start-App @("--open-panel")
-    Invoke-Timed "update" $setup.FullName
-    Check "the update ended the app" ((Get-App).Count -eq 0)
-    Start-App @("--open-panel")
-    Invoke-Uninstall "uninstall-panel"
+    foreach ($state in @(@("tray", @()), @("panel", @("--open-panel")))) {
+        Write-Host "Update, then uninstall, while the app runs ($($state[0]))"
+        Invoke-Update "install-$($state[0])"
+        Start-App $state[1]
+        Invoke-Update "update-$($state[0])"
+        Start-App $state[1]
+        Invoke-Uninstall "uninstall-$($state[0])"
+    }
+    Check "another program of the same name still runs" (-not $other.HasExited)
 
     Write-Host "Uninstall when the app isn't running"
-    Invoke-Timed "install-once-more" $setup.FullName
+    Invoke-Update "install-idle"
     Invoke-Uninstall "uninstall-idle"
 }
 finally {

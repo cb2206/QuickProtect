@@ -37,7 +37,8 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ; The app is a tray agent; make upgrades close a running instance cleanly.
-CloseApplications=yes
+; "force", because up to 1.6 an app whose panel had been open refused.
+CloseApplications=force
 RestartApplications=no
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
