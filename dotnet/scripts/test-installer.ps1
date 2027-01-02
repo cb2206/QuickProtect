@@ -225,7 +225,11 @@ finally {
     if ($other -and -not $other.HasExited) { $other.Kill() }
     Get-App | Stop-Process -Force
     $crash = Join-Path $config "crash.log"
-    if (Test-Path $crash) { Write-Host "crash.log:"; Get-Content $crash }
+    if (Test-Path $crash) {
+        # It may even have ended in time by crashing.
+        Check "the app never crashed" $false
+        Get-Content $crash
+    }
     # None of these was here before (checked above).
     $left = Join-Path $app "unins000.exe"
     if (Test-Path $left) { Start-Process $left -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait }
