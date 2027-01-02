@@ -39,6 +39,8 @@ public class CatalogCoverageTests
             "Show all cameras fullscreen (F)", "Exit fullscreen (F)", "Wall Monitor", "Turn Off",
             "Doorbell ring", "Person detected", "Vehicle detected", "Animal detected", "Package detected", "Motion detected"
         }) keys.Add(key);
+        // Camera links picker; the other choice is "unifi.ui.com".
+        keys.Add("Local address");
         return keys;
     }
 

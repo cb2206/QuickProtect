@@ -255,7 +255,13 @@
     <ThemeVariantScope RequestedThemeVariant="Dark" IsVisible="{Binding IsFocusMode}">
       <Grid Name="FocusRoot" Background="Transparent" SizeChanged="FocusRoot_SizeChanged"
             Focusable="True">
-        <Border Name="FocusBackdrop" Background="{DynamicResource QpVideoBg}" />
+        <!-- The video surface takes no clicks where it has no picture: beside a
+             letterboxed one, and for a camera that is gone. -->
+        <Border Name="FocusBackdrop" Background="{DynamicResource QpVideoBg}"
+                PointerPressed="FocusSurface_PointerPressed"
+                PointerMoved="FocusSurface_PointerMoved"
+                PointerReleased="FocusSurface_PointerReleased"
+                PointerWheelChanged="FocusSurface_PointerWheelChanged" />
 
         <video:VideoSurface Name="FocusSurface" Source="{Binding FocusTile.Client}"
                             Fill="{Binding FocusTile.FillMode}"

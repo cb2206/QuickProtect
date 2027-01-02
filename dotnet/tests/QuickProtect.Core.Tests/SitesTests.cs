@@ -168,7 +168,7 @@ public class SitesTests
         Assert.Empty(hub.SiteIssues);
         Assert.Equal(bc.Id, hub.ServiceForCameraId("b1")?.SiteId);
         Assert.Equal("Cabin", hub.SiteBadge(hub.Cameras[2]));
-        Assert.Equal(bcConsole.Address, hub.ControllerAddressFor(hub.Cameras[2])?.Authority);
+        Assert.Equal(bcConsole.Address, hub.SiteFor(hub.Cameras[2])?.IpAddress);
         Assert.Contains(homeConsole.Heads, h => h.Contains("X-API-Key: home-key"));
         Assert.Contains(bcConsole.Heads, h => h.Contains("X-API-Key: bc-key"));
         Assert.DoesNotContain(bcConsole.Heads, h => h.Contains("home-key"));

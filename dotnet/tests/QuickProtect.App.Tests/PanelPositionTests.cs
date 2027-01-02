@@ -50,9 +50,6 @@ public class PanelPositionTests
         var small = new PixelRect(3024, 0, 1920, 1080);
         Assert.Equal(new PixelPoint(3024, 0),
             MainWindow.RestorablePosition(new PixelPoint(3520, 266), new PixelSize(1936, 1336), [Laptop, small]));
-        // Laptop ends where the small one begins.
-        Assert.False(MainWindow.IsPlacedOn(Laptop, new PixelPoint(3024, 0)));
-        Assert.True(MainWindow.IsPlacedOn(small, new PixelPoint(3024, 0)));
     }
 
     [Fact]
