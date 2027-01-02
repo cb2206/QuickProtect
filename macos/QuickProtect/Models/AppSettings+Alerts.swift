@@ -2,12 +2,13 @@ import Foundation
 
 /// What a detection on a camera does while nobody is looking at its tile.
 enum AlertMode: String, CaseIterable, Sendable {
-    case off, notification
+    case off, notification, liveVideo
 
     var displayName: String {
         switch self {
         case .off:          return String(localized: "Off")
         case .notification: return String(localized: "Notification")
+        case .liveVideo:    return String(localized: "Live video")
         }
     }
 }
@@ -33,6 +34,9 @@ extension AppSettings {
     var alertingCameraIDs: Set<String> {
         Set(alertModes.filter { AlertMode(rawValue: $0.value) != nil }.keys)
     }
+
+    /// Whether any camera alerts this way.
+    func usesAlertMode(_ mode: AlertMode) -> Bool { alertModes.values.contains(mode.rawValue) }
 
     /// For cameras that are gone with their site.
     func forgetAlerts(for ids: Set<String>) {

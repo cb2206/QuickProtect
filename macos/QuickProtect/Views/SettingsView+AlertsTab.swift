@@ -10,7 +10,7 @@ extension SettingsView {
                 .font(.system(size: 11))
                 .foregroundColor(palette.subtext)
                 .fixedSize(horizontal: false, vertical: true)
-            if !settings.alertingCameraIDs.isEmpty { AlertPermissionNotice(notifications: notifications) }
+            if settings.usesAlertMode(.notification) { AlertPermissionNotice(notifications: notifications) }
             AuroraSettingsSection {
                 AuroraSettingsRow(
                     String(localized: "Pause alerts"),
@@ -23,14 +23,17 @@ extension SettingsView {
                 }
                 AuroraSettingsRow(
                     String(localized: "Play a sound"),
-                    hint: String(localized: "Uses the notification sound of your Mac."),
-                    isLast: true,
+                    hint: settings.usesAlertMode(.liveVideo)
+                        ? String(localized: "Notifications use the notification sound of your Mac, live windows its alert sound.")
+                        : String(localized: "Uses the notification sound of your Mac."),
+                    isLast: !settings.usesAlertMode(.liveVideo),
                     labelExpands: true
                 ) {
                     Toggle("", isOn: $settings.alertSound)
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }
+                if settings.usesAlertMode(.liveVideo) { liveVideoRow }
             }
             alertCameraSections
         }
@@ -38,6 +41,22 @@ extension SettingsView {
         // Back from System Settings.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await notifications.refreshPermission() }
+        }
+    }
+
+    private var liveVideoRow: some View {
+        AuroraSettingsRow(
+            String(localized: "Live windows open at"),
+            hint: String(localized: "They close by themselves shortly after the detection, but not while the pointer is over them."),
+            isLast: true,
+            labelExpands: true
+        ) {
+            Picker("", selection: $settings.alertCorner) {
+                ForEach(AlertCorner.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
         }
     }
 
@@ -112,7 +131,7 @@ private struct AlertPermissionNotice: View {
     var body: some View {
         switch notifications.permission {
         case .denied:
-            notice(String(localized: "Notifications are turned off for QuickProtect, so no alert can appear."),
+            notice(String(localized: "Notifications are turned off for QuickProtect, so none can appear."),
                    button: String(localized: "Open System Settings"), action: openSystemSettings)
         case .unavailable:
             notice(String(localized: "macOS doesn't accept notifications from QuickProtect where it is now. Move it to the Applications folder and open it again."),

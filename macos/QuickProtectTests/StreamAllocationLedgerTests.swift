@@ -92,6 +92,14 @@ final class StreamAllocationLedgerTests: XCTestCase {
         XCTAssertFalse(ledger.endCreate(key, owner: .popover, succeeded: false))
     }
 
+    func testALateAnswerToAClosedWindowDoesNotEndItsSuccessorsStream() {
+        let ledger = holding(.pinned)   // the window that is open now
+        ledger.beginCreate(key)         // the closed one's request, answered last
+        XCTAssertFalse(ledger.endCreate(key, owner: .pinned, succeeded: true))
+        XCTAssertFalse(ledger.release(key, owner: .pinned))
+        XCTAssertTrue(ledger.release(key, owner: .pinned))
+    }
+
     func testConcurrentUseFromManyThreadsStaysConsistent() {
         // Stream-start continuations resume on arbitrary threads; the lock must
         // keep the sets intact (an unguarded Set crashes here).

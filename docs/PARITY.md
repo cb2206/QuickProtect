@@ -246,8 +246,8 @@ port (`dotnet/`).
 On Windows and Linux alike:
 
 - **Detection alerts** (macOS, `AlertCoordinator`, `AlertNotifications`,
-  `AppDelegate+Alerts`, Settings > Alerts) — not started. Per camera Off or
-  Notification plus its own detection types (`Camera.supportedActivity`), one
+  `AppDelegate+Alerts`, Settings > Alerts) — not started. Per camera Off,
+  Notification or Live video plus its own detection types (`Camera.supportedActivity`), one
   alert per event, none for a camera whose highlighted tile is in plain sight,
   Pause Alerts in Settings and the tray menu, a still from the Integration API
   snapshot. `ActivityFeed`/`ActivityTracker` (Core) need what macOS gained for
@@ -255,7 +255,11 @@ On Windows and Linux alike:
   urgent one, `smartAudioDetect`, finished events that stay finished, a pong
   timeout, and feeds that run while the panel is closed for the sites with an
   alerting camera and come back on waking without waiting for the panel, with what
-  began during sleep left unannounced (`predatesFeed`).
+  began during sleep left unannounced (`predatesFeed`). Live video is a pinned
+  window in an alert role (`LiveAlertManager`, rules in `LiveAlertRules`): one per
+  camera and at most four, stacked in the corner chosen in Settings
+  (`unifi.alertCorner`), closing by themselves, not saved as pinned; none for a
+  camera that is pinned already, and pinning one closes it.
 - **Camera links at unifi.ui.com** — macOS has Settings → Connection → Camera
   links: `browserTarget` (`unifi.browserTarget`, local address by default) and
   one console link per site, stored as `consoleID` in the site-list entry. All
