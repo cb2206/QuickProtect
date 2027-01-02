@@ -174,12 +174,10 @@ public sealed partial class ProtectHub
     }
 
     /// <summary>
-    /// Short while tiles on screen wait for the network after sleep, longer for a
-    /// console that may be away for good, longest with the panel closed. Caller
-    /// holds the lock.
+    /// Short while somebody looks at the panel and waits, longer with it closed.
+    /// Caller holds the lock.
     /// </summary>
-    private TimeSpan LongestDelay(string siteId)
-        => TimeSpan.FromSeconds(!_isPanelOpen ? 60 : _held.ContainsKey(siteId) ? 10 : 30);
+    private TimeSpan LongestDelay() => TimeSpan.FromSeconds(_isPanelOpen ? 10 : 60);
 
     /// <summary>The site hasn't answered, and may if it is asked again. Caller holds the lock.</summary>
     private bool IsAwaited(string siteId, ProtectService service)
@@ -279,7 +277,7 @@ public sealed partial class ProtectHub
                 {
                     if (!IsCurrent()) return;
                     var failures = _failedReconnects[siteId] = _failedReconnects.GetValueOrDefault(siteId) + 1;
-                    delay = ReconnectDelay(failures, LongestDelay(siteId));
+                    delay = ReconnectDelay(failures, LongestDelay());
                 }
                 Recompute(); // enough of them are worth a notice
                 try

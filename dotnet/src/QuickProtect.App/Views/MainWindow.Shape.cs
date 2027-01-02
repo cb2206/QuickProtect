@@ -35,6 +35,7 @@ public partial class MainWindow
     private double _chromeHeight = 53;
     /// <summary>Where the overlay was centered; it recenters while it is still there.</summary>
     private PixelPoint? _centeredAt;
+    private readonly PanelPlace _place = new();
     private DispatcherTimer? _shapeTimer;
     /// <summary>Windows only: a drag it runs itself. Nothing takes or saves a size meanwhile.</summary>
     private readonly WindowsSizeMove _sizeMove = new();
@@ -137,6 +138,7 @@ public partial class MainWindow
         _requested = size;
         _applied = size;
         _centeredAt = _putAt = null; // arranged by hand: it stays where it is
+        _place.Forget();
         AppSettings.Shared.SetPanelSize(size.Width, size.Height);
         return false;
     }
@@ -168,10 +170,14 @@ public partial class MainWindow
         if (Screens.ScreenFromWindow(this) is not { } screen) return now;
         var area = IsOverlay ? OverlayArea(screen) : screen.WorkingArea;
         var k = screen.Scaling;
+        var chosen = _place.Chosen(now);
         var frame = PanelShape.ResizedFrame(
-            new GridRect(now.X, now.Y, 0, 0), new GridSize(size.Width * k, size.Height * k),
+            new GridRect(chosen.X, chosen.Y, 0, 0), new GridSize(size.Width * k, size.Height * k),
             new GridRect(area.X, area.Y, area.Width, area.Height));
-        return new PixelPoint((int)Math.Round(frame.X), (int)Math.Round(frame.Y));
+        var position = _place.Put(chosen, new PixelPoint((int)Math.Round(frame.X), (int)Math.Round(frame.Y)));
+        // Going back to the user's place: that is where it belongs from now on.
+        if (_placedAt != null && chosen != now) _placedAt = position;
+        return position;
     }
 
     /// <summary>The panel is about to appear: in shape from the start.</summary>
@@ -189,7 +195,10 @@ public partial class MainWindow
         if (normal) TakeUserSize();
         AppSettings.Shared.SetPanelSize(_requested.Width, _requested.Height);
         if (KeepsOpen && normal && (!IsOverlay || IsUsersPosition(Position, expected: _placedAt, putAt: _putAt)))
-            AppSettings.Shared.SetPanelPosition(Position.X, Position.Y);
+        {
+            var chosen = _place.Chosen(Position);
+            AppSettings.Shared.SetPanelPosition(chosen.X, chosen.Y);
+        }
     }
 
     /// <summary>

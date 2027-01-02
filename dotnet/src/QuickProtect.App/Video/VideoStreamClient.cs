@@ -99,6 +99,13 @@ public sealed class VideoStreamClient : IDisposable
     public string? LastError { get; private set; }
 
     /// <summary>
+    /// A connection ended and no picture has come since: a stream that is
+    /// <see cref="VideoState.Connecting"/> isn't just beginning.
+    /// <see cref="StateChanged"/> tells of this too.
+    /// </summary>
+    public bool IsRetrying { get; private set; }
+
+    /// <summary>
     /// The controller answered DESCRIBE with audio tracks only: it isn't
     /// receiving video from the camera (seen after a camera's ingest pipeline
     /// on the controller stalled; a camera restart fixed it).
@@ -264,6 +271,7 @@ public sealed class VideoStreamClient : IDisposable
                 _url = url;
                 _stop = false;
                 LastError = null; // about the stream before
+                IsRetrying = false;
                 _wake.Reset();
                 StartSessionThreadLocked(url);
                 fireNow = onPreviousSessionEnded; // no previous session
@@ -459,12 +467,26 @@ public sealed class VideoStreamClient : IDisposable
         }
     }
 
+    /// <summary>A connection is over, whether or not it ever showed anything.</summary>
+    private void ReportEnded(int gen)
+    {
+        lock (_reportLock)
+        {
+            if (_stop || !SpeaksForStream(gen)) return;
+            var (state, isNews) = (State, !IsRetrying);
+            IsRetrying = true;
+            ReportReconnecting(gen);
+            if (isNews && State == state) StateChanged?.Invoke(state);
+        }
+    }
+
     private void ShowFailure(int gen, string reason)
     {
         lock (_reportLock)
         {
             if (!SpeaksForStream(gen)) return;
             LastError = reason;
+            IsRetrying = true;
             SetSessionState(VideoState.Failed);
         }
     }
@@ -517,7 +539,7 @@ public sealed class VideoStreamClient : IDisposable
                     Log.Line($"[Video] no video for {StreamSession.SilenceLimit.TotalSeconds:0}s; reconnecting");
                     ShowFailure(gen, SilentMessage);
                 }
-                else ReportReconnecting(gen);
+                else ReportEnded(gen);
                 // However the session ended: a camera that closes its stream
                 // again and again is no better than one that breaks it. Only a
                 // stream that worked for a while starts over at the short wait.
@@ -945,6 +967,7 @@ public sealed class VideoStreamClient : IDisposable
         lock (_reportLock)
         {
             LastError = null;
+            IsRetrying = false;
             if (State != VideoState.Playing) SetSessionState(VideoState.Playing);
         }
         FrameReady?.Invoke();

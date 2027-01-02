@@ -236,6 +236,7 @@ public partial class MainWindow : Window
     private void PositionAsOverlay()
     {
         if (WindowState == WindowState.FullScreen) return;
+        _place.Forget(); // where it is put now counts
         if (OverlayPosition(new GridSize(Width, Height)) is not { } place) return;
         if (place.Centered) _centeredAt = place.Position;
         _putAt = place.Position;
@@ -267,7 +268,8 @@ public partial class MainWindow : Window
         if (QuickProtect.Core.Services.AppSettings.Shared.PanelPosition() is { } saved
             && RestorablePosition(new PixelPoint(saved.X, saved.Y), size, Screens.All.Select(s => s.Bounds))
                 is { } restored)
-            return (restored, false, Screens.All.FirstOrDefault(s => IsPlacedOn(s.Bounds, restored))?.DisplayName);
+            return (_place.Put(new PixelPoint(saved.X, saved.Y), restored), false,
+                Screens.All.FirstOrDefault(s => IsPlacedOn(s.Bounds, restored))?.DisplayName);
         var monitor = Hyprland.FocusedMonitor();
         return OpeningScreen(monitor) is { } screen
             ? (CenteredOn(screen, panel, monitor), true, screen.DisplayName) : null;
@@ -383,7 +385,7 @@ public partial class MainWindow : Window
         => (expected is not { } e || SamePlace(now, e)) && (putAt is not { } p || !SamePlace(now, p));
 
     /// <summary>Converting to Hyprland's logical pixels and back can be off by a pixel or two.</summary>
-    private static bool SamePlace(PixelPoint a, PixelPoint b) => Math.Abs(a.X - b.X) <= 2 && Math.Abs(a.Y - b.Y) <= 2;
+    internal static bool SamePlace(PixelPoint a, PixelPoint b) => Math.Abs(a.X - b.X) <= 2 && Math.Abs(a.Y - b.Y) <= 2;
 
     /// <summary>
     /// A saved panel position that still makes sense: the screen holding the
@@ -419,7 +421,7 @@ public partial class MainWindow : Window
             var size = new PixelSize((int)Math.Round(Width * screen.Scaling), (int)Math.Round(Height * screen.Scaling));
             if (RestorablePosition(point, size, [screen.WorkingArea]) is { } restored)
             {
-                Position = restored;
+                Position = _place.Put(point, restored);
                 return true;
             }
         }
@@ -429,9 +431,9 @@ public partial class MainWindow : Window
         {
             var size = new PixelSize((int)Math.Round(Width * home.Scaling), (int)Math.Round(Height * home.Scaling));
             var area = home.WorkingArea;
-            Position = new PixelPoint(
+            Position = _place.Put(point, new PixelPoint(
                 Math.Clamp(point.X, area.X, Math.Max(area.X, area.Right - size.Width)),
-                Math.Clamp(point.Y, area.Y, Math.Max(area.Y, area.Bottom - size.Height)));
+                Math.Clamp(point.Y, area.Y, Math.Max(area.Y, area.Bottom - size.Height))));
             return true;
         }
         return false;
@@ -440,6 +442,7 @@ public partial class MainWindow : Window
     /// <summary>Off Hyprland: a kept-open panel where it was left, a popover near the tray.</summary>
     private void PlaceAsWindow()
     {
+        _place.Forget(); // where it is put now counts
         if (!KeepsOpen || !RestoreSavedPosition()) PositionNearTray();
     }
 

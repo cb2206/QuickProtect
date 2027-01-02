@@ -36,19 +36,16 @@
             <TextBlock Classes="brand" Text="QuickProtect" FontSize="15" FontWeight="SemiBold"
                        Foreground="{DynamicResource QpTextPrimary}"
                        VerticalAlignment="Center" Margin="0,0,8,0" />
-            <!-- Status pill: online stream count -->
-            <Border Background="{DynamicResource QpStatusGreenSurface}" ToolTip.Tip="{Binding StreamCountLabel}"
+            <!-- Status pill: stream count, orange while a stream or a console is away -->
+            <Border Classes="pill" Classes.trouble="{Binding HasTrouble}" ToolTip.Tip="{Binding StreamCountLabel}"
                     CornerRadius="9" Padding="8,3" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="5">
-                <Ellipse Width="6" Height="6" Fill="{DynamicResource QpStatusGreen}" VerticalAlignment="Center" />
-                <TextBlock Classes="pillFull" Text="{Binding StreamCountLabel}"
-                           Foreground="{DynamicResource QpStatusGreenText}" FontSize="11" />
-                <TextBlock Classes="pillShort" Text="{Binding StreamCount}"
-                           Foreground="{DynamicResource QpStatusGreenText}" FontSize="11" />
+                <Ellipse Width="6" Height="6" VerticalAlignment="Center" />
+                <TextBlock Classes="pillFull" Text="{Binding StreamCountLabel}" />
+                <TextBlock Classes="pillShort" Text="{Binding StreamCount}" />
                 <Panel Classes="pillFull">
                   <TextBlock Text="{Binding BitrateLabel}"
-                             IsVisible="{Binding BitrateLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                             Foreground="{DynamicResource QpStatusGreenText}" FontSize="11" />
+                             IsVisible="{Binding BitrateLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </Panel>
               </StackPanel>
             </Border>
@@ -493,6 +490,20 @@
     <!-- The grid header, from roomy to the narrowest panel (GridHeaderPanel). -->
     <Style Selector="TextBox.search"><Setter Property="Width" Value="130" /></Style>
     <Style Selector="ComboBox.profile"><Setter Property="MinWidth" Value="120" /></Style>
+    <Style Selector="Border.pill">
+      <Setter Property="Background" Value="{DynamicResource QpStatusGreenSurface}" />
+      <!-- From the StackPanel down: the pill's tooltip is a descendant of it as well. -->
+      <Style Selector="^ > StackPanel Ellipse"><Setter Property="Fill" Value="{DynamicResource QpStatusGreen}" /></Style>
+      <Style Selector="^ > StackPanel TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource QpStatusGreenText}" />
+        <Setter Property="FontSize" Value="11" />
+      </Style>
+    </Style>
+    <Style Selector="Border.pill.trouble">
+      <Setter Property="Background" Value="{DynamicResource QpStatusOrangeSurface}" />
+      <Style Selector="^ > StackPanel Ellipse"><Setter Property="Fill" Value="{DynamicResource QpStatusOrange}" /></Style>
+      <Style Selector="^ > StackPanel TextBlock"><Setter Property="Foreground" Value="{DynamicResource QpStatusOrangeText}" /></Style>
+    </Style>
     <Style Selector="TextBlock.pillShort"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="Button.refreshIcon"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="views|GridHeaderPanel:tight1 TextBox.search"><Setter Property="Width" Value="90" /></Style>

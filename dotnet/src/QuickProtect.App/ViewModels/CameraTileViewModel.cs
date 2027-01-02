@@ -53,6 +53,8 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowsStill))]
     [NotifyPropertyChangedFor(nameof(ShowsStillSpinner))]
     private bool _isStale;
+    /// <summary>The stream played or was to play, and is gone; one that only begins isn't lost.</summary>
+    [ObservableProperty] private bool _isStreamLost;
     /// <summary>What is on screen isn't live: the view dims it.</summary>
     public bool ShowsStill => ShowsPlaceholder || IsStale;
     /// <summary>A reason on screen says more than a spinner.</summary>
@@ -320,6 +322,8 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
         // last time (see WatchStartAsync).
         IsStale = client.HasFrame && (state == VideoState.Failed
             || (state == VideoState.Connecting && (IsPlaying || IsStale)));
+        IsStreamLost = state == VideoState.Failed || (state == VideoState.Connecting
+            && (IsPlaying || IsStreamLost || client.IsRetrying));
         IsPlaying = state == VideoState.Playing;
         if (state is VideoState.Playing or VideoState.Failed) IsLoading = false;
         if (state == VideoState.Playing) ShowsPlaceholder = false;
@@ -642,6 +646,7 @@ public sealed partial class CameraTileViewModel : ObservableObject, IDisposable
         IsLoading = false;
         ShowsPlaceholder = false;
         IsStale = false;
+        IsStreamLost = false;
         StreamFailure = null;
     }
 
