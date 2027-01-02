@@ -86,4 +86,15 @@ public class PanelPositionTests
         Assert.False(MainWindow.IsUsersPosition(new(3274, 125), expected: new PixelPoint(400, 200), putAt: new PixelPoint(400, 200)));
         Assert.False(MainWindow.IsUsersPosition(new(3274, 125), expected: new PixelPoint(400, 200), putAt: null));
     }
+
+    /// <summary>A double-click on the icon: its second click comes soon after the panel opened.</summary>
+    [Theory]
+    [InlineData(1000L, 1000L, true)]
+    [InlineData(1000L, 1499L, true)]
+    [InlineData(1000L, 1500L, false)]
+    [InlineData(null, 1000L, false)]
+    public void AClickRightAfterOpeningBelongsToTheIcon(long? openedAt, long now, bool second)
+    {
+        Assert.Equal(second, MainWindow.IsSecondClick(openedAt, now, TimeSpan.FromMilliseconds(500)));
+    }
 }

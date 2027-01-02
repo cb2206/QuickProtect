@@ -334,6 +334,10 @@ Both platforms still need:
   all under that extension, so keep the menu (first item "Open QuickProtect"
   is the mitigation). KDE Plasma follows the SNI spec — left-click activates
   there, matching Windows.
+- A double-click on the tray icon or the app's icon opens the panel like a single
+  one: clicks within the system's double-click time after it appears are dropped
+  (`MainWindow.DropSecondClick`). Otherwise the second one enlarged the camera under
+  the pointer, which Hyprland moves into the middle of a newly focused window.
 - Wayland ignores absolute window positioning: the popover anchor and pinned
   window restore degrade to compositor placement; X11 behaves.
 - **Hyprland / Omarchy: overlay mode** (`Platform/Hyprland.cs`, verified on

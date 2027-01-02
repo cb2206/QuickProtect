@@ -165,7 +165,11 @@ public partial class App : Application
             IsVisible = true
         };
         // Left-click opens the camera panel (right-click shows the menu natively).
-        _tray.Clicked += (_, _) => ToggleMainWindow();
+        _tray.Clicked += (_, _) =>
+        {
+            // A double-click opens the panel like a click; its second half doesn't close it again.
+            if (_mainWindow is not { JustOpened: true }) ToggleMainWindow();
+        };
         AttachTrayIcon(this, _tray);
     }
 
