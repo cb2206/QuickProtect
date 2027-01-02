@@ -40,6 +40,7 @@ public partial class MainWindow : Window
         AddHandler(PointerReleasedEvent, Tile_DragReleased, RoutingStrategies.Tunnel);
         // After the tile's own: tunnelling, Avalonia calls the last one added first.
         AddHandler(PointerPressedEvent, DropSecondClick, RoutingStrategies.Tunnel);
+        AddHandler(PointerMovedEvent, DropSecondClick, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, DropSecondClick, RoutingStrategies.Tunnel);
         // Focus-mode hotkeys run in the tunnel phase: a control that kept keyboard
         // focus from grid mode (e.g. the search TextBox, which eats arrow keys for
@@ -211,7 +212,10 @@ public partial class MainWindow : Window
     private void DropSecondClick(object? sender, PointerEventArgs e)
     {
         if (e is PointerPressedEventArgs) _droppedPress = JustOpened;
+        // Let go where the window didn't hear of it.
+        else if (e is not PointerReleasedEventArgs && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) _droppedPress = false;
         if (_droppedPress) e.Handled = true;
+        if (e is PointerReleasedEventArgs) _droppedPress = false;
     }
 
     /// <summary>True when the newly focused window is ours (popup, Settings, …).</summary>

@@ -338,6 +338,8 @@ Both platforms still need:
   one: clicks within the system's double-click time after it appears are dropped
   (`MainWindow.DropSecondClick`). Otherwise the second one enlarged the camera under
   the pointer, which Hyprland moves into the middle of a newly focused window.
+  Nor does it close the panel through the tray icon, except on Windows without
+  "Keep the panel open": there the taskbar click dismisses it first.
 - Wayland ignores absolute window positioning: the popover anchor and pinned
   window restore degrade to compositor placement; X11 behaves.
 - **Hyprland / Omarchy: overlay mode** (`Platform/Hyprland.cs`, verified on
