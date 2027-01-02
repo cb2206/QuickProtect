@@ -13,8 +13,10 @@ internal static class Program
     /// <summary>The clicked notification this launch is about (Windows).</summary>
     internal static Platform.AlertLink? AlertLink { get; private set; }
 
-    internal static Platform.AlertLink? ParseAlertLink(string? text) => Platform.AlertLink.Parse(text,
-        Platform.WindowsAlertIdentity.InstalledScheme, Platform.WindowsAlertIdentity.StoreScheme);
+    private static readonly string[] AlertSchemes =
+        [Platform.WindowsAlertIdentity.InstalledScheme, Platform.WindowsAlertIdentity.StoreScheme];
+
+    internal static Platform.AlertLink? ParseAlertLink(string? text) => Platform.AlertLink.Parse(text, AlertSchemes);
 
     /// <summary>
     /// This process's claim on being the one tray agent. The app picks it up in
@@ -26,10 +28,11 @@ internal static class Program
     public static void Main(string[] args)
     {
         LaunchArgs = args;
-        if (OperatingSystem.IsWindows() && args.Length > 0 && ParseAlertLink(args[0]) is { } link)
+        if (OperatingSystem.IsWindows() && args.Length > 0 && Platform.AlertLink.IsIn(args[0], AlertSchemes))
         {
-            // Anything can open such a link, so nothing else on that command line counts.
-            AlertLink = link;
+            // Anything can open such a link, so nothing else on that command line
+            // counts, also when the link itself makes no sense.
+            AlertLink = ParseAlertLink(args[0]);
             LaunchArgs = args = Array.Empty<string>();
         }
 

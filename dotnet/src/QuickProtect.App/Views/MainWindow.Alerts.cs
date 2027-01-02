@@ -19,11 +19,23 @@ public partial class MainWindow
     {
         if (WindowsSession.IsLocked || App.Instance.ScreenLock?.IsLocked == true) return false;
         if (IsOverlay) return Hyprland.IsInSight(Title ?? "");
-        if (Topmost) return true;
+        if (Topmost) return IsOnShownDesktop();
         // Fullscreen no longer closes by itself, so another window may have come over it.
         if (WindowState == WindowState.FullScreen) return IsActive;
         // A popover closes as soon as the user goes elsewhere.
         return !KeepsOpen;
+    }
+
+    /// <summary>
+    /// In front of everything, but perhaps on a virtual desktop the user has
+    /// left. Where nobody says which one is shown, only a panel in use counts:
+    /// better an alert too many than one that is missing.
+    /// </summary>
+    private bool IsOnShownDesktop()
+    {
+        if (TryGetPlatformHandle() is not { } handle) return IsActive;
+        if (OperatingSystem.IsWindows()) return !WindowsCover.IsCloaked(handle.Handle);
+        return OperatingSystem.IsLinux() && X11Desktop.IsShown(handle.Handle) is { } shown ? shown : IsActive;
     }
 
     public void ShowCamera(string cameraId) => Vm?.ShowCamera(cameraId);

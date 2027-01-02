@@ -115,12 +115,16 @@ internal sealed class WindowsNotifications : IAlertNotifier
     private readonly Action<string> _log;
     private readonly object _registering = new();
     private bool _registered;
+    private readonly object _images = new();
+    private readonly Timer _cleaning;
+    private bool _keepsImages;
 
     public WindowsNotifications(WindowsAlertIdentity identity, byte[] icon, Action<string> log)
     {
         _identity = identity;
         _icon = icon;
         _log = log;
+        _cleaning = new Timer(_ => CleanImages());
     }
 
     public NotificationAccess Access { get; private set; }
@@ -142,7 +146,24 @@ internal sealed class WindowsNotifications : IAlertNotifier
         }
     }
 
-    public Task RefreshAccessAsync() => Task.Run(RefreshAccess);
+    public Task RefreshAccessAsync()
+    {
+        lock (_images) _keepsImages = true;
+        // The images' time also runs out while no new alert comes.
+        _cleaning.Change(TimeSpan.Zero, CleaningInterval);
+        return Task.Run(RefreshAccess);
+    }
+
+    /// <summary>
+    /// The registration stays: clicks on the notifications still in Windows'
+    /// notification center need it. The uninstaller removes it.
+    /// </summary>
+    public Task ForgetAsync()
+    {
+        lock (_images) _keepsImages = false;
+        _cleaning.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        return Task.Run(CleanImages);
+    }
 
     private void RefreshAccess()
     {
@@ -226,6 +247,7 @@ internal sealed class WindowsNotifications : IAlertNotifier
     /// <summary>How long Windows keeps a notification, and so the longest its image is needed.</summary>
     private static readonly TimeSpan ImageLifetime = TimeSpan.FromDays(3);
     private const int MostImages = 100;
+    private static readonly TimeSpan CleaningInterval = TimeSpan.FromHours(6);
 
     /// <summary>
     /// Windows reads the image from a file, and again when the notification
@@ -235,11 +257,16 @@ internal sealed class WindowsNotifications : IAlertNotifier
     {
         try
         {
-            Directory.CreateDirectory(_identity.Files);
-            RemoveOldImages(_identity.Files, DateTime.UtcNow);
-            var file = Path.Combine(_identity.Files, tag + ".jpg");
-            File.WriteAllBytes(file, jpeg);
-            return file;
+            lock (_images)
+            {
+                // Notifications were switched off a moment ago.
+                if (!_keepsImages) return null;
+                Directory.CreateDirectory(_identity.Files);
+                RemoveImages(_identity.Files, DateTime.UtcNow, ImageLifetime, _log);
+                var file = Path.Combine(_identity.Files, tag + ".jpg");
+                File.WriteAllBytes(file, jpeg);
+                return file;
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -248,12 +275,40 @@ internal sealed class WindowsNotifications : IAlertNotifier
         }
     }
 
-    internal static void RemoveOldImages(string folder, DateTime now)
+    private void CleanImages()
+    {
+        try
+        {
+            lock (_images)
+            {
+                if (Directory.Exists(_identity.Files))
+                    RemoveImages(_identity.Files, DateTime.UtcNow, _keepsImages ? ImageLifetime : null, _log);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log($"[Alerts] old still images not removed: {e.Message}");
+        }
+    }
+
+    /// <param name="lifetime">Null removes them all.</param>
+    internal static void RemoveImages(string folder, DateTime now, TimeSpan? lifetime, Action<string> log)
     {
         var images = new DirectoryInfo(folder).GetFiles("*.jpg").OrderByDescending(f => f.LastWriteTimeUtc).ToList();
         foreach (var (file, index) in images.Select((file, index) => (file, index)))
-            if (index >= MostImages - 1 || now - file.LastWriteTimeUtc > ImageLifetime) file.Delete();
+        {
+            if (lifetime is { } kept && index < MostImages - 1 && now - file.LastWriteTimeUtc <= kept) continue;
+            try
+            {
+                file.Delete();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // In use, perhaps; the others and the next one still count. Tried again later.
+                log($"[Alerts] old still image not removed: {e.Message}");
+            }
+        }
     }
 
-    public void Dispose() { }
+    public void Dispose() => _cleaning.Dispose();
 }

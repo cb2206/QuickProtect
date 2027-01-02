@@ -123,9 +123,11 @@ internal static unsafe class WindowsToasts
     /// <summary>Keeps COM's multithreaded apartment up, which every pool thread then belongs to.</summary>
     private static void EnsureApartment()
     {
-        if (Interlocked.Exchange(ref _apartment, 1) == 1) return;
+        if (Volatile.Read(ref _apartment) == 1) return;
         nint cookie;
         Check(CoIncrementMTAUsage(&cookie));
+        // Only now, so a failure is tried again. Two threads at once just count it twice.
+        Volatile.Write(ref _apartment, 1);
     }
 
     private static void Check(int result) => Marshal.ThrowExceptionForHR(result);

@@ -126,6 +126,10 @@ public class HyprlandTests
         Assert.True(IsInSight(own + "," + Window(7, "Film", "4", fullscreen: 2)));
         Assert.True(IsInSight(own + "," + Window(7, "Film", "3", fullscreen: 2, monitor: 1)));
         Assert.True(IsInSight(Window(42, "QuickProtect", "3", fullscreen: 2)));
+        // As releases before 0.42 say it.
+        string Old(int mode) => Window(7, "Film", "3").Replace("\"fullscreen\":0", $"\"fullscreen\":true,\"fullscreenMode\":{mode}");
+        Assert.False(IsInSight(own + "," + Old(0)));
+        Assert.True(IsInSight(own + "," + Old(1)));
     }
 
     private static string Window(int pid, string title, string workspace, bool pinned = false, int fullscreen = 0, int monitor = 0)

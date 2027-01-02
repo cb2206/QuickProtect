@@ -40,6 +40,15 @@ public class AlertLinkTests
     [InlineData("qp:camera?id=a&at=1?x")]
     public void Anything_else_is_ignored(string? uri) => Assert.Null(AlertLink.Parse(uri, "qp"));
 
+    /// <summary>What follows such a link on the command line is ignored, also behind a broken one.</summary>
+    [Fact]
+    public void A_broken_link_is_still_a_link()
+    {
+        Assert.True(AlertLink.IsIn("QP:nonsense", "other", "qp"));
+        Assert.False(AlertLink.IsIn("--open-settings", "other", "qp"));
+        Assert.False(AlertLink.IsIn(null, "qp"));
+    }
+
     [Fact]
     public void An_overlong_link_is_ignored()
     {

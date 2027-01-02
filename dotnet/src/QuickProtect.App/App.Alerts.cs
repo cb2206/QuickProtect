@@ -12,7 +12,7 @@ public partial class App
 {
     public AlertController Alerts { get; private set; } = null!;
 
-    /// <summary>Null where the platform is asked directly (Windows, Hyprland).</summary>
+    /// <summary>Null without an alerting camera, and where the platform is asked directly (Windows, Hyprland).</summary>
     internal LinuxScreenLock? ScreenLock { get; private set; }
 
     private AlertLinkChannel? _alertLinks;
@@ -27,12 +27,27 @@ public partial class App
             OpenCamera: OpenCamera,
             OpenUrl: UrlOpener.Open,
             PlaySound: AlertSound.Play));
-        if (OperatingSystem.IsLinux() && !Hyprland.IsRunning) ScreenLock = new LinuxScreenLock();
+        WatchScreenLock();
+        Settings.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AppSettings.AlertModeFor)) Dispatcher.UIThread.Post(WatchScreenLock);
+        };
         if (!OperatingSystem.IsWindows()) return;
         _alertLinks = AlertLinkChannel.Listen(AlertLinkChannel.Name, text =>
         {
             if (Program.ParseAlertLink(text) is { } link) Dispatcher.UIThread.Post(() => OpenAlert(link));
         });
+    }
+
+    private void WatchScreenLock()
+    {
+        if (!OperatingSystem.IsLinux() || Hyprland.IsRunning) return;
+        if (Settings.AlertingCameraIds.Count > 0) ScreenLock ??= new LinuxScreenLock();
+        else
+        {
+            ScreenLock?.Dispose();
+            ScreenLock = null;
+        }
     }
 
     private void OpenAlert(AlertLink link)

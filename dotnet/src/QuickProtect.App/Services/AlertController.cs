@@ -46,9 +46,7 @@ public sealed class AlertController : IDisposable
         notifier.Clicked += OnClicked;
         live.PanelRequested += app.OpenCamera;
         ApplyWatch();
-        // Asked at once, so Settings can say what's wrong before the first alert.
-        // Not without need: on Windows this registers the app for notifications.
-        if (settings.UsesAlertMode(AlertMode.Notification)) _ = notifier.RefreshAccessAsync();
+        PrepareNotifier();
     }
 
     public IAlertNotifier Notifier { get; }
@@ -78,9 +76,15 @@ public sealed class AlertController : IDisposable
         if (e.PropertyName is not (nameof(AppSettings.AlertsPaused) or nameof(AppSettings.AlertModeFor))) return;
         ApplyWatch();
         Live.CloseAll(camera => !WantsLive(camera));
-        if (e.PropertyName == nameof(AppSettings.AlertModeFor) && _settings.UsesAlertMode(AlertMode.Notification))
-            _ = Notifier.RefreshAccessAsync();
+        if (e.PropertyName == nameof(AppSettings.AlertModeFor)) PrepareNotifier();
     }
+
+    /// <summary>
+    /// Asked at once, so Settings can say what's wrong before the first alert.
+    /// Not without need: on Windows this registers the app for notifications.
+    /// </summary>
+    private void PrepareNotifier()
+        => _ = _settings.UsesAlertMode(AlertMode.Notification) ? Notifier.RefreshAccessAsync() : Notifier.ForgetAsync();
 
     /// <summary>The feeds run for alerts also while the panel is closed, but not while alerts are paused.</summary>
     private void ApplyWatch()

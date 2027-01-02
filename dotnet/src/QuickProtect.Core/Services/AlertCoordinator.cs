@@ -43,7 +43,7 @@ public sealed class AlertCoordinator
     public void Handle(CameraDetection detection)
     {
         if (detection.Kinds.Contains(ActivityKind.Ring)) _settings.NoteRing(detection.CameraId);
-        // Begun while alerts were paused, off, or the app wasn't running.
+        // Begun before the feed ran: the app wasn't running, or nothing needed the feed yet.
         if (detection.PredatesFeed) _settled.Add(detection.EventId);
         var mode = _settings.AlertModeFor(detection.CameraId);
         if (mode == AlertMode.Off || _settled.Contains(detection.EventId)) return;

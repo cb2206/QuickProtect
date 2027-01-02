@@ -54,13 +54,28 @@ internal sealed class LinuxNotifications : IAlertNotifier
 
     public async Task RefreshAccessAsync()
     {
+        // The connection kept since the last notification may have died in the meantime.
+        if (!await AskAsync(again: IsConnected).ConfigureAwait(false)) await AskAsync(again: false).ConfigureAwait(false);
+    }
+
+    private bool IsConnected
+    {
+        get
+        {
+            lock (_gate) return _connection != null;
+        }
+    }
+
+    /// <summary>Whether that settled it; false only when the connection was lost and asking <paramref name="again"/> makes sense.</summary>
+    private async Task<bool> AskAsync(bool again)
+    {
         try
         {
             var connection = await ConnectAsync().ConfigureAwait(false);
             if (connection == null)
             {
                 SetAccess(NotificationAccess.Unavailable);
-                return;
+                return true;
             }
             var capabilities = await connection.CallMethodAsync(Call(connection, "GetCapabilities"),
                 static (m, _) => m.GetBodyReader().ReadArrayOfString()).ConfigureAwait(false);
@@ -69,9 +84,19 @@ internal sealed class LinuxNotifications : IAlertNotifier
         }
         catch (Exception e) when (IsBusFailure(e))
         {
+            if (again && e is not DBusErrorReplyException)
+            {
+                _log($"[Alerts] connecting to the session bus again ({e.Message})");
+                Drop();
+                return false;
+            }
             Unreachable(e);
         }
+        return true;
     }
+
+    /// <summary>The images travel with the notifications; the app keeps none.</summary>
+    public Task ForgetAsync() => Task.CompletedTask;
 
     public async Task PostAsync(AlertNotice notice)
     {

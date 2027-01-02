@@ -31,7 +31,9 @@ internal sealed class FakeNotifier : IAlertNotifier
     }
 
     public void Click(AlertLink link) => Clicked?.Invoke(link);
+    public int Forgotten { get; private set; }
     public Task RefreshAccessAsync() { Refreshes++; return Task.CompletedTask; }
+    public Task ForgetAsync() { Forgotten++; return Task.CompletedTask; }
     public Task PostAsync(AlertNotice notice) { Posted.Add(notice); return Task.CompletedTask; }
     public void OpenSystemSettings() => SettingsOpened++;
     public void Dispose() { }
@@ -239,6 +241,18 @@ public class AlertControllerTests
         s.Alerts.Dispose();
         s.Settings.SetAlertMode(AlertMode.Off, ["cam1"]);
         Follows(true); // no longer listening; the app is on its way out
+    });
+
+    /// <summary>Also at the start: what the last switching-off couldn't delete.</summary>
+    [Fact]
+    public void Without_a_notifying_camera_the_notifier_keeps_nothing() => UiThread.Run(() =>
+    {
+        using var s = new Setup();
+        Assert.Equal((0, 1), (s.Notifier.Refreshes, s.Notifier.Forgotten));
+        Notify(s);
+        Assert.Equal((1, 1), (s.Notifier.Refreshes, s.Notifier.Forgotten));
+        s.Settings.SetAlertMode(AlertMode.LiveVideo, ["cam1"]);
+        Assert.Equal((1, 2), (s.Notifier.Refreshes, s.Notifier.Forgotten));
     });
 
     /// <summary>The still image takes a moment; what the user decides meanwhile counts.</summary>

@@ -32,6 +32,9 @@ public interface IAlertNotifier : IDisposable
     /// <summary>Looks again: the user can change it in the system's settings at any time.</summary>
     Task RefreshAccessAsync();
 
+    /// <summary>No camera uses notifications (any more): nothing stays behind for them.</summary>
+    Task ForgetAsync();
+
     /// <summary>Never throws: what goes wrong is logged, and <see cref="Access"/> follows.</summary>
     Task PostAsync(AlertNotice notice);
 
@@ -59,6 +62,7 @@ internal static class AlertNotifierFactory
         public event Action? AccessChanged { add { } remove { } }
         public event Action<AlertLink>? Clicked { add { } remove { } }
         public Task RefreshAccessAsync() => Task.CompletedTask;
+        public Task ForgetAsync() => Task.CompletedTask;
         public Task PostAsync(AlertNotice notice) => Task.CompletedTask;
         public bool HasSystemSettings => false;
         public void OpenSystemSettings() { }
@@ -80,6 +84,10 @@ public sealed record AlertLink(string CameraId, DateTime StartedAt, bool OpensRe
     public string ToUri(string scheme)
         => string.Create(CultureInfo.InvariantCulture,
             $"{scheme}:{(OpensRecording ? RecordingAction : CameraAction)}?id={Uri.EscapeDataString(CameraId)}&at={new DateTimeOffset(StartedAt.ToUniversalTime()).ToUnixTimeMilliseconds()}");
+
+    /// <summary>A command line that starts with one of these links, well-formed or not.</summary>
+    public static bool IsIn(string? argument, params string[] schemes)
+        => argument != null && schemes.Any(s => argument.StartsWith(s + ":", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Null for anything but what <see cref="ToUri"/> writes, in one of <paramref name="schemes"/>.</summary>
     public static AlertLink? Parse(string? uri, params string[] schemes)

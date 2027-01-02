@@ -63,6 +63,8 @@ public sealed class WindowsNotificationsTests(ITestOutputHelper output)
         try
         {
             var now = new DateTime(2026, 3, 4, 0, 0, 0, DateTimeKind.Utc);
+            void Clean(DateTime at, double? days = 3)
+                => WindowsNotifications.RemoveImages(folder, at, days is { } d ? TimeSpan.FromDays(d) : null, output.WriteLine);
             void Save(string name, TimeSpan age)
             {
                 var path = Path.Combine(folder, name);
@@ -71,11 +73,14 @@ public sealed class WindowsNotificationsTests(ITestOutputHelper output)
             }
             for (var i = 0; i < 120; i++) Save($"{i:000}.jpg", TimeSpan.FromMinutes(i));
             Save("icon.png", TimeSpan.FromDays(30));
-            WindowsNotifications.RemoveOldImages(folder, now);
+            Clean(now);
             Assert.Equal(99, Directory.GetFiles(folder, "*.jpg").Length); // and the new one makes 100
             Assert.True(File.Exists(Path.Combine(folder, "000.jpg")));
-            WindowsNotifications.RemoveOldImages(folder, now.AddDays(3).AddMinutes(-9.5));
+            Clean(now.AddDays(3).AddMinutes(-9.5));
             Assert.Equal(10, Directory.GetFiles(folder, "*.jpg").Length);
+            // Windows doesn't delete a file in use; that one stops nothing else.
+            using (File.Open(Path.Combine(folder, "000.jpg"), FileMode.Open, FileAccess.Read, FileShare.None)) Clean(now, days: null);
+            Assert.Equal(OperatingSystem.IsWindows() ? 1 : 0, Directory.GetFiles(folder, "*.jpg").Length);
             Assert.True(File.Exists(Path.Combine(folder, "icon.png")));
         }
         finally
@@ -85,11 +90,19 @@ public sealed class WindowsNotificationsTests(ITestOutputHelper output)
     }
 #pragma warning restore CA1416
 
-    /// <summary>The whole way on a real Windows, under an identity of the test's own.</summary>
+    /// <summary>
+    /// The whole way on a real Windows, under an identity of the test's own. Only
+    /// in CI: it writes to the registry and puts notifications on the desktop.
+    /// </summary>
     [Fact]
     public async Task Windows_takes_a_notification_from_the_registered_app()
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)) return;
+        if (Environment.GetEnvironmentVariable("CI") == null)
+        {
+            output.WriteLine("Skipped: runs in CI only (set CI=true to run it here).");
+            return;
+        }
         await OnWindows();
     }
 
@@ -116,6 +129,11 @@ public sealed class WindowsNotificationsTests(ITestOutputHelper output)
             var count = 0;
             for (var i = 0; i < 100 && (count = WindowsToasts.CountInHistory(id)) < 2; i++) await Task.Delay(100);
             Assert.Equal(2, count);
+
+            await notifications.PostAsync(new AlertNotice("e3", "cam1", "Test · QuickProtect", null, Start, false, [1, 2, 3]));
+            Assert.Equal(2, Directory.GetFiles(folder, "*.jpg").Length); // its own and the first one's
+            await notifications.ForgetAsync();
+            Assert.Empty(Directory.GetFiles(folder, "*.jpg"));
         }
         finally
         {

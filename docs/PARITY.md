@@ -293,7 +293,9 @@ Nothing is missing on Linux, though the camera overview has only been run
 on Hyprland; its GNOME and KDE paths (a window-manager resize, placing the wall
 monitor by position) are untried. There nothing tells the app when a window-manager
 resize ends, so the panel may take the grid's shape during a pause of more than
-0.7 s in the drag. Windows still needs:
+0.7 s in the drag. Alerts are untried there as well: the live windows, the
+check which workspace is shown (`X11Desktop`) and whether a click on a
+notification brings the panel in front. Windows still needs:
 
 - **Wall monitor with a second display** — verified on Windows with one display
   only (2026-12-26). Untried: filling a second display, also at another scale;

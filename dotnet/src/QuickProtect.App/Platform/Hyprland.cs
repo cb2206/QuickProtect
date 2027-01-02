@@ -268,6 +268,10 @@ internal static class Hyprland
         static int Number(JsonElement owner, string field)
             => owner.TryGetProperty(field, out var f) && f.ValueKind == JsonValueKind.Number ? f.GetInt32() : -1;
 
+        // A release before 0.42 has a flag here and the kind beside it.
+        static bool CoversDisplay(JsonElement client)
+            => Is(client, "fullscreen") ? Number(client, "fullscreenMode") != 1 : (Math.Max(Number(client, "fullscreen"), 0) & 2) != 0;
+
         var all = clients.RootElement.EnumerateArray().ToList();
         var own = all.FindIndex(c => Number(c, "pid") == pid && c.TryGetProperty("title", out var t) && t.GetString() == title);
         if (own < 0 || Is(all[own], "hidden")) return false;
@@ -279,7 +283,7 @@ internal static class Hyprland
             bool IsShown(JsonElement client) => Name(client, "workspace") is { Length: > 0 } name && (name == shown || name == special);
             if (!Is(all[own], "pinned") && !IsShown(all[own])) return false;
             return !all.Where((c, i) => i != own && Number(c, "monitor") == Number(monitor, "id")
-                                        && (Math.Max(Number(c, "fullscreen"), 0) & 2) != 0 && IsShown(c)).Any();
+                                        && CoversDisplay(c) && IsShown(c)).Any();
         }
         return false;
     }

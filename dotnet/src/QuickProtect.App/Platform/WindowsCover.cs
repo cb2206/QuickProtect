@@ -77,7 +77,7 @@ internal static class WindowsCover
     }
 
     /// <summary>On another virtual desktop, or a suspended store app: "visible", but not drawn.</summary>
-    private static bool IsCloaked(IntPtr window)
+    public static bool IsCloaked(IntPtr window)
         => DwmGetWindowAttribute(window, Cloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
 
     private const int ExStyle = -20;

@@ -164,6 +164,25 @@ public sealed class LinuxNotificationsTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public async Task A_bus_that_was_restarted_doesnt_swallow_the_next_notification()
+    {
+        if (!OperatingSystem.IsLinux() || PrivateBus.FindDaemon() is not { } daemon) return;
+        var socket = $"unix:path=/tmp/qp-test-{Guid.NewGuid():N}";
+        using var notifications = new LinuxNotifications(socket, output.WriteLine, () => { });
+        using (var bus = await PrivateBus.StartAsync(daemon, socket))
+        using (var service = await FakeService.StartAsync(socket, Full))
+        {
+            await notifications.PostAsync(Notice("cam1")).WaitAsync(Timeout);
+            Assert.Single(service.Shown);
+        }
+        using var nextBus = await PrivateBus.StartAsync(daemon, socket);
+        using var nextService = await FakeService.StartAsync(socket, Full);
+        await notifications.PostAsync(Notice("cam2")).WaitAsync(Timeout);
+        Assert.Single(nextService.Shown);
+        Assert.Equal(NotificationAccess.Allowed, notifications.Access);
+    }
+
+    [Fact]
     public async Task Without_a_bus_or_a_service_it_says_so()
     {
         if (!OperatingSystem.IsLinux()) return;
