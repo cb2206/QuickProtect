@@ -104,7 +104,8 @@ public partial class MainWindow
     {
         if (!IsVisible || WindowState != WindowState.Normal || UserIsResizing || PanelIsMoving || Vm is { IsWallMonitor: true }) return;
         var screen = CurrentScreen();
-        var moved = IsOverlay && screen?.DisplayName != _shapedOn;
+        // To another display, or this one has another scale now.
+        var moved = IsOverlay && (screen?.DisplayName != _shapedOn || Math.Abs(UnitsPerLogicalOn(screen) - _unitsPerLogical) > 0.01);
         if (moved)
         {
             // Hyprland keeps the logical size, which is another one in pixels here. So does the app.
@@ -154,7 +155,9 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The size, as far as this display has room for it. The overlay opens on any
+    /// The size, as far as this display has room for it, and never below the
+    /// window's minimum: the window wouldn't take it, and the size it has instead
+    /// would pass for one the user chose. The overlay opens on any
     /// of them, and past the edge it would show on the next one. Only for now:
     /// the size that is saved stays the user's.
     /// </summary>
@@ -162,7 +165,7 @@ public partial class MainWindow
     {
         if (!IsOverlay || screen == null) return size;
         var area = OverlayArea(screen);
-        return PanelShape.Within(size, new GridSize(area.Width / screen.Scaling, area.Height / screen.Scaling));
+        return PanelShape.Within(size, new GridSize(area.Width / screen.Scaling, area.Height / screen.Scaling), MinimumPanelSize);
     }
 
     /// <summary>
@@ -250,9 +253,15 @@ public partial class MainWindow
     private void ShapeFor(Avalonia.Platform.Screen? screen)
     {
         _shapedOn = screen?.DisplayName;
-        _unitsPerLogical = IsOverlay && screen != null && Hyprland.Monitors().FirstOrDefault(m => m.Name == _shapedOn) is { } monitor
-            ? Hyprland.PixelsPerLogical(screen.Bounds, monitor) / screen.Scaling : 1;
+        _unitsPerLogical = UnitsPerLogicalOn(screen);
     }
+
+    /// <summary>As it was when Hyprland doesn't answer.</summary>
+    private double UnitsPerLogicalOn(Avalonia.Platform.Screen? screen)
+        => !IsOverlay || screen == null ? 1
+            : Hyprland.Monitors().FirstOrDefault(m => m.Name == screen.DisplayName) is { } monitor
+              && Hyprland.PixelsPerLogical(screen.Bounds, monitor) / screen.Scaling is > 0 and var units ? units
+            : _unitsPerLogical;
 
     /// <summary>The overlay was moved to another display by hand: once it rests there, it has to fit that one.</summary>
     private void ShapeOnNewDisplay()

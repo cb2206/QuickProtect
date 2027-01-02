@@ -150,8 +150,10 @@ internal static class Hyprland
                 ? r.EnumerateArray().Select(v => v.GetInt32()).ToArray()
                 : [];
             int At(int i) => i < reserved.Length ? reserved[i] : 0;
+            // Hyprland gives the size before the monitor is turned; odd transforms are a quarter turn.
+            var turned = m.TryGetProperty("transform", out var t) && t.GetInt32() % 2 == 1;
             monitors.Add(new Monitor(m.GetProperty("name").GetString() ?? "",
-                m.GetProperty("width").GetInt32(), m.GetProperty("height").GetInt32(),
+                m.GetProperty(turned ? "height" : "width").GetInt32(), m.GetProperty(turned ? "width" : "height").GetInt32(),
                 m.GetProperty("scale").GetDouble(), At(0), At(1), At(2), At(3),
                 m.TryGetProperty("focused", out var focused) && focused.GetBoolean(),
                 m.TryGetProperty("activeWorkspace", out var ws) && ws.TryGetProperty("id", out var wsId) ? wsId.GetInt32() : 0,

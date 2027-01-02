@@ -14,9 +14,10 @@ public static class PanelShape
         return new GridSize(Math.Min(width, 1400), Math.Min(height, 900));
     }
 
-    /// <summary>No larger than <paramref name="room"/>; the proportions may change.</summary>
-    public static GridSize Within(GridSize size, GridSize room)
-        => new(Math.Min(size.Width, room.Width), Math.Min(size.Height, room.Height));
+    /// <summary>No larger than <paramref name="room"/>, but at least the minimum; the proportions may change.</summary>
+    public static GridSize Within(GridSize size, GridSize room, GridSize minimum)
+        => new(Math.Max(Math.Min(size.Width, room.Width), minimum.Width),
+               Math.Max(Math.Min(size.Height, room.Height), minimum.Height));
 
     public static GridSize Scaled(GridSize size, double factor) => new(size.Width * factor, size.Height * factor);
 

@@ -113,7 +113,7 @@ public class PanelShapeTests
     [InlineData(600, 400, 960, 520, 600, 400)]
     public void Panel_is_no_larger_than_the_room_its_display_has(double w, double h, double roomW, double roomH, double fitW, double fitH)
     {
-        Assert.Equal(new GridSize(fitW, fitH), PanelShape.Within(new GridSize(w, h), new GridSize(roomW, roomH)));
+        Assert.Equal(new GridSize(fitW, fitH), PanelShape.Within(new GridSize(w, h), new GridSize(roomW, roomH), Minimum));
     }
 
     /// <summary>
@@ -123,8 +123,15 @@ public class PanelShapeTests
     [Fact]
     public void Panel_is_equally_large_on_a_display_of_another_scale()
     {
-        var room = new GridSize(1920 / 2.0, (1080 - 32) / 2.0);
-        var size = PanelShape.Within(PanelShape.Scaled(new GridSize(968, 668), 1.25 / 2), room);
+        var size = PanelShape.Within(PanelShape.Scaled(new GridSize(968, 668), 1.25 / 2), new GridSize(960, 524), Minimum);
         Assert.Equal(new GridSize(605, 417.5), size);
+    }
+
+    /// <summary>The window wouldn't get any smaller, and its real size would then pass for one the user chose.</summary>
+    [Fact]
+    public void Small_panel_keeps_to_the_minimum_on_a_display_of_another_scale()
+    {
+        var size = PanelShape.Within(PanelShape.Scaled(new GridSize(500, 320), 1.25 / 2), new GridSize(960, 524), Minimum);
+        Assert.Equal(Minimum, size);
     }
 }
