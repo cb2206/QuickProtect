@@ -1,0 +1,119 @@
+# Installs the built Windows installer for real and checks what a user relies on:
+# an update and an uninstall both end a running app, and an uninstall leaves
+# nothing behind.
+#   powershell -File dotnet/scripts/test-installer.ps1
+# Meant for CI (ci-dotnet.yml): it writes settings and installs for the current
+# user, so it refuses to run where QuickProtect is already in use.
+
+$ErrorActionPreference = "Stop"
+$setup = Get-ChildItem (Join-Path (Split-Path -Parent $PSScriptRoot) "dist\QuickProtect-Setup-*-win-x64.exe") | Select-Object -First 1
+if (-not $setup) { throw "No installer in dotnet/dist; run package-windows.ps1 first." }
+
+$app = Join-Path $env:LOCALAPPDATA "Programs\QuickProtect"
+$exe = Join-Path $app "QuickProtect.exe"
+$data = Join-Path $env:LOCALAPPDATA "QuickProtect"
+$alerts = Join-Path $data "alerts"
+$config = Join-Path $env:APPDATA "QuickProtect"
+$run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+$keys = @(
+    "HKCU:\Software\Classes\AppUserModelId\QuickProtect.Alerts",
+    "HKCU:\Software\Classes\quickprotect-alert",
+    "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{9C2E7B44-31D8-4F1A-A9E3-6B0C54D7F8A1}_is1"
+)
+foreach ($used in @($app, $data, $config) + $keys) {
+    if (Test-Path $used) { throw "QuickProtect is already in use here ($used)." }
+}
+
+$work = Join-Path ([IO.Path]::GetTempPath()) ("qp-installer-" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory $work | Out-Null
+$failures = @()
+
+function Check([string]$what, [bool]$ok) {
+    Write-Host ("  {0}  {1}" -f $(if ($ok) { "ok    " } else { "FAILED" }), $what)
+    if (-not $ok) { $script:failures += $what }
+}
+
+function Wait-Until([scriptblock]$condition, [int]$seconds) {
+    $until = (Get-Date).AddSeconds($seconds)
+    while (-not (& $condition)) {
+        if ((Get-Date) -gt $until) { return $false }
+        Start-Sleep -Milliseconds 100
+    }
+    return $true
+}
+
+# The app from the install folder; another program may have the same name.
+function Get-App { @(Get-Process QuickProtect -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) }
+
+function Invoke-Timed([string]$name, [string]$file) {
+    $log = Join-Path $work "$name.log"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $process = Start-Process $file -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/LOG=`"$log`""
+    $null = $process.Handle # or the exit code is lost
+    if (-not $process.WaitForExit(120000)) { $process.Kill(); Check "$name ends within two minutes" $false }
+    else { Check "$name succeeds (exit code $($process.ExitCode))" ($process.ExitCode -eq 0) }
+    $text = if (Test-Path $log) { Get-Content $log -Raw } else { "" }
+    Write-Host ("  {0} took {1:n1} s" -f $name, $clock.Elapsed.TotalSeconds)
+    [regex]::Matches($text, '(?im)^.*(restart manager|RmShutdown|shutting down|could not be shut|QuickProtect (is|has)|exception|failed|need to restart).*$') |
+        ForEach-Object { Write-Host "    | $($_.Value.Trim())" }
+    Check "$name needs no restart of Windows" ($text -match 'Need to restart Windows\? No')
+    $script:seconds = $clock.Elapsed.TotalSeconds
+}
+
+function Start-App([string[]]$arguments) {
+    # Set up, with one camera on Notification: that makes the app register with Windows.
+    New-Item -ItemType Directory $config -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $config "preferences.json"),
+        '{"unifi.ipAddress":"127.0.0.1:9","unifi.hasCompletedOnboarding":true,"unifi.autoStartPromptShown":true,"unifi.alertModes":{"cam1":"notification"}}')
+    if ($arguments) { Start-Process $exe -ArgumentList $arguments } else { Start-Process $exe }
+    Check "the app starts and registers for notifications" (Wait-Until { (Get-App) -and (Test-Path $keys[0]) -and (Test-Path $alerts) } 60)
+    Start-Sleep -Seconds 3 # past its start, with its tray icon or panel up
+    Check "the app keeps running" ((Get-App).Count -eq 1)
+}
+
+function Invoke-Uninstall([string]$name) {
+    Set-ItemProperty $run QuickProtect "`"$exe`"" # "Start at login"
+    Invoke-Timed $name (Join-Path $app "unins000.exe")
+    # Its last act, removing itself, comes just after it ends.
+    Check "the install folder is gone" (Wait-Until { -not (Test-Path $app) } 10)
+    if (Test-Path $app) { Get-ChildItem $app -Recurse -Force | Select-Object -First 20 | ForEach-Object { Write-Host "    left: $($_.FullName)" } }
+    Check "the app has ended" ((Get-App).Count -eq 0)
+    Check "the notification pictures are gone" (-not (Test-Path $alerts))
+    foreach ($key in $keys) { Check "$(Split-Path -Leaf $key) is gone from the registry" (-not (Test-Path $key)) }
+    Check "start at login is gone" ($null -eq (Get-ItemProperty $run -Name QuickProtect -ErrorAction SilentlyContinue))
+    Check "the app was ended without a long wait" ($script:seconds -lt 25)
+}
+
+$other = $null
+try {
+    Write-Host "Uninstall while the app sits in the tray, beside another program of the same name"
+    New-Item -ItemType Directory (Join-Path $work "other") | Out-Null
+    $namesake = Join-Path $work "other\QuickProtect.exe"
+    Copy-Item "$env:SystemRoot\System32\PING.EXE" $namesake
+    $other = Start-Process $namesake -ArgumentList "-t", "127.0.0.1" -PassThru -WindowStyle Hidden
+    Invoke-Timed "install" $setup.FullName
+    Start-App @()
+    Invoke-Uninstall "uninstall-tray"
+    Check "the other program still runs" (-not $other.HasExited)
+
+    Write-Host "Update, then uninstall, while the panel is open"
+    Invoke-Timed "install-again" $setup.FullName
+    Start-App @("--open-panel")
+    Invoke-Timed "update" $setup.FullName
+    Check "the update ended the app" ((Get-App).Count -eq 0)
+    Start-App @("--open-panel")
+    Invoke-Uninstall "uninstall-panel"
+
+    Write-Host "Uninstall when the app isn't running"
+    Invoke-Timed "install-once-more" $setup.FullName
+    Invoke-Uninstall "uninstall-idle"
+}
+finally {
+    if ($other -and -not $other.HasExited) { $other.Kill() }
+    Get-App | Stop-Process -Force
+    $crash = Join-Path $config "crash.log"
+    if (Test-Path $crash) { Write-Host "crash.log:"; Get-Content $crash }
+}
+
+if ($failures) { Write-Host "::error::Windows installer: $($failures -join '; ')"; exit 1 }
+Write-Host "All installer checks passed."
