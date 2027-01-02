@@ -24,7 +24,7 @@ public static class W {
 }
 "@
 Add-Type -TypeDefinition $code
-foreach ($age in 300, 1200, 3000, 300, 700, 6500) {
+foreach ($age in 0, 300, 1200, 3000, 300, 700, 2000, 5000, 1500, 1500, 3000, 6500) {
     $out = Join-Path $env:RUNNER_TEMP ("d" + [Guid]::NewGuid().ToString("N"))
     $p = Start-Process $exe -RedirectStandardOutput $out -PassThru
     $null = $p.Handle

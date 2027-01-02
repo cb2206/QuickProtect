@@ -83,6 +83,8 @@ function Start-App([string[]]$arguments, [switch]$Older, [int]$Age = 3000, [swit
     New-Item -ItemType Directory $config -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $config "preferences.json"),
         '{"unifi.ipAddress":"127.0.0.1:9","unifi.hasCompletedOnboarding":true,"unifi.autoStartPromptShown":true,"unifi.alertModes":{"cam1":"notification"}}')
+    # Written again on every start, once the app's windows are there.
+    if (Test-Path $keys[0]) { Remove-Item $keys[0] -Recurse -Force }
     $script:output = Join-Path $work ("app-" + [Guid]::NewGuid().ToString("N") + ".txt")
     $more = if ($arguments) { @{ ArgumentList = $arguments } } else { @{} }
     # Plain: as Explorer starts it, which leaves nothing to read.

@@ -291,5 +291,9 @@ public sealed class WallMonitorController : IDisposable
         StopForgetting();
         _hyprlandEvents?.Dispose();
         _awake.Dispose();
+        // Not left to Windows: an installer that ends the app also closes this
+        // window, by then without the renderer it waits for. The app hung there
+        // until it was killed.
+        _probe.Close();
     }
 }
