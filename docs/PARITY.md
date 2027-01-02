@@ -342,13 +342,15 @@ resize ends, so the panel may take the grid's shape during a pause of more than
   there, matching Windows.
 - Wayland ignores absolute window positioning: the popover anchor and pinned
   window restore degrade to compositor placement; X11 behaves. Pinned windows
-  reopen at their exact place on Hyprland; sway keeps only the size.
+  reopen at their exact place on Hyprland, which opens them on the focused
+  display first (`PinnedWindowManager.SettleOnHyprland`); sway keeps only the size.
 - **"Always on top" switched off: the focus decides whether the panel is
   covered.** Through XWayland the app doesn't see the Wayland windows in front of
   it. So the tray icon closes the panel while it has the focus, or lost it less
   than 2 s ago (opening the tray menu takes the focus too), and otherwise brings
   it forward, also if it was in plain sight. A second click then closes it.
-  Tried on sway; GNOME and KDE are untried.
+  A panel on top that stayed on another GNOME or KDE workspace is closed by the
+  first click and opens with the second. Tried on sway; GNOME and KDE are untried.
 - **Hyprland / Omarchy: overlay mode** (`Platform/Hyprland.cs`, verified on
   Hyprland 0.56 / Omarchy 2026-09-26). With `follow_mouse = 1` the pointer
   crossing a tiled window on its way from the bar focuses that window, so the
@@ -459,8 +461,10 @@ Verified on Windows 11 with one display, 2026-12-26:
   it; while any strip shows, the tray icon closes the panel, as on macOS
   (`occlusionState`). Always-on-top, click-through, minimized and cloaked windows
   don't count, and a strip behind the taskbar isn't in sight. With the switch on
-  or off, a minimized panel or one left behind on another virtual desktop is
-  brought forward too; on macOS the panel is on every desktop.
+  or off, a minimized panel comes back too, and for one left behind on another
+  virtual desktop Windows switches to that desktop; on macOS the panel is on
+  every desktop. Tried on Windows 11 on 2027-01-01, except for the other desktop
+  with the switch on.
 - **Resizing**: Windows runs the drag and reports its start and end
   (`WM_ENTERSIZEMOVE`, `WM_EXITSIZEMOVE`; `WindowsSizeMove`). The panel is shaped
   and saved only afterwards.
