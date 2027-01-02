@@ -292,7 +292,8 @@ public partial class App : Application
     /// <summary>
     /// Closing the panel or the settings only hides them, except when the whole
     /// app is to end: a refusal there is the app's answer to Windows, which then
-    /// can't update it, sign the user out or shut down.
+    /// can't update it, sign the user out or shut down. An X11 session manager
+    /// asks the same way.
     /// </summary>
     internal static bool OnlyHides(WindowCloseReason reason)
         => reason is not (WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown);

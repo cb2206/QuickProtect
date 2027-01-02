@@ -150,9 +150,9 @@ public sealed class WallMonitorController : IDisposable
 
     /// <summary>
     /// The app is quitting: windows closing from here on don't end the mode.
-    /// A shutdown the desktop asks for can still be called off (the panel and
-    /// the settings hide instead of closing, which does just that), so an app
-    /// that is still there a while later carries on.
+    /// A shutdown the desktop asks for could still be called off by a window
+    /// that refuses to close, so an app that is still there a while later
+    /// carries on.
     /// </summary>
     public void Quitting()
     {

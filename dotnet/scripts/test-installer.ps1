@@ -1,10 +1,11 @@
 # Installs the built Windows installer for real and checks what a user relies on:
-# an update and an uninstall both end a running app, and an uninstall leaves
-# nothing behind.
+# an update and an uninstall both end a running app, and an uninstall removes
+# all but the user's settings.
 #   powershell -File dotnet/scripts/test-installer.ps1 [-Released <installer>]
 # With -Released it also updates that older version while it runs.
 # Meant for CI (ci-dotnet.yml): it writes settings and installs for the current
-# user, so it refuses to run where QuickProtect is already in use.
+# user, so it refuses to run where QuickProtect is already in use. It removes
+# both again.
 
 param([string]$Released)
 
@@ -23,6 +24,7 @@ $keys = @(
     "HKCU:\Software\Classes\quickprotect-alert",
     "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{9C2E7B44-31D8-4F1A-A9E3-6B0C54D7F8A1}_is1"
 )
+if (Get-ItemProperty $run -Name QuickProtect -ErrorAction SilentlyContinue) { throw "QuickProtect starts at login here." }
 foreach ($used in @($app, $data, $config) + $keys) {
     if (Test-Path $used) { throw "QuickProtect is already in use here ($used)." }
 }
@@ -76,14 +78,15 @@ function Invoke-Timed([string]$name, [string]$file, [switch]$Older) {
     Check "$name needs no restart of Windows" ($text -match 'Need to restart Windows\? No')
 }
 
-function Start-App([string[]]$arguments, [switch]$Older, [int]$Age = 3000) {
+function Start-App([string[]]$arguments, [switch]$Older, [int]$Age = 3000, [switch]$Plain) {
     # Set up, with one camera on Notification: that makes the app register with Windows.
     New-Item -ItemType Directory $config -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $config "preferences.json"),
         '{"unifi.ipAddress":"127.0.0.1:9","unifi.hasCompletedOnboarding":true,"unifi.autoStartPromptShown":true,"unifi.alertModes":{"cam1":"notification"}}')
     $script:output = Join-Path $work ("app-" + [Guid]::NewGuid().ToString("N") + ".txt")
     $more = if ($arguments) { @{ ArgumentList = $arguments } } else { @{} }
-    Start-Process $exe -RedirectStandardOutput $output @more
+    # Plain: as Explorer starts it, which leaves nothing to read.
+    if ($Plain -or $Older) { Start-Process $exe @more } else { Start-Process $exe -RedirectStandardOutput $output @more }
     if ($Older) { Check "the released app starts" (Wait-Until { (Get-App).Count -gt 0 } 60) }
     else { Check "the app starts and registers for notifications" (Wait-Until { (Get-App) -and (Test-Path $keys[0]) -and (Test-Path $alerts) } 60) }
     Start-Sleep -Milliseconds $Age # by default past its start, with its tray icon or panel up
@@ -137,13 +140,15 @@ Add-Type -Namespace QuickProtect -Name RestartManager -MemberDefinition @"
 
 # Closes the app at several moments after its start, when different things are under way.
 function Test-Closing {
-    foreach ($age in 0, 300, 700, 1200, 2000, 3000, 4500, 6500) {
-        Start-App @() -Age $age
+    foreach ($case in @(0, $false), @(300, $true), @(700, $false), @(1200, $true), @(2000, $false), @(3000, $true), @(3000, $true), @(4500, $false), @(6500, $true)) {
+        $age, $plain = $case
+        Start-App @() -Age $age -Plain:$plain
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $answer = [QuickProtect.RestartManager]::Close($exe)
         $seconds = $clock.Elapsed.TotalSeconds
-        $itself = (Get-Content $output -Raw) -match '\[Quit\] cleaned up'
-        Check ("closed {0} ms after its start: {1:n1} s, answer {2}, by itself: {3}" -f $age, $seconds, $answer, $itself) `
+        # The Restart Manager only kills an app after half a minute.
+        $itself = if ($plain) { $seconds -lt 25 } else { (Get-Content $output -Raw) -match '\[Quit\] cleaned up' }
+        Check ("closed {0} ms after it was up{1}: {2:n1} s, answer {3}, by itself: {4}" -f $age, $(if ($plain) { " (plain start)" }), $seconds, $answer, $itself) `
             ($answer -eq 0 -and $itself -and $seconds -lt 15 -and (Get-App).Count -eq 0)
     }
 }
@@ -191,7 +196,12 @@ try {
             Invoke-Timed "released-$($state[0])" $Released
             Start-App $state[1] -Older
             # Only for the record: a released version can't be changed any more.
-            if ((Request-SignOut) -eq "yes") { $null = Wait-Until { (Get-App).Count -eq 0 } 15; Start-App $state[1] -Older }
+            if ((Request-SignOut) -eq "yes") {
+                $ended = Wait-Until { (Get-App).Count -eq 0 } 15
+                Write-Host "  and then it ended: $ended"
+                # Started a second time while it runs, it would open its panel.
+                if ($ended) { Start-App $state[1] -Older }
+            }
             Invoke-Timed "update-released-$($state[0])" $setup.FullName -Older
             Start-App $state[1] # the new one
             Invoke-Uninstall "uninstall-updated-$($state[0])"
@@ -202,12 +212,23 @@ try {
     Invoke-Update "install-idle"
     Test-Closing
     Invoke-Uninstall "uninstall-idle"
+
+    Write-Host "Uninstall while another copy starts at login"
+    Invoke-Update "install-beside"
+    Set-ItemProperty $run QuickProtect "`"$namesake`""
+    Invoke-Timed "uninstall-beside" (Join-Path $app "unins000.exe")
+    Check "its start at login stays" ((Get-ItemProperty $run).QuickProtect -eq "`"$namesake`"")
 }
 finally {
     if ($other -and -not $other.HasExited) { $other.Kill() }
     Get-App | Stop-Process -Force
     $crash = Join-Path $config "crash.log"
     if (Test-Path $crash) { Write-Host "crash.log:"; Get-Content $crash }
+    # None of these was here before (checked above).
+    $left = Join-Path $app "unins000.exe"
+    if (Test-Path $left) { Start-Process $left -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait }
+    Remove-ItemProperty $run -Name QuickProtect -ErrorAction SilentlyContinue
+    Remove-Item $config, $data, $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 if ($failures) { Write-Host "::error::Windows installer: $($failures -join '; ')"; exit 1 }

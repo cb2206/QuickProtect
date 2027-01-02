@@ -101,7 +101,7 @@ jobs:
           echo "ok: $(basename "$tarball") ($(wc -l <<<"$listing") entries)"
 
   # The installer of a release, installed for real: does an update and an
-  # uninstall end a running app, and does an uninstall leave nothing behind?
+  # uninstall end a running app, and does an uninstall remove what it should?
   package-windows:
     runs-on: windows-latest
     timeout-minutes: 20

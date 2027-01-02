@@ -15,6 +15,7 @@
 #ifndef OutputDir
   #define OutputDir "..\dist"
 #endif
+#define RunKey "Software\Microsoft\Windows\CurrentVersion\Run"
 
 [Setup]
 ; Stable GUID — never change, it identifies the app across upgrades.
@@ -64,8 +65,6 @@ Name: "{autostartmenu}\QuickProtect"; Filename: "{app}\QuickProtect.exe"
 ; (WindowsNotifications.cs); nothing is written here, only removed with the app.
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\QuickProtect.Alerts"; Flags: dontcreatekey uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\quickprotect-alert"; Flags: dontcreatekey uninsdeletekey
-; "Start at login" (LaunchAtLogin.cs) would point to a file that is gone.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "QuickProtect"; Flags: dontcreatekey uninsdeletevalue
 
 [UninstallDelete]
 ; The still images of those notifications.
@@ -148,12 +147,29 @@ begin
   Log('QuickProtect is still running.');
 end;
 
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+{ "Start at login" (LaunchAtLogin.cs) would point to a file that is gone. A copy
+  of the app somewhere else may have set it instead; that one stays. }
+procedure RemoveStartAtLogin(Exe: String);
+var
+  Command: String;
 begin
-  if CurUninstallStep <> usAppMutexCheck then
-    exit;
-  while not StopApp(ExpandConstant('{app}\QuickProtect.exe')) do
-    if SuppressibleMsgBox(FmtMessage(SetupMessage(msgUninstallAppRunningError), ['QuickProtect']),
-      mbError, MB_OKCANCEL, IDCANCEL) <> IDOK then
-      Abort;
+  if RegQueryStringValue(HKCU, '{#RunKey}', 'QuickProtect', Command)
+    and (CompareText(RemoveQuotes(Command), Exe) = 0) then
+    RegDeleteValue(HKCU, '{#RunKey}', 'QuickProtect');
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Exe: String;
+begin
+  Exe := ExpandConstant('{app}\QuickProtect.exe');
+  if CurUninstallStep = usAppMutexCheck then
+  begin
+    while not StopApp(Exe) do
+      if SuppressibleMsgBox(FmtMessage(SetupMessage(msgUninstallAppRunningError), ['QuickProtect']),
+        mbError, MB_OKCANCEL, IDCANCEL) <> IDOK then
+        Abort;
+  end
+  else if CurUninstallStep = usUninstall then
+    RemoveStartAtLogin(Exe);
 end;
