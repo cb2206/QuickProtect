@@ -340,6 +340,12 @@ resize ends, so the panel may take the grid's shape during a pause of more than
   all under that extension, so keep the menu (first item "Open QuickProtect"
   is the mitigation). KDE Plasma follows the SNI spec — left-click activates
   there, matching Windows.
+- A double-click on the tray icon or the app's icon opens the panel like a single
+  one: clicks within the system's double-click time after it appears are dropped
+  (`MainWindow.DropSecondClick`). Otherwise the second one enlarged the camera under
+  the pointer, which Hyprland moves into the middle of a newly focused window.
+  Nor does it close the panel through the tray icon, except on Windows without
+  "Keep the panel open": there the taskbar click dismisses it first.
 - Wayland ignores absolute window positioning: the popover anchor and pinned
   window restore degrade to compositor placement; X11 behaves. Pinned windows
   reopen in their place on Hyprland, which opens them on the focused display
@@ -402,8 +408,8 @@ resize ends, so the panel may take the grid's shape during a pause of more than
     panel can't stay past the left edge where X11 has a display of another scale
     there (it comes back to the edge), and Settings is placed before it opens.
     Known limit: exactly on the edge the corner counts for both displays, and
-    Avalonia takes the smaller scale. The panel and Settings keep a pixel clear
-    of it, but fullscreen and the wall monitor can't: on a display that follows
+    Avalonia takes the smaller scale. The panel, Settings and pinned windows
+    keep a pixel clear of it, but fullscreen and the wall monitor can't: on a display that follows
     one of a smaller scale in Hyprland's list, their labels have that smaller size.
   - size: equally large on every display, in Hyprland's logical pixels. Up to
     1.6 the size was saved in the app's own units: on a display where the two

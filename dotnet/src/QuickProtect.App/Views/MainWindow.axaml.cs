@@ -40,6 +40,10 @@ public partial class MainWindow : Window
         AddHandler(PointerPressedEvent, Tile_DragPressed, RoutingStrategies.Tunnel);
         AddHandler(PointerMovedEvent, Tile_DragMoved, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, Tile_DragReleased, RoutingStrategies.Tunnel);
+        // After the tile's own: tunnelling, Avalonia calls the last one added first.
+        AddHandler(PointerPressedEvent, DropSecondClick, RoutingStrategies.Tunnel);
+        AddHandler(PointerMovedEvent, DropSecondClick, RoutingStrategies.Tunnel);
+        AddHandler(PointerReleasedEvent, DropSecondClick, RoutingStrategies.Tunnel);
         // Focus-mode hotkeys run in the tunnel phase: a control that kept keyboard
         // focus from grid mode (e.g. the search TextBox, which eats arrow keys for
         // caret movement) must never swallow PTZ/shortcut keys.
@@ -192,6 +196,30 @@ public partial class MainWindow : Window
     public DateTime LastAutoHide { get; private set; } = DateTime.MinValue;
 
     private MainViewModel? Vm => DataContext as MainViewModel;
+
+    private long? _openedAt;
+    private bool _droppedPress;
+
+    /// <summary>So recently that a click can still be the second one of a double-click on the icon that opened the panel.</summary>
+    public bool JustOpened => IsVisible && IsSecondClick(_openedAt, Environment.TickCount64,
+        Application.Current?.PlatformSettings?.GetDoubleTapTime(PointerType.Mouse) ?? TimeSpan.FromMilliseconds(500));
+
+    internal static bool IsSecondClick(long? openedAt, long now, TimeSpan doubleClickTime)
+        => openedAt is { } opened && now - opened < doubleClickTime.TotalMilliseconds;
+
+    /// <summary>
+    /// The second click of a double-click on the icon isn't meant for the panel, where
+    /// it would enlarge a camera. Hyprland even moves the pointer into the middle of
+    /// a window that gets the focus.
+    /// </summary>
+    private void DropSecondClick(object? sender, PointerEventArgs e)
+    {
+        if (e is PointerPressedEventArgs) _droppedPress = JustOpened;
+        // Let go where the window didn't hear of it.
+        else if (e is not PointerReleasedEventArgs && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) _droppedPress = false;
+        if (_droppedPress) e.Handled = true;
+        if (e is PointerReleasedEventArgs) _droppedPress = false;
+    }
 
     /// <summary>True when the newly focused window is ours (popup, Settings, …).</summary>
     private static bool ForegroundBelongsToThisProcess()
@@ -530,6 +558,7 @@ public partial class MainWindow : Window
             {
                 _focusLeftAt = null;
                 App.Instance.PanelOpened();
+                _openedAt = Environment.TickCount64;
                 ShapeBeforeShowing();
                 if (IsOverlay)
                 {
