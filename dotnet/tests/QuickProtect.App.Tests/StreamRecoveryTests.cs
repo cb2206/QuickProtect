@@ -325,6 +325,40 @@ public class StreamRecoveryTests
     }
 
     [Fact]
+    public async Task A_connection_from_before_a_stop_does_not_go_on_beside_the_new_ones()
+    {
+        // Stopped in the middle of a quality switch, where the old one would still be allowed to play.
+        using var end = new ManualResetEventSlim(false);
+        using var endFirst = new ManualResetEventSlim(false);
+        var urls = new ConcurrentQueue<string>();
+        VideoStreamClient client = null!;
+        client = new VideoStreamClient
+        {
+            WaitOverride = _ => Thread.Sleep(1),
+            SessionOverride = url =>
+            {
+                urls.Enqueue(url);
+                if (url == "first") client.PaintForTest();
+                (url == "first" ? endFirst : end).Wait();
+                return true;
+            }
+        };
+        client.Start("first");
+        await Until(() => client.State == VideoState.Playing);
+        client.Start("second");
+        await Until(() => urls.Contains("second"));
+        client.Stop();
+        client.Start("third");
+        await Until(() => urls.Contains("third"));
+        endFirst.Set();
+        await Task.Delay(200);
+        Assert.Equal(new[] { "first", "second", "third" }, urls);
+        Assert.False(client.IsRetrying);
+        end.Set();
+        client.Dispose();
+    }
+
+    [Fact]
     public void An_old_stream_that_leaves_as_the_new_one_shows_its_picture_does_not_hide_it()
     {
         // The two meet within microseconds, so many times over, each a little apart.

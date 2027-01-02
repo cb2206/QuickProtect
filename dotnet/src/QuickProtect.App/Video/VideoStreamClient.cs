@@ -268,6 +268,8 @@ public sealed class VideoStreamClient : IDisposable
             else
             {
                 _threads.Clear();
+                // One that was still allowed to play through a switch isn't any more.
+                Volatile.Write(ref _switchDeadlineTicks, 0);
                 _url = url;
                 _stop = false;
                 LastError = null; // about the stream before
