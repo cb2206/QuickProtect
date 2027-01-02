@@ -188,6 +188,8 @@ public sealed class ProtectService : INotifyPropertyChanged, IDisposable, IStrea
     /// <summary>The feed is silent while nothing happens; pings notice a dead connection and keep it from idling out.</summary>
     internal static readonly TimeSpan EventPingInterval = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan EventPingTimeout = TimeSpan.FromSeconds(15);
+    /// <summary>Shortened by tests.</summary>
+    internal (TimeSpan Interval, TimeSpan Timeout) EventKeepAlive { get; set; } = (EventPingInterval, EventPingTimeout);
 
     /// <summary>
     /// Connects to the console's event WebSocket; null while the site isn't
@@ -204,8 +206,10 @@ public sealed class ProtectService : INotifyPropertyChanged, IDisposable, IStrea
         try
         {
             socket.Options.SetRequestHeader("X-API-Key", ApiKeyHeader);
-            socket.Options.KeepAliveInterval = EventPingInterval;
-            socket.Options.KeepAliveTimeout = EventPingTimeout;
+            socket.Options.KeepAliveInterval = EventKeepAlive.Interval;
+            // After sleep or a network change the socket can be half-open:
+            // nothing fails, the pong just never comes. This ends it.
+            socket.Options.KeepAliveTimeout = EventKeepAlive.Timeout;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
             await socket.ConnectAsync(url, _integration, timeout.Token).ConfigureAwait(false);
@@ -682,13 +686,37 @@ public sealed class ProtectService : INotifyPropertyChanged, IDisposable, IStrea
     /// only ask for tiles still dark after the panel-open burst, and a 429 here
     /// must not cost the stream allocations their limiter budget.
     /// </summary>
-    public async Task<byte[]?> FetchCameraSnapshotAsync(Camera camera)
+    public Task<byte[]?> FetchCameraSnapshotAsync(Camera camera)
+        => RequestCameraSnapshotAsync(camera, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+
+    private readonly ControllerRequestPolicy.Pacer _alertImages = new(ControllerRequestPolicy.AlertImageInterval);
+
+    /// <summary>
+    /// The JPEG that goes with an alert: one request, in turn with those of
+    /// other alerts, and null rather than late.
+    /// </summary>
+    public async Task<byte[]?> FetchAlertImageAsync(Camera camera)
+    {
+        TimeSpan? wait;
+        lock (_alertImages) wait = _alertImages.Reserve(DateTime.UtcNow);
+        if (wait == null)
+        {
+            Log.Line($"[Snapshot] too many alerts at once, none for {camera.Name}");
+            return null;
+        }
+        return await RequestCameraSnapshotAsync(camera, wait.Value, ControllerRequestPolicy.AlertImageTimeout).ConfigureAwait(false);
+    }
+
+    /// <param name="wait">Before asking; counts towards <paramref name="limit"/>.</param>
+    /// <param name="limit">For the whole download, not only until it begins.</param>
+    private async Task<byte[]?> RequestCameraSnapshotAsync(Camera camera, TimeSpan wait, TimeSpan limit)
     {
         var url = MakeUrl($"proxy/protect/integration/v1/cameras/{PathSegment(camera.Id)}/snapshot");
         if (url == null) return null;
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var cts = new CancellationTokenSource(limit);
+            if (wait > TimeSpan.Zero) await Task.Delay(wait, cts.Token).ConfigureAwait(false);
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             req.Headers.TryAddWithoutValidation("X-API-Key", ApiKeyHeader);
             req.Headers.TryAddWithoutValidation("Accept", "image/jpeg");

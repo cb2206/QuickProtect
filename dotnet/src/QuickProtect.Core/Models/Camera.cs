@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using QuickProtect.Core.Services;
 
 namespace QuickProtect.Core.Models;
 
@@ -32,6 +33,37 @@ public sealed class Camera
 
     /// <summary>Secondary lens (e.g. doorbell package camera), or null for single-lens cameras.</summary>
     public SecondaryLens? Secondary { get; init; }
+
+    /// <summary>
+    /// Object types this camera can detect (<c>person</c>, <c>vehicle</c>, …), from the
+    /// Integration API's feature flags. Null when the payload didn't say.
+    /// </summary>
+    public IReadOnlyList<string>? DetectableObjects { get; init; }
+
+    /// <summary>True if the camera can classify sounds (smoke alarm, speech, …).</summary>
+    public bool DetectsSound { get; init; }
+
+    /// <summary>
+    /// The detection types worth offering for this camera, most urgent first;
+    /// everything while its capabilities are unknown. The Integration API has no
+    /// doorbell flag, but only doorbells detect packages or have a package lens;
+    /// others are recognised by their first ring (<paramref name="hasRung"/>).
+    /// </summary>
+    public IReadOnlyList<ActivityKind> SupportedActivity(bool hasRung = false)
+    {
+        if (DetectableObjects == null) return ActivityKinds.All;
+        var supported = DetectableObjects.Select(ActivityKinds.ForObjectType).OfType<ActivityKind>().ToHashSet();
+        supported.Add(ActivityKind.Motion);
+        if (DetectsSound) supported.Add(ActivityKind.Sound);
+        if (hasRung || Secondary != null || supported.Contains(ActivityKind.Package)) supported.Add(ActivityKind.Ring);
+        return supported.Order().ToList();
+    }
+
+    /// <summary>The same detections are on offer for both.</summary>
+    public bool DetectsSameAs(Camera other)
+        => DetectsSound == other.DetectsSound && Secondary == other.Secondary
+           && (DetectableObjects == null) == (other.DetectableObjects == null)
+           && (DetectableObjects ?? Array.Empty<string>()).SequenceEqual(other.DetectableObjects ?? Array.Empty<string>());
 
     public bool IsOnline => State == "CONNECTED";
 
@@ -76,7 +108,8 @@ public sealed class CameraJsonConverter : JsonConverter<Camera>
             }
         }
 
-        bool isPtz = false, canZoom = false;
+        bool isPtz = false, canZoom = false, detectsSound = false;
+        IReadOnlyList<string>? detectable = null;
         if (root.TryGetProperty("featureFlags", out var ff) && ff.ValueKind == JsonValueKind.Object)
         {
             var flagPtz = ff.TryGetProperty("isPtz", out var p) && p.ValueKind == JsonValueKind.True;
@@ -98,6 +131,8 @@ public sealed class CameraJsonConverter : JsonConverter<Camera>
             var hasOpticalZoom = canOptical || (zoomRatio > 1 && (flagPtz || !zoomStepsAreEmpty));
             isPtz = flagPtz || hasOpticalZoom;
             canZoom = hasOpticalZoom;
+            detectable = Strings(ff, "smartDetectTypes");
+            detectsSound = Strings(ff, "smartDetectAudioTypes") is { Count: > 0 };
         }
 
         Camera.SecondaryLens? secondary = null;
@@ -112,9 +147,17 @@ public sealed class CameraJsonConverter : JsonConverter<Camera>
             Channels = channels,
             IsPtz = isPtz,
             CanZoom = canZoom,
-            Secondary = secondary
+            Secondary = secondary,
+            DetectableObjects = detectable,
+            DetectsSound = detectsSound
         };
     }
+
+    /// <summary>The texts of an array; null when there is none.</summary>
+    private static IReadOnlyList<string>? Strings(JsonElement item, string name)
+        => item.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!).ToList()
+            : null;
 
     public override void Write(Utf8JsonWriter writer, Camera value, JsonSerializerOptions options)
     {

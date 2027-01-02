@@ -25,7 +25,22 @@ public class CameraActivityTests
         Assert.NotNull(e);
         Assert.Equal(("e1", "smartDetectZone", "cam", false), (e.Id, e.Type, e.CameraId, e.Ended));
         Assert.Equal(new[] { "vehicle", "person" }, e.Detected);
+        Assert.True(e.IsAnnouncement);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(1), e.StartedAt);
+        Assert.Null(e.EndedAt);
+        Assert.Equal(new HashSet<ActivityKind> { ActivityKind.Vehicle, ActivityKind.Person }, e.Kinds);
         Assert.Equal(ActivityKind.Person, e.Kind);
+    }
+
+    /// <summary>A time no calendar holds must not cost the message.</summary>
+    [Fact]
+    public void An_impossible_time_is_left_out()
+    {
+        var e = Parse("""{"type":"add","item":{"id":"e1","type":"motion","start":1e300,"end":-5,"device":"cam"}}""");
+        Assert.NotNull(e);
+        Assert.Null(e.StartedAt);
+        Assert.Null(e.EndedAt);
+        Assert.Equal(ActivityKind.Motion, e.Kind);
     }
 
     [Fact]
@@ -53,6 +68,20 @@ public class CameraActivityTests
     [InlineData("smartDetectZone", "somethingNew", ActivityKind.Motion)]
     public void Kind_follows_type_and_detection(string type, string detected, ActivityKind? expected)
         => Assert.Equal(expected, new ProtectEvent("e", type, "c") { Detected = new[] { detected } }.Kind);
+
+    /// <summary>An alert names what was seen, so unlike a highlight it can't call an unclassified detection motion.</summary>
+    [Theory]
+    [InlineData("smartDetectLine", "face,licensePlate,package,animal", "person,vehicle,animal,package")]
+    [InlineData("smartDetectZone", "", "")]
+    [InlineData("smartAudioDetect", "alrmBark", "sound")]
+    [InlineData("ring", "", "ring")]
+    [InlineData("motion", "", "motion")]
+    [InlineData("somethingNew", "person", "")]
+    public void Kinds_are_only_what_was_classified(string type, string detected, string expected)
+    {
+        var e = new ProtectEvent("e", type, "c") { Detected = detected.Split(',', StringSplitOptions.RemoveEmptyEntries) };
+        Assert.Equal(expected, string.Join(",", e.Kinds.Order().Select(k => k.RawValue())));
+    }
 
     // MARK: - Tracker
 
@@ -125,6 +154,81 @@ public class CameraActivityTests
         var tracker = new ActivityTracker();
         tracker.Apply(new ProtectEvent("x", Ended: true), Start);
         Assert.Null(tracker.NextExpiry(Start));
+    }
+
+    [Fact]
+    public void An_update_without_the_event_type_still_classifies()
+    {
+        var tracker = new ActivityTracker();
+        tracker.Apply(new ProtectEvent("z", "smartDetectZone", "cam"), Start);
+        tracker.Apply(new ProtectEvent("z") { Detected = new[] { "person" } }, At(1));
+        Active(tracker, 1, ("cam", ActivityKind.Person));
+    }
+
+    [Fact]
+    public void A_late_update_of_a_finished_event_does_not_highlight_again()
+    {
+        var tracker = new ActivityTracker();
+        tracker.Apply(new ProtectEvent("e", "motion", "cam", Ended: true), Start);
+        Assert.Null(tracker.Apply(new ProtectEvent("e", "motion", "cam", Ended: true), At(60)));
+        Assert.Null(tracker.Apply(new ProtectEvent("e", "motion", "cam"), At(61)));
+        Active(tracker, 61);
+    }
+
+    /// <summary>
+    /// The controller edits finished events; the first thing heard about one can
+    /// be such an edit, long after it happened.
+    /// </summary>
+    [Fact]
+    public void Old_news_is_ignored()
+    {
+        var tracker = new ActivityTracker();
+        var old = new ProtectEvent("old", "ring", "door", Ended: true) { EndedAt = At(-31) };
+        Assert.Null(tracker.Apply(old, Start));
+        Assert.Null(tracker.Apply(old, Start));
+        var recent = new ProtectEvent("recent", "ring", "door", Ended: true) { EndedAt = At(-5) };
+        Assert.Equal(DetectionPhase.Ended, tracker.Apply(recent, Start)?.Phase);
+        // Announced just now: a controller whose clock is behind.
+        var behind = new ProtectEvent("behind", "ring", "door", Ended: true) { EndedAt = At(-300), IsAnnouncement = true };
+        Assert.NotNull(tracker.Apply(behind, Start));
+    }
+
+    [Fact]
+    public void What_began_before_the_feed_is_marked()
+    {
+        var tracker = new ActivityTracker { FeedStart = Start };
+        ProtectEvent Event(string id, double began, bool announced = false) => new(id, "smartDetectZone", "cam")
+        {
+            Detected = new[] { "person" },
+            StartedAt = At(began),
+            IsAnnouncement = announced
+        };
+        Assert.True(tracker.Apply(Event("old", -20), At(1))?.PredatesFeed);
+        Active(tracker, 1, ("cam", ActivityKind.Person)); // still highlighted
+        Assert.True(tracker.Apply(new ProtectEvent("old", Ended: true), At(2))?.PredatesFeed);
+        // First heard of after a reconnect, and announced by a console whose clock is behind.
+        Assert.False(tracker.Apply(Event("missed", 5), At(9))?.PredatesFeed);
+        Assert.False(tracker.Apply(Event("behind", -60, announced: true), At(9))?.PredatesFeed);
+    }
+
+    [Fact]
+    public void A_ring_without_an_end_does_not_come_back()
+    {
+        var tracker = new ActivityTracker();
+        tracker.Apply(new ProtectEvent("r", "ring", "door"), Start);
+        Assert.Null(tracker.Apply(new ProtectEvent("r", "ring", "door"), At(60)));
+        Active(tracker, 61);
+    }
+
+    [Fact]
+    public void Recent_ids_forget_the_oldest()
+    {
+        var ids = new RecentIds(2);
+        Assert.True(ids.Add("a"));
+        ids.Add("b");
+        Assert.False(ids.Add("a"));
+        ids.Add("c");
+        Assert.Equal((false, true, true), (ids.Contains("a"), ids.Contains("b"), ids.Contains("c")));
     }
 
     // MARK: - Feed

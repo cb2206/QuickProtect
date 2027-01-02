@@ -11,7 +11,7 @@ namespace QuickProtect.Core.Services;
 /// windows, appearance, and the global hotkey. Sensitive values go through
 /// <see cref="ISecretStore"/>; everything else through <see cref="IPreferences"/>.
 /// </summary>
-public sealed class AppSettings : INotifyPropertyChanged
+public sealed partial class AppSettings : INotifyPropertyChanged
 {
     private readonly IPreferences _prefs;
     private readonly ISecretStore _secrets;
@@ -44,6 +44,7 @@ public sealed class AppSettings : INotifyPropertyChanged
         _snapshotDestination = (SnapshotDestination)(_prefs.GetInt(Keys.SnapshotDestination) ?? 0);
         _snapshotFolder = _prefs.GetString(Keys.SnapshotFolder);
         _activeProfileId = _prefs.GetString(Keys.ActiveProfileId) ?? DefaultProfileId;
+        LoadAlerts();
         MigrateLayoutProfilesIfNeeded();
         _sites = LoadSites();
     }

@@ -28,7 +28,11 @@ public sealed class ProtectHub : INotifyPropertyChanged, IStreamAllocator, IDisp
     private readonly Dictionary<string, EventHandler> _connectionHandlers = new();
     private readonly Dictionary<string, PropertyChangedEventHandler> _siteHandlers = new();
     private readonly Dictionary<string, ActivityFeed> _feeds = new();
-    private bool _watchesActivity;
+    /// <summary>Starting and stopping feeds, one decision at a time. Taken before <see cref="_gate"/>.</summary>
+    private readonly object _feedGate = new();
+    private bool _watchesHighlights;
+    private bool _isAsleep;
+    private IReadOnlySet<string> _alertingCameras = new HashSet<string>();
     private IReadOnlyList<ControllerSite> _sites = Array.Empty<ControllerSite>();
     // Last known site of every camera any service listed — including a failing
     // site's, so its streams can still be released.
@@ -41,6 +45,12 @@ public sealed class ProtectHub : INotifyPropertyChanged, IStreamAllocator, IDisp
 
     /// <summary>A site was removed; its pinned windows should close.</summary>
     public event EventHandler<string>? SiteRemoved;
+
+    /// <summary>
+    /// Every message about a camera event, from the feeds that run. Raised on
+    /// the thread of the site's feed, in the order its console sent them.
+    /// </summary>
+    public event Action<CameraDetection>? Detected;
 
     public ProtectHub(AppSettings settings, Func<ControllerSite, ProtectService> makeService)
     {
@@ -134,6 +144,7 @@ public sealed class ProtectHub : INotifyPropertyChanged, IStreamAllocator, IDisp
     {
         var removed = new List<(string id, ProtectService service)>();
         var removedFeeds = new List<ActivityFeed>();
+        var orphans = new HashSet<string>();
         lock (_gate)
         {
             var sites = _settings.Sites.ToList();
@@ -172,13 +183,17 @@ public sealed class ProtectHub : INotifyPropertyChanged, IStreamAllocator, IDisp
                 _services[siteId] = service;
                 var feed = new ActivityFeed(service.ConnectEventSocketAsync);
                 feed.Changed += MergeActivity;
+                feed.Detected += detection => Detected?.Invoke(detection);
                 _feeds[siteId] = feed;
-                if (_watchesActivity) feed.Start();
             }
             _sites = sites;
+            orphans.UnionWith(removed.SelectMany(r => r.service.Cameras).Select(c => c.Id));
+            // The same console can be listed by another site as well.
+            orphans.ExceptWith(_services.Values.SelectMany(s => s.Cameras).Select(c => c.Id));
         }
         foreach (var feed in removedFeeds) feed.Dispose();
         if (removedFeeds.Count > 0) MergeActivity();
+        _settings.ForgetAlerts(orphans);
         foreach (var (id, service) in removed)
         {
             SiteRemoved?.Invoke(this, id);
@@ -205,6 +220,14 @@ public sealed class ProtectHub : INotifyPropertyChanged, IStreamAllocator, IDisp
         if (e.PropertyName is nameof(ProtectService.Cameras) or nameof(ProtectService.IsLoading)
             or nameof(ProtectService.ErrorMessage) or nameof(ProtectService.CertificateChange))
             Recompute();
+        // The console has just answered, so its feed needn't wait for the next attempt.
+        if (e.PropertyName == nameof(ProtectService.Cameras))
+        {
+            ActivityFeed? feed;
+            lock (_gate)
+                feed = _services.GetValueOrDefault(siteId)?.HasCurrentCameraList == true ? _feeds.GetValueOrDefault(siteId) : null;
+            feed?.RetryNow();
+        }
     }
 
     /// <summary>
@@ -274,6 +297,8 @@ public sealed class ProtectHub : INotifyPropertyChanged, IStreamAllocator, IDisp
         if (!seedingDeferred)
             foreach (var (site, ids) in toSeed) _settings.SeedSiteCamerasIfNeeded(site, ids);
         if (completeList != null) _settings.SeedGridModesIfNeeded(completeList);
+        // A list that arrived can settle which site an alerting camera belongs to.
+        ReconcileFeeds();
         foreach (var name in changed) Raise(name);
         // Pinned windows and Settings follow any site's certificate state.
         Raise(nameof(PendingCertificateChange));
@@ -289,21 +314,82 @@ public sealed class ProtectHub : INotifyPropertyChanged, IStreamAllocator, IDisp
     public IReadOnlyDictionary<string, ActivityKind> Activity => _activity;
 
     /// <summary>
-    /// Follows every site's event feed, or stops. On only while a grid is on
-    /// screen: nobody sees a highlight otherwise.
+    /// Follows every site's event feed for highlights, or stops. On only while a
+    /// grid is on screen: nobody sees a highlight otherwise.
     /// </summary>
     public void WatchActivity(bool on)
     {
-        List<ActivityFeed> feeds;
         lock (_gate)
         {
-            if (on == _watchesActivity) return;
-            _watchesActivity = on;
-            feeds = _feeds.Values.ToList();
+            if (on == _watchesHighlights) return;
+            _watchesHighlights = on;
         }
-        foreach (var feed in feeds)
-            if (on) feed.Start(); else feed.Stop();
-        if (!on) MergeActivity();
+        ReconcileFeeds();
+        MergeActivity();
+    }
+
+    /// <summary>
+    /// Follows the feeds of the sites with one of these cameras, also while the
+    /// panel is closed. Empty while alerts are paused.
+    /// </summary>
+    public void WatchForAlerts(IReadOnlySet<string> cameraIds)
+    {
+        lock (_gate)
+        {
+            if (_alertingCameras.SetEquals(cameraIds)) return;
+            _alertingCameras = cameraIds.ToHashSet();
+        }
+        ReconcileFeeds();
+    }
+
+    /// <summary>The computer is about to sleep: no feed runs until <see cref="ResumeActivity"/>.</summary>
+    public void SuspendActivity() => SetAsleep(true);
+
+    /// <summary>
+    /// The computer is awake. The feeds start over, so what began during sleep
+    /// is no news, and keep trying by themselves until the network is up.
+    /// </summary>
+    public void ResumeActivity() => SetAsleep(false);
+
+    private void SetAsleep(bool asleep)
+    {
+        lock (_gate) _isAsleep = asleep;
+        ReconcileFeeds();
+    }
+
+    /// <summary>Starts and stops feeds so that exactly those run that somebody needs.</summary>
+    private void ReconcileFeeds()
+    {
+        lock (_feedGate)
+        {
+            List<(ActivityFeed feed, bool isNeeded)> feeds;
+            lock (_gate) feeds = _feeds.Select(f => (f.Value, NeedsFeed(f.Key))).ToList();
+            foreach (var (feed, isNeeded) in feeds)
+                if (isNeeded) feed.Start(); else feed.Stop();
+        }
+    }
+
+    // Caller holds _gate.
+    private bool NeedsFeed(string siteId)
+    {
+        if (_isAsleep) return false;
+        if (_watchesHighlights) return true;
+        if (_alertingCameras.Count == 0 || !_services.TryGetValue(siteId, out var service)) return false;
+        if (service.Cameras.Any(c => _alertingCameras.Contains(c.Id))) return true;
+        // Until a site has delivered its list, a camera nobody has listed may be its.
+        return service.Cameras.Count == 0 && !service.HasCurrentCameraList && HasUnlistedAlertCamera;
+    }
+
+    /// <summary>
+    /// A camera has alerts on, but no site has listed it: one that hasn't
+    /// answered yet may have it. Caller holds _gate.
+    /// </summary>
+    private bool HasUnlistedAlertCamera => _alertingCameras.Any(id => !_siteForCamera.ContainsKey(id));
+
+    /// <summary>The sites whose event feed is being followed.</summary>
+    public IReadOnlySet<string> FollowedSites
+    {
+        get { lock (_gate) return _feeds.Where(f => f.Value.IsRunning).Select(f => f.Key).ToHashSet(); }
     }
 
     private void MergeActivity()
@@ -311,7 +397,7 @@ public sealed class ProtectHub : INotifyPropertyChanged, IStreamAllocator, IDisp
         lock (_gate)
         {
             var merged = new Dictionary<string, ActivityKind>();
-            foreach (var feed in _feeds.Values)
+            foreach (var feed in _watchesHighlights ? _feeds.Values.ToList() : [])
                 foreach (var (camera, kind) in feed.Active) merged.MergeMostUrgent(camera, kind);
             if (merged.SameAs(_activity)) return;
             _activity = merged;
@@ -323,7 +409,7 @@ public sealed class ProtectHub : INotifyPropertyChanged, IStreamAllocator, IDisp
         => a.Count == b.Count && a.Zip(b).All(p => ReferenceEquals(p.First, p.Second)
             || (p.First.Id == p.Second.Id && p.First.Name == p.Second.Name && p.First.State == p.Second.State
                 && p.First.SiteId == p.Second.SiteId && p.First.IsPtz == p.Second.IsPtz
-                && p.First.CanZoom == p.Second.CanZoom));
+                && p.First.CanZoom == p.Second.CanZoom && p.First.DetectsSameAs(p.Second)));
 
     // MARK: - Fan-out
 
@@ -340,9 +426,9 @@ public sealed class ProtectHub : INotifyPropertyChanged, IStreamAllocator, IDisp
     {
         // The open feed still talks to the old console.
         ActivityFeed? feed;
-        lock (_gate) feed = _watchesActivity ? _feeds.GetValueOrDefault(siteId) : null;
+        lock (_gate) feed = _feeds.GetValueOrDefault(siteId);
         feed?.Stop();
-        feed?.Start();
+        ReconcileFeeds();
         if (ServiceForSite(siteId) is { } service) await service.RefetchForNewConnectionAsync();
         Recompute();
     }
@@ -396,6 +482,10 @@ public sealed class ProtectHub : INotifyPropertyChanged, IStreamAllocator, IDisp
 
     public Task<byte[]?> FetchCameraSnapshotAsync(Camera camera)
         => ServiceFor(camera)?.FetchCameraSnapshotAsync(camera) ?? Task.FromResult<byte[]?>(null);
+
+    /// <summary>The still image for an alert; null if the console is slow or busy.</summary>
+    public Task<byte[]?> FetchAlertImageAsync(Camera camera)
+        => ServiceFor(camera)?.FetchAlertImageAsync(camera) ?? Task.FromResult<byte[]?>(null);
 
     public void PtzSetAxes(string cameraId, double? pan = null, double? tilt = null, double? zoom = null)
         => ServiceForCameraId(cameraId)?.PtzSetAxes(cameraId, pan, tilt, zoom);

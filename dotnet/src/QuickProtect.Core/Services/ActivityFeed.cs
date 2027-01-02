@@ -1,17 +1,21 @@
 using System.Net.WebSockets;
+using System.Text;
 
 namespace QuickProtect.Core.Services;
 
 /// <summary>
-/// Listens to one console's event feed while something shows the grid, and
-/// publishes the active cameras. Reconnects with backoff. A console that
-/// doesn't offer the feed only costs a retry a minute: highlights are a bonus
-/// and never surface an error.
+/// Listens to one console's event feed while something shows the grid or a
+/// camera has alerts on, publishes the active cameras and hands on every
+/// detection. Reconnects with backoff. A console that doesn't offer the feed
+/// only costs a retry a minute: highlights are a bonus and never surface an
+/// error.
 /// </summary>
 public sealed class ActivityFeed : IDisposable
 {
     private static readonly TimeSpan RetryInitial = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan RetryMax = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan RetryMaxAtFirst = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan AtFirst = TimeSpan.FromMinutes(5);
     /// <summary>A connection that lasted this long answered a ping, even if nothing happened meanwhile.</summary>
     private static readonly TimeSpan ProvenAfter = ProtectService.EventPingInterval + ProtectService.EventPingTimeout;
     /// <summary>Events are a few hundred bytes; anything this big isn't one.</summary>
@@ -22,11 +26,25 @@ public sealed class ActivityFeed : IDisposable
     private readonly Func<CancellationToken, Task<WebSocket?>> _connect;
     private readonly Timer _expiry;
     private CancellationTokenSource? _running;
+    /// <summary>Ends the pause before the next connection attempt.</summary>
+    private TaskCompletionSource? _retryWait;
     private bool _disposed;
+    /// <summary>Message shapes already in the debug log (see <see cref="Note"/>). Under the lock.</summary>
+    private readonly HashSet<string> _notedSignatures = new();
     private IReadOnlyDictionary<string, ActivityKind> _active = new Dictionary<string, ActivityKind>();
 
     /// <summary>First wait after a failed connection (tests shorten it).</summary>
     internal TimeSpan InitialDelay { get; init; } = RetryInitial;
+
+    /// <summary>The pause before the next attempt, from the backoff and the time since the start (tests replace it).</summary>
+    internal Func<TimeSpan, TimeSpan, TimeSpan> RetryDelay { get; init; } = DefaultRetryDelay;
+
+    /// <summary>
+    /// Started on waking, a feed is usually ahead of the network; what happens
+    /// until the next attempt goes unheard, so they stay close for a while.
+    /// </summary>
+    internal static TimeSpan DefaultRetryDelay(TimeSpan backoff, TimeSpan sinceStart)
+        => sinceStart < AtFirst && backoff > RetryMaxAtFirst ? RetryMaxAtFirst : backoff;
 
     /// <param name="connect">Opens the console's event socket; null while the site isn't configured.</param>
     public ActivityFeed(Func<CancellationToken, Task<WebSocket?>> connect)
@@ -38,20 +56,35 @@ public sealed class ActivityFeed : IDisposable
     /// <summary>Raised on whatever thread noticed the change.</summary>
     public event Action? Changed;
 
+    /// <summary>
+    /// Every message about a camera event, merged with the earlier ones, in the
+    /// order the console sent them. Raised on the feed's thread.
+    /// </summary>
+    public event Action<CameraDetection>? Detected;
+
     public IReadOnlyDictionary<string, ActivityKind> Active { get { lock (_lock) return _active; } }
 
     public bool IsRunning { get { lock (_lock) return _running != null; } }
 
-    public void Start()
+    /// <param name="now">What began before this moment isn't news (see <see cref="CameraDetection.PredatesFeed"/>).</param>
+    public void Start(DateTime? now = null)
     {
         CancellationToken token;
+        var startedAt = now ?? DateTime.UtcNow;
         lock (_lock)
         {
             if (_running != null || _disposed) return;
+            _tracker.FeedStart = startedAt;
             _running = new CancellationTokenSource();
             token = _running.Token;
         }
-        _ = Task.Run(() => RunAsync(token));
+        _ = Task.Run(() => RunAsync(startedAt, token));
+    }
+
+    /// <summary>The console has just answered something else: no need to wait any longer.</summary>
+    public void RetryNow()
+    {
+        lock (_lock) _retryWait?.TrySetResult();
     }
 
     public void Stop()
@@ -77,22 +110,28 @@ public sealed class ActivityFeed : IDisposable
         _expiry.Dispose();
     }
 
-    private async Task RunAsync(CancellationToken token)
+    private async Task RunAsync(DateTime startedAt, CancellationToken token)
     {
-        var delay = InitialDelay;
+        var backoff = InitialDelay;
         while (!token.IsCancellationRequested)
         {
-            if (await ListenAsync(token).ConfigureAwait(false)) delay = InitialDelay;
-            try
-            {
-                await Task.Delay(delay, token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                return; // stopped
-            }
-            delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, RetryMax.Ticks));
+            if (await ListenAsync(token).ConfigureAwait(false)) backoff = InitialDelay;
+            if (!await WaitToRetryAsync(RetryDelay(backoff, DateTime.UtcNow - startedAt), token).ConfigureAwait(false)) return;
+            backoff = TimeSpan.FromTicks(Math.Min(backoff.Ticks * 2, RetryMax.Ticks));
         }
+    }
+
+    /// <summary>False when the feed was stopped meanwhile.</summary>
+    private async Task<bool> WaitToRetryAsync(TimeSpan delay, CancellationToken token)
+    {
+        var cutShort = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_lock) _retryWait = cutShort;
+        using (var timer = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            await Task.WhenAny(Task.Delay(delay, timer.Token), cutShort.Task).ConfigureAwait(false);
+            timer.Cancel();
+        }
+        return !token.IsCancellationRequested;
     }
 
     /// <summary>
@@ -122,7 +161,12 @@ public sealed class ActivityFeed : IDisposable
                 message.Write(buffer, 0, part.Count);
                 if (!part.EndOfMessage) continue;
                 delivered = true;
-                if (ProtectEvent.Parse(message.ToArray()) is { } e) Apply(e, DateTime.UtcNow, token);
+                var raw = message.ToArray();
+                if (ProtectEvent.Parse(raw) is { } e)
+                {
+                    Note(e, raw);
+                    Apply(e, DateTime.UtcNow, token);
+                }
                 message.SetLength(0);
             }
             Log.Line("[Events] feed closed by the console");
@@ -143,13 +187,30 @@ public sealed class ActivityFeed : IDisposable
     internal void Apply(ProtectEvent e, DateTime now, CancellationToken token = default)
     {
         bool changed;
+        CameraDetection? detection;
         lock (_lock)
         {
             if (token.IsCancellationRequested || (token.CanBeCanceled && _running == null)) return;
-            _tracker.Apply(e, now);
+            detection = _tracker.Apply(e, now);
             changed = Publish(now);
         }
         if (changed) Changed?.Invoke();
+        if (detection != null) Detected?.Invoke(detection);
+    }
+
+    /// <summary>
+    /// Some event types were never seen from real hardware, so the debug log
+    /// keeps the first message of every shape in full.
+    /// </summary>
+    private void Note(ProtectEvent e, byte[] raw)
+    {
+        if (!Log.IsVerbose) return;
+        lock (_lock)
+            if (_notedSignatures.Count >= 200 || !_notedSignatures.Add(e.Signature)) return;
+        var meaning = e is { Type: not null, Kind: null }
+            ? "not a camera detection" : string.Join(", ", e.Kinds.Order().Select(k => k.RawValue()));
+        var text = Encoding.UTF8.GetString(raw);
+        Log.Line($"[Events] first {e.Signature} ({meaning}): {(text.Length > 1500 ? text[..1500] : text)}");
     }
 
     private void OnExpiry()

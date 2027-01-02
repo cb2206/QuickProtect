@@ -24,6 +24,16 @@ public static class PinnedWindowGeometry
     }
 
     /// <summary>
+    /// Size for an alert's live window: as wide as the user made the last one,
+    /// but within <paramref name="limit"/> also for a tall camera.
+    /// </summary>
+    public static Size AlertSize(double aspectRatio, double width, Size limit)
+    {
+        var ar = aspectRatio > 0 ? aspectRatio : FallbackAspect;
+        return DefaultSize(ar, Math.Min(Math.Min(width, limit.Width), Math.Floor(limit.Height * ar)));
+    }
+
+    /// <summary>
     /// Smallest and largest window sizes at <paramref name="aspectRatio"/>: the width
     /// range with heights that keep the aspect (like the macOS panel's <c>minSize</c>).
     /// A fixed minimum height would stop a wide camera short of its aspect.
