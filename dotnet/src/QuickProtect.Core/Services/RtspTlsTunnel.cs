@@ -34,6 +34,15 @@ public sealed class RtspTlsTunnel : IDisposable
     /// <summary>Concurrent tunneled connections allowed per controller endpoint.</summary>
     public const int MaxConnectionsPerTarget = 16;
 
+    /// <summary>
+    /// How long a controller may take to accept a connection and secure it. One
+    /// that restarted in between never answers, and without an end such
+    /// connections would use up the limit above until the app restarts. A little
+    /// more than the 15 s after which the player gives up, so that it is the
+    /// player who decides what to tell the user.
+    /// </summary>
+    internal TimeSpan ConnectLimit { get; init; } = TimeSpan.FromSeconds(17);
+
     private sealed class Mapping
     {
         public required TcpListener Listener { get; init; }
@@ -140,12 +149,14 @@ public sealed class RtspTlsTunnel : IDisposable
         {
             if (Interlocked.Exchange(ref released, 1) == 0) Interlocked.Decrement(ref mapping.Active);
         }
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(ConnectLimit);
         try
         {
             local.NoDelay = true;
             local.ReceiveBufferSize = PumpBufferSize;
             local.SendBufferSize = PumpBufferSize;
-            await upstream.ConnectAsync(host, port, ct);
+            await upstream.ConnectAsync(host, port, limit.Token);
             upstream.NoDelay = true;
             upstream.ReceiveBufferSize = PumpBufferSize;
             upstream.SendBufferSize = PumpBufferSize;
@@ -159,10 +170,12 @@ public sealed class RtspTlsTunnel : IDisposable
                     TargetHost = host,
                     EnabledSslProtocols = System.Security.Authentication.SslProtocols.Tls12
                                           | System.Security.Authentication.SslProtocols.Tls13
-                }, ct);
+                }, limit.Token);
         }
         catch (OperationCanceledException)
         {
+            if (!ct.IsCancellationRequested)
+                Log.Line($"[Tunnel] no answer from {host}:{port} within {ConnectLimit.TotalSeconds:0}s");
             tls?.Dispose();
             local.Dispose();
             upstream.Dispose();

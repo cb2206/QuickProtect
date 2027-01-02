@@ -192,6 +192,44 @@ public class RtspTlsTunnelLimitTests
         }
     }
 
+    [Fact]
+    public async Task Connections_a_controller_never_answers_do_not_use_up_the_cap()
+    {
+        // Accepts, but never answers the TLS greeting.
+        using var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        var held = new List<TcpClient>();
+        using var tunnel = new RtspTlsTunnel(new CertificateTrust(new InMemoryPreferences()))
+        {
+            ConnectLimit = TimeSpan.FromMilliseconds(500)
+        };
+        var mapped = new Uri(tunnel.MapUrl($"rtsps://127.0.0.1:{((IPEndPoint)server.LocalEndpoint).Port}/x"));
+        try
+        {
+            // Twice as many as allowed at once. Each waits until the tunnel has let go of it.
+            for (var round = 0; round < 2; round++)
+            {
+                var players = new List<TcpClient>();
+                for (var i = 0; i < RtspTlsTunnel.MaxConnectionsPerTarget; i++)
+                {
+                    var player = new TcpClient();
+                    players.Add(player);
+                    await player.ConnectAsync(IPAddress.Loopback, mapped.Port);
+                    held.Add(await server.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(10)));
+                }
+                foreach (var player in players)
+                {
+                    Assert.Equal(0, await player.GetStream().ReadAsync(new byte[16]).AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+                    player.Dispose();
+                }
+            }
+        }
+        finally
+        {
+            foreach (var h in held) h.Dispose();
+        }
+    }
+
     private static X509Certificate2 MakeSelfSigned()
     {
         using var rsa = RSA.Create(2048);
