@@ -385,8 +385,9 @@
                               <StackPanel Grid.Column="1" Spacing="4" Width="300">
                                 <TextBox Text="{Binding ConsoleLink}" PlaceholderText="https://unifi.ui.com/consoles/…"
                                          AutomationProperties.Name="{loc:Loc 'Console link'}" />
+                                <!-- Not a rowHint: in a template the style's color would win over this one. -->
                                 <TextBlock Text="{loc:Loc 'No console ID found in this link. It should look like unifi.ui.com/consoles/…'}"
-                                           Classes="rowHint" Foreground="{DynamicResource QpStatusRed}" TextWrapping="Wrap"
+                                           FontSize="11.5" Foreground="{DynamicResource QpStatusRed}" TextWrapping="Wrap"
                                            IsVisible="{Binding HasUnusableConsoleLink}" />
                               </StackPanel>
                             </Grid>
