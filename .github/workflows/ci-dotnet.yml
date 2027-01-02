@@ -119,11 +119,6 @@ jobs:
       - name: Build installer
         run: powershell -File dotnet/scripts/package-windows.ps1
 
-      - name: Diagnose closing (temporary)
-        continue-on-error: true
-        timeout-minutes: 6
-        run: powershell -File dotnet/scripts/diagnose-closing.ps1
-
       # Users update from a released version, whose own code runs at that moment.
       - name: Fetch the released 1.6
         shell: bash
