@@ -62,8 +62,13 @@ public partial class App
     private void OpenCamera(string cameraId)
     {
         var window = EnsureMainWindow();
-        // Before it shows, so the grid's streams don't start for nothing.
+        // On another display it may be out of sight; the click was on this one.
+        var comesOver = window.IsOnAnotherDisplay;
+        if (comesOver) ReopenOnFocusedDisplay(window);
+        // Before it shows, so the grid's streams don't start for nothing, and
+        // after it was hidden, which drops such a request.
         window.ShowCamera(cameraId);
+        if (comesOver) return;
         if (window.IsVisible)
         {
             window.BringForward();

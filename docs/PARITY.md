@@ -305,8 +305,8 @@ notification brings the panel in front. Windows still needs:
   suspending when it is unplugged and coming back with it; two equal monitors
   side by side (told apart by device path, covered by tests only).
 - **Activity highlights on Windows** — not yet seen on real motion there.
-- **Camera links at unifi.ui.com, pinned windows at another scaling and the
-  fullscreen grid with "Always on top" off** — not yet tried by hand there.
+- **Pinned windows at another scaling and the fullscreen grid with "Always on
+  top" off** — not yet tried by hand there.
 - **Detection alerts on a Windows desktop** — CI shows a real toast to the system
   and finds it in the notification centre; that it pops up with its picture, the
   click on it, the Store package, and that a live window leaves the focus alone
@@ -357,6 +357,12 @@ notification brings the panel in front. Windows still needs:
   all under that extension, so keep the menu (first item "Open QuickProtect"
   is the mitigation). KDE Plasma follows the SNI spec — left-click activates
   there, matching Windows.
+- A double-click on the tray icon or the app's icon opens the panel like a single
+  one: clicks within the system's double-click time after it appears are dropped
+  (`MainWindow.DropSecondClick`). Otherwise the second one enlarged the camera under
+  the pointer, which Hyprland moves into the middle of a newly focused window.
+  Nor does it close the panel through the tray icon, except on Windows without
+  "Keep the panel open": there the taskbar click dismisses it first.
 - Wayland ignores absolute window positioning: the popover anchor and pinned
   window restore degrade to compositor placement; X11 behaves. Pinned windows
   reopen in their place on Hyprland, which opens them on the focused display
@@ -390,16 +396,45 @@ notification brings the panel in front. Windows still needs:
     (`X11PlatformOptions.OverlayPopups`): a separate popup window reaching
     past the panel lost focus to the window beneath once the pointer crossed
     onto it, which dismissed the menu and ended with Hyprland closing the panel.
-  - position: the panel reopens where it was last left (screen pixels, pulled
-    back onto its screen, centered if that monitor is gone), also when another
-    display has the focus: Hyprland maps a new window on the focused display, so
-    the panel's own display gets the focus first (`Hyprland.FocusMonitor`).
-    That takes the pointer there too, and both stay there after closing. If the
-    window still ends up elsewhere, it is moved over IPC
-    (`MainWindow.BringToDisplay`). The spot is saved on hide only once the user
-    has moved or resized the panel: until then it opens centered on the focused
-    display, and one pulled back from an edge, or centered because its display
-    is gone, keeps the spot it was left at.
+  - position: the panel opens on the display that has the focus, the one the
+    user is at, and where it was last left *there*; centered on a display it
+    was never arranged on. One display can be out of sight (a virtual one for
+    remote access), so a place on another one doesn't count. Places are kept
+    per display name and from that display's own corner, because its origin
+    shifts as others come and go (`AppSettings.PanelPositionOn`). If the focus
+    moves on before the window is mapped, it is moved over IPC
+    (`MainWindow.BringToDisplay`). A place is saved on hide only once the user
+    has moved or resized the panel; one pulled back from an edge keeps the spot
+    it was left at.
+  - open on another display than the focused one: the tray icon, the hotkey and
+    starting the app again bring the panel over instead of closing it unseen;
+    the next click closes it. Fullscreen and the wall monitor aren't brought
+    over: a click closes them, as before.
+  - drawing scale: each display's own, as Hyprland has it, in every window
+    (`LinuxDisplayScaling`). `GDK_SCALE` is one whole number for all displays
+    (Omarchy sets 2), so the panel used to be far too large on a display at
+    125 % beside one at 200 %, and a bit too large on a single one at 160 %.
+    Avalonia reads the scales once, at launch: on a display that is connected or
+    rescaled later, text and buttons have the right size after a restart. A
+    scale set for the app itself (`AVALONIA_GLOBAL_SCALE_FACTOR` and the like)
+    still counts for all displays.
+    Without `GDK_SCALE` the app is still drawn at 100 % everywhere. Pinned
+    windows save their size in the app's units: where the two scales differed,
+    they are smaller once after the update.
+    Avalonia goes by the display X11 has at a window's top left corner, so the
+    panel can't stay past the left edge where X11 has a display of another scale
+    there (it comes back to the edge), and Settings is placed before it opens.
+    Known limit: exactly on the edge the corner counts for both displays, and
+    Avalonia takes the smaller scale. The panel, Settings and pinned windows
+    keep a pixel clear of it, but fullscreen and the wall monitor can't: on a display that follows
+    one of a smaller scale in Hyprland's list, their labels have that smaller size.
+  - size: equally large on every display, in Hyprland's logical pixels. Up to
+    1.6 the size was saved in the app's own units: on a display where the two
+    scales differed, the panel has another size once after the update. It is
+    never larger than the free area of the display
+    it is on, or the rest would show on the next one. The size the user chose
+    is kept and comes back on a display with room for it, unless they resize
+    the panel in between. Which display that is, Hyprland says (`MainWindow.CurrentScreen`).
   - resizing: Hyprland ignores an XWayland client's `_NET_WM_MOVERESIZE`, so
     the edge grips run the drag themselves — pointer from Hyprland's
     `cursorpos`, frame applied as ordinary size/position requests (which it

@@ -101,7 +101,8 @@ internal sealed class LiveAlertWindow : ILiveAlertWindow
         // opened. It is asked in the background: each question can take a while.
         for (var attempt = 0; attempt < 40 && !_closed; attempt++)
         {
-            var display = _window.Screens.All.FirstOrDefault(s => MainWindow.IsPlacedOn(s.Bounds, _placed))?.DisplayName;
+            // The right edge of a display is where the next one begins.
+            var display = _window.Screens.All.FirstOrDefault(s => s.Bounds.ContainsExclusive(_placed))?.DisplayName;
             var (isMapped, isMoved) = await Task.Run(() => Hyprland.OwnWindow(title) == null
                 ? (false, false)
                 : (true, display != null && !Hyprland.IsOnMonitor(title, display) && Hyprland.MoveToMonitor(title, display)));

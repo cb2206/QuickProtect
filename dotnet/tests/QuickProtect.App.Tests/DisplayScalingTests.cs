@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.Versioning;
 using QuickProtect.App.Platform;
 using Xunit;
@@ -78,6 +79,51 @@ public class DisplayScalingTests
     {
         Assert.Equal(2.0, Resolve(("WAYLAND_DISPLAY", "wayland-1"), ("GDK_SCALE", "2"), ("GDK_DPI_SCALE", "0")));
     }
+
+    /// <summary>
+    /// Avalonia multiplies a display's own factor by the global one, so the two
+    /// make up Hyprland's scale again.
+    /// </summary>
+    [Fact]
+    public void EachDisplayGetsHyprlandsScale()
+    {
+        Assert.Equal("eDP-1=1;HEADLESS-1=0.625", LinuxDisplayScaling.ScreenFactors(2, [Display("eDP-1", 2), Display("HEADLESS-1", 1.25)]));
+        Assert.Equal("DP-1=0.5;DP-2=1", LinuxDisplayScaling.ScreenFactors(2, [Display("DP-1", 1), Display("DP-2", 2)]));
+    }
+
+    /// <summary>The list is read with a decimal point, whatever the user's language.</summary>
+    [Fact]
+    public void FactorsAreWrittenTheSameInEveryLanguage()
+    {
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+            Assert.Equal("DP-1=0.75", LinuxDisplayScaling.ScreenFactors(2, [Display("DP-1", 1.5)]));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
+    }
+
+    /// <summary>GDK_SCALE on a desktop that scales nothing: the user wants larger apps.</summary>
+    [Fact]
+    public void AnUnscaledDesktopKeepsTheWishForLargerApps()
+    {
+        Assert.Null(LinuxDisplayScaling.ScreenFactors(2, [Display("DP-1", 1), Display("DP-2", 1)]));
+        Assert.Null(LinuxDisplayScaling.ScreenFactors(2, []));
+    }
+
+    /// <summary>A name that would break the list is left out; the global factor counts there.</summary>
+    [Fact]
+    public void ADisplayThatCannotBeNamedIsLeftOut()
+    {
+        Assert.Equal("DP-1=1", LinuxDisplayScaling.ScreenFactors(2, [Display("", 2), Display("A;B=C", 2), Display("DP-1", 2)]));
+        Assert.Null(LinuxDisplayScaling.ScreenFactors(2, [Display("", 2)]));
+    }
+
+    private static Hyprland.Monitor Display(string name, double scale) => new(name, 1920, 1080, scale, 0, 0, 0, 0);
 
     private static double? Resolve(params (string Name, string? Value)[] environment)
     {

@@ -167,9 +167,20 @@ public sealed class PinnedWindowManager
         }, TimeSpan.FromMilliseconds(25));
     }
 
-    /// <summary>The displays' free areas, the primary one first. Works before the window is shown.</summary>
+    /// <summary>
+    /// The displays' free areas, the primary one first. Works before the window is
+    /// shown. On Hyprland without the left edge, where a window would be drawn at
+    /// the scale of the display beside it.
+    /// </summary>
     private static List<(PixelRect Area, double Scaling)> WorkAreas(Window window)
-        => window.Screens.All.OrderByDescending(s => s.IsPrimary).Select(s => (s.WorkingArea, s.Scaling)).ToList();
+    {
+        var monitors = Platform.Hyprland.IsRunning ? Platform.Hyprland.Monitors() : [];
+        return window.Screens.All.OrderByDescending(s => s.IsPrimary).Select(s => (
+            monitors.FirstOrDefault(m => m.Name == s.DisplayName) is { } monitor
+                ? MainWindow.ClearOfNeighbour(s.WorkingArea, Platform.Hyprland.PixelsPerLogical(s.Bounds, monitor))
+                : s.WorkingArea,
+            s.Scaling)).ToList();
+    }
 
     /// <summary>
     /// A saved position with the whole window on a display: the one that shows the

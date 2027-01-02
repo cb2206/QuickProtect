@@ -29,6 +29,7 @@ public partial class MainWindow : Window
         PositionChanged += (_, _) =>
         {
             CorrectPosition();
+            ShapeOnNewDisplay();
             ScheduleGeometrySave();
         };
         SizeChanged += (_, _) => ScheduleGeometrySave();
@@ -39,6 +40,10 @@ public partial class MainWindow : Window
         AddHandler(PointerPressedEvent, Tile_DragPressed, RoutingStrategies.Tunnel);
         AddHandler(PointerMovedEvent, Tile_DragMoved, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, Tile_DragReleased, RoutingStrategies.Tunnel);
+        // After the tile's own: tunnelling, Avalonia calls the last one added first.
+        AddHandler(PointerPressedEvent, DropSecondClick, RoutingStrategies.Tunnel);
+        AddHandler(PointerMovedEvent, DropSecondClick, RoutingStrategies.Tunnel);
+        AddHandler(PointerReleasedEvent, DropSecondClick, RoutingStrategies.Tunnel);
         // Focus-mode hotkeys run in the tunnel phase: a control that kept keyboard
         // focus from grid mode (e.g. the search TextBox, which eats arrow keys for
         // caret movement) must never swallow PTZ/shortcut keys.
@@ -192,6 +197,30 @@ public partial class MainWindow : Window
 
     private MainViewModel? Vm => DataContext as MainViewModel;
 
+    private long? _openedAt;
+    private bool _droppedPress;
+
+    /// <summary>So recently that a click can still be the second one of a double-click on the icon that opened the panel.</summary>
+    public bool JustOpened => IsVisible && IsSecondClick(_openedAt, Environment.TickCount64,
+        Application.Current?.PlatformSettings?.GetDoubleTapTime(PointerType.Mouse) ?? TimeSpan.FromMilliseconds(500));
+
+    internal static bool IsSecondClick(long? openedAt, long now, TimeSpan doubleClickTime)
+        => openedAt is { } opened && now - opened < doubleClickTime.TotalMilliseconds;
+
+    /// <summary>
+    /// The second click of a double-click on the icon isn't meant for the panel, where
+    /// it would enlarge a camera. Hyprland even moves the pointer into the middle of
+    /// a window that gets the focus.
+    /// </summary>
+    private void DropSecondClick(object? sender, PointerEventArgs e)
+    {
+        if (e is PointerPressedEventArgs) _droppedPress = JustOpened;
+        // Let go where the window didn't hear of it.
+        else if (e is not PointerReleasedEventArgs && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) _droppedPress = false;
+        if (_droppedPress) e.Handled = true;
+        if (e is PointerReleasedEventArgs) _droppedPress = false;
+    }
+
     /// <summary>True when the newly focused window is ours (popup, Settings, …).</summary>
     private static bool ForegroundBelongsToThisProcess()
     {
@@ -228,10 +257,9 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Puts the overlay where the user left it, else centers it on the monitor
-    /// Hyprland has focused. Hyprland is about to map it on the focused monitor,
-    /// so the one it belongs on gets the focus first. The wall monitor finds its
-    /// display by itself, and a panel nobody asked for leaves the focus alone.
+    /// Puts the overlay on the monitor Hyprland has focused, the one the user is
+    /// at: where they left it there, else in the middle. The wall monitor finds
+    /// its display by itself.
     /// </summary>
     private void PositionAsOverlay()
     {
@@ -240,9 +268,9 @@ public partial class MainWindow : Window
         if (OverlayPosition(new GridSize(Width, Height)) is not { } place) return;
         if (place.Centered) _centeredAt = place.Position;
         _putAt = place.Position;
-        if (place.Display is { } display && !OpensQuietly && !App.Instance.WallMonitor.IsActive)
-            Hyprland.FocusMonitor(display);
         Position = place.Position;
+        // On a display with another scale that brought back the size from before.
+        SetSize(_applied);
         // Not what Position says now: until X11 has answered, that is the old place.
         ExpectPosition(place.Position, place.Display);
     }
@@ -251,29 +279,37 @@ public partial class MainWindow : Window
     private PixelPoint? _putAt;
 
     /// <summary>
-    /// Whether a restored place is on this screen: its corner always is. The
-    /// screen's right edge is where the next one begins.
-    /// </summary>
-    internal static bool IsPlacedOn(PixelRect screen, PixelPoint corner) => screen.ContainsExclusive(corner);
-
-    /// <summary>
-    /// The saved position, or the middle of the focused monitor, clear of the bar.
+    /// The place saved for the focused monitor, or its middle, clear of the bar.
     /// XWayland's screens don't know about the bar's reserved strip, so it comes
     /// from Hyprland (in logical pixels) and is scaled into the screen's own.
     /// </summary>
     private (PixelPoint Position, bool Centered, string? Display)? OverlayPosition(GridSize panel)
     {
-        // Reopen where the user left it, as long as that spot is still on a screen.
-        var size = new PixelSize((int)Math.Round(panel.Width * RenderScaling), (int)Math.Round(panel.Height * RenderScaling));
-        if (QuickProtect.Core.Services.AppSettings.Shared.PanelPosition() is { } saved
-            && RestorablePosition(new PixelPoint(saved.X, saved.Y), size, Screens.All.Select(s => s.Bounds))
-                is { } restored)
-            return (_place.Put(new PixelPoint(saved.X, saved.Y), restored), false,
-                Screens.All.FirstOrDefault(s => IsPlacedOn(s.Bounds, restored))?.DisplayName);
         var monitor = Hyprland.FocusedMonitor();
-        return OpeningScreen(monitor) is { } screen
-            ? (CenteredOn(screen, panel, monitor), true, screen.DisplayName) : null;
+        if (OpeningScreen(monitor) is not { } screen) return null;
+        // As long as that spot is still on the screen, which may have another resolution by now.
+        var size = new PixelSize((int)Math.Round(panel.Width * screen.Scaling), (int)Math.Round(panel.Height * screen.Scaling));
+        return SavedPositionOn(screen) is { } saved && RestorablePosition(saved, size, [ClearOfNeighbour(screen.Bounds, monitor != null ? Hyprland.PixelsPerLogical(screen.Bounds, monitor) : 1)]) is { } restored
+            ? (_place.Put(saved, restored), false, screen.DisplayName)
+            : (CenteredOn(screen, panel, monitor), true, screen.DisplayName);
     }
+
+    private static PixelPoint? SavedPositionOn(Avalonia.Platform.Screen screen)
+        => screen.DisplayName is { } display
+           && QuickProtect.Core.Services.AppSettings.Shared.PanelPositionOn(display, BoundsOf(screen)) is { } saved
+            ? new PixelPoint(saved.X, saved.Y) : null;
+
+    private static GridRect BoundsOf(Avalonia.Platform.Screen screen)
+        => new(screen.Bounds.X, screen.Bounds.Y, screen.Bounds.Width, screen.Bounds.Height);
+
+    /// <summary>
+    /// The overlay is open, but on another monitor than the one the user is at,
+    /// and that one may not even be in sight (a virtual one for remote access).
+    /// Fullscreen and the wall monitor are where the user wanted them.
+    /// </summary>
+    public bool IsOnAnotherDisplay
+        => IsOverlay && IsVisible && WindowState == WindowState.Normal && Vm is not { IsWallMonitor: true }
+           && Hyprland.MonitorOf(Title ?? "") is { Focused: false };
 
     private static PixelPoint CenteredOn(Avalonia.Platform.Screen screen, GridSize panel, Hyprland.Monitor? monitor = null)
     {
@@ -283,10 +319,37 @@ public partial class MainWindow : Window
         return new PixelPoint(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2);
     }
 
+    /// <summary>
+    /// Where another window goes before it opens on Hyprland: the middle of
+    /// <paramref name="display"/>, or of the focused monitor. Hyprland would put it
+    /// there too, but only after Avalonia has chosen the scale to draw it at: that
+    /// of the display it was on before. Null when it already is on that display.
+    /// </summary>
+    internal static PixelPoint? MiddleOfDisplay(Window window, string? display = null)
+    {
+        if (Hyprland.Monitors().FirstOrDefault(m => display == null ? m.Focused : m.Name == display) is not { } monitor
+            || window.Screens.All.FirstOrDefault(s => s.DisplayName == monitor.Name) is not { } screen
+            || (window.Screens.ScreenFromPoint(window.Position)?.DisplayName == monitor.Name
+                && Math.Abs(window.RenderScaling - screen.Scaling) < 0.01 && window.Position != default)) return null;
+        var (area, middle) = (OverlayArea(screen, monitor), CenteredOn(screen, new GridSize(window.Width, window.Height), monitor));
+        return new PixelPoint(Math.Max(area.X, middle.X), Math.Max(area.Y, middle.Y));
+    }
+
     /// <summary>Hyprland's focused monitor; elsewhere the primary one.</summary>
     private Avalonia.Platform.Screen? OpeningScreen(Hyprland.Monitor? monitor)
         => Screens.All.FirstOrDefault(s => monitor != null && s.DisplayName == monitor.Name)
            ?? Screens.Primary ?? Screens.All.FirstOrDefault();
+
+    /// <summary>
+    /// Without the left edge: exactly there, a window counts for the X11 display before
+    /// it as well, and Avalonia draws it at the smaller scale of the two. One of
+    /// Hyprland's pixels, or its rounding would undo it.
+    /// </summary>
+    internal static PixelRect ClearOfNeighbour(PixelRect area, double pixelsPerLogical)
+    {
+        var edge = (int)Math.Ceiling(pixelsPerLogical);
+        return new PixelRect(area.X + edge, area.Y, area.Width - edge, area.Height);
+    }
 
     /// <summary>The part of <paramref name="screen"/> the bar leaves free, in the screen's pixels.</summary>
     internal static PixelRect OverlayArea(Avalonia.Platform.Screen screen, Hyprland.Monitor? monitor = null)
@@ -295,6 +358,7 @@ public partial class MainWindow : Window
         monitor ??= Hyprland.Monitors().FirstOrDefault(m => m.Name == screen.DisplayName);
         if (monitor == null) return area;
         var k = Hyprland.PixelsPerLogical(area, monitor);
+        if (monitor.ReservedLeft == 0) area = ClearOfNeighbour(area, k);
         return new PixelRect(
             area.X + (int)(monitor.ReservedLeft * k), area.Y + (int)(monitor.ReservedTop * k),
             area.Width - (int)((monitor.ReservedLeft + monitor.ReservedRight) * k),
@@ -496,6 +560,7 @@ public partial class MainWindow : Window
             {
                 _focusLeftAt = null;
                 App.Instance.PanelOpened();
+                _openedAt = Environment.TickCount64;
                 ShapeBeforeShowing();
                 if (IsOverlay)
                 {

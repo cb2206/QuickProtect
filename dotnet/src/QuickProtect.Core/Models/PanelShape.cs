@@ -14,6 +14,13 @@ public static class PanelShape
         return new GridSize(Math.Min(width, 1400), Math.Min(height, 900));
     }
 
+    /// <summary>No larger than <paramref name="room"/>, but at least the minimum; the proportions may change.</summary>
+    public static GridSize Within(GridSize size, GridSize room, GridSize minimum)
+        => new(Math.Max(Math.Min(size.Width, room.Width), minimum.Width),
+               Math.Max(Math.Min(size.Height, room.Height), minimum.Height));
+
+    public static GridSize Scaled(GridSize size, double factor) => new(size.Width * factor, size.Height * factor);
+
     /// <summary>
     /// Repeats <paramref name="shape"/> until it stops changing the size. In the
     /// smaller panel another arrangement can be the best one, which would leave
@@ -61,9 +68,12 @@ public static class PanelShape
             : Same(size, requested) && !byHand ? SizeChange.WentBack
             : SizeChange.Chosen;
 
-    /// <summary>Equal but for rounding.</summary>
+    /// <summary>
+    /// Equal but for rounding. Hyprland rounds a window's place and its size to
+    /// logical pixels; at 125 % it comes back up to 1.6 units off.
+    /// </summary>
     public static bool Same(GridSize a, GridSize b)
-        => Math.Abs(a.Width - b.Width) <= 1 && Math.Abs(a.Height - b.Height) <= 1;
+        => Math.Abs(a.Width - b.Width) <= 2 && Math.Abs(a.Height - b.Height) <= 2;
 
     /// <summary>
     /// The frame for a panel changing to <paramref name="size"/> in place: the

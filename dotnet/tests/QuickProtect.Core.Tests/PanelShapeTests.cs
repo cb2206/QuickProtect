@@ -97,6 +97,8 @@ public class PanelShapeTests
         PanelShape.SizeChange Compare(GridSize size, bool byHand) => PanelShape.Compare(size, shaped, requested, byHand);
 
         Assert.Equal(PanelShape.SizeChange.None, Compare(new(809, 700), byHand: false));
+        // Hyprland's rounding at 125 %.
+        Assert.Equal(PanelShape.SizeChange.None, Compare(new(808, 701.6), byHand: false));
         Assert.Equal(PanelShape.SizeChange.Chosen, Compare(new(900, 700), byHand: false));
         // A tiled window: asking for the shape again would go on forever.
         Assert.Equal(PanelShape.SizeChange.WentBack, Compare(requested, byHand: false));
@@ -104,5 +106,34 @@ public class PanelShapeTests
         Assert.Equal(PanelShape.SizeChange.Chosen, Compare(requested, byHand: true));
         // Moved, not resized.
         Assert.Equal(PanelShape.SizeChange.None, Compare(shaped, byHand: true));
+    }
+
+    /// <summary>The overlay opens on whichever display has the focus, a small one too.</summary>
+    [Theory]
+    [InlineData(968, 668, 960, 520, 960, 520)]
+    [InlineData(968, 400, 960, 520, 960, 400)]
+    [InlineData(600, 400, 960, 520, 600, 400)]
+    public void Panel_is_no_larger_than_the_room_its_display_has(double w, double h, double roomW, double roomH, double fitW, double fitH)
+    {
+        Assert.Equal(new GridSize(fitW, fitH), PanelShape.Within(new GridSize(w, h), new GridSize(roomW, roomH), Minimum));
+    }
+
+    /// <summary>
+    /// The reported case: a panel of 968×668 on a laptop at 200 % filled a virtual
+    /// 1920×1080 display at 125 %, as the app is drawn at 200 % there too.
+    /// </summary>
+    [Fact]
+    public void Panel_is_equally_large_on_a_display_of_another_scale()
+    {
+        var size = PanelShape.Within(PanelShape.Scaled(new GridSize(968, 668), 1.25 / 2), new GridSize(960, 524), Minimum);
+        Assert.Equal(new GridSize(605, 417.5), size);
+    }
+
+    /// <summary>The window wouldn't get any smaller, and its real size would then pass for one the user chose.</summary>
+    [Fact]
+    public void Small_panel_keeps_to_the_minimum_on_a_display_of_another_scale()
+    {
+        var size = PanelShape.Within(PanelShape.Scaled(new GridSize(500, 320), 1.25 / 2), new GridSize(960, 524), Minimum);
+        Assert.Equal(Minimum, size);
     }
 }
