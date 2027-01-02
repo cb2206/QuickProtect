@@ -6,7 +6,8 @@ namespace QuickProtect.Core.Tests;
 /// <summary>In-memory <see cref="IPreferences"/> so settings logic is testable without disk.</summary>
 public sealed class InMemoryPreferences : IPreferences
 {
-    private readonly Dictionary<string, JsonElement> _v = new();
+    // As in the app's own store: consoles asked at the same time pin their keys from several threads.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, JsonElement> _v = new();
 
     private JsonElement? Raw(string k) => _v.TryGetValue(k, out var e) ? e : null;
 
@@ -16,7 +17,7 @@ public sealed class InMemoryPreferences : IPreferences
     public double? GetDouble(string k) => Raw(k) is { ValueKind: JsonValueKind.Number } e && e.TryGetDouble(out var v) ? v : null;
     public T? GetJson<T>(string k) { if (Raw(k) is not { } e) return default; try { return e.Deserialize<T>(); } catch { return default; } }
     public bool Contains(string k) => _v.ContainsKey(k);
-    public void Remove(string k) => _v.Remove(k);
+    public void Remove(string k) => _v.TryRemove(k, out _);
     public IReadOnlyCollection<string> Keys => _v.Keys.ToArray();
 
     public void SetString(string k, string? val) => Store(k, val);
@@ -27,7 +28,7 @@ public sealed class InMemoryPreferences : IPreferences
 
     private void Store<T>(string k, T val)
     {
-        if (val is null) { _v.Remove(k); return; }
+        if (val is null) { Remove(k); return; }
         _v[k] = JsonSerializer.SerializeToElement(val);
     }
 }
