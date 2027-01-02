@@ -342,8 +342,11 @@ resize ends, so the panel may take the grid's shape during a pause of more than
   there, matching Windows.
 - Wayland ignores absolute window positioning: the popover anchor and pinned
   window restore degrade to compositor placement; X11 behaves. Pinned windows
-  reopen at their exact place on Hyprland, which opens them on the focused
-  display first (`PinnedWindowManager.SettleOnHyprland`); sway keeps only the size.
+  reopen in their place on Hyprland, which opens them on the focused display
+  first (`PinnedWindowManager.SettleOnHyprland`; tried on 0.57 with two virtual
+  displays, also at 100 % beside 200 %). Not if two pinned cameras have the same
+  name: Hyprland tells our windows apart by title only, so they stay on the
+  focused display. sway keeps only the size.
 - **"Always on top" switched off: the focus decides whether the panel is
   covered.** Through XWayland the app doesn't see the Wayland windows in front of
   it. So the tray icon closes the panel while it has the focus, or lost it less
