@@ -183,17 +183,43 @@ public class AlertCoordinatorTests
         AssertAlerts("yard person");
     }
 
+    /// <summary>Like the UI thread: whatever was awaited resumes here, one at a time and in order.</summary>
+    private sealed class OneThread : SynchronizationContext
+    {
+        private readonly Queue<Action> _queue = new();
+        public override void Post(SendOrPostCallback d, object? state) => _queue.Enqueue(() => d(state));
+
+        public void Run(Action body)
+        {
+            var outer = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                body();
+                while (_queue.TryDequeue(out var next)) next();
+            }
+            finally
+            {
+                SetSynchronizationContext(outer);
+            }
+        }
+    }
+
     [Fact]
     public void An_unknown_camera_is_looked_up_and_alerts_once()
     {
+        var thread = new OneThread();
         _settings.SetAlertMode(AlertMode.Notification, new[] { "late" });
         var answer = new TaskCompletionSource();
         _refresh = () => answer.Task;
-        Send("e1", detected: "person", camera: "late");
-        Send("e1", detected: "person", camera: "late");
+        thread.Run(() =>
+        {
+            Send("e1", detected: "person", camera: "late");
+            Send("e1", detected: "person", camera: "late");
+        });
         AssertAlerts();
         _cameras.Add(Cam("late"));
-        answer.SetResult();
+        thread.Run(answer.SetResult);
         AssertAlerts("late person");
         Assert.Equal(1, _refreshes);
     }
