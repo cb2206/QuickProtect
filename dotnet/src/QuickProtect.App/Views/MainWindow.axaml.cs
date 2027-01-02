@@ -264,6 +264,7 @@ public partial class MainWindow : Window
     private void PositionAsOverlay()
     {
         if (WindowState == WindowState.FullScreen) return;
+        _place.Forget(); // where it is put now counts
         if (OverlayPosition(new GridSize(Width, Height)) is not { } place) return;
         if (place.Centered) _centeredAt = place.Position;
         _putAt = place.Position;
@@ -288,8 +289,9 @@ public partial class MainWindow : Window
         if (OpeningScreen(monitor) is not { } screen) return null;
         // As long as that spot is still on the screen, which may have another resolution by now.
         var size = new PixelSize((int)Math.Round(panel.Width * screen.Scaling), (int)Math.Round(panel.Height * screen.Scaling));
-        return SavedPositionOn(screen) is { } saved && RestorablePosition(saved, size, [ClearOfNeighbour(screen.Bounds, monitor != null ? Hyprland.PixelsPerLogical(screen.Bounds, monitor) : 1)]) is { } restored
-            ? (restored, false, screen.DisplayName)
+        var bounds = ClearOfNeighbour(screen.Bounds, monitor != null ? Hyprland.PixelsPerLogical(screen.Bounds, monitor) : 1);
+        return SavedPositionOn(screen) is { } saved && RestorablePositionOn(bounds, saved, size) is { } restored
+            ? (_place.Put(saved, restored), false, screen.DisplayName)
             : (CenteredOn(screen, panel, monitor), true, screen.DisplayName);
     }
 
@@ -448,7 +450,7 @@ public partial class MainWindow : Window
         => (expected is not { } e || SamePlace(now, e)) && (putAt is not { } p || !SamePlace(now, p));
 
     /// <summary>Converting to Hyprland's logical pixels and back can be off by a pixel or two.</summary>
-    private static bool SamePlace(PixelPoint a, PixelPoint b) => Math.Abs(a.X - b.X) <= 2 && Math.Abs(a.Y - b.Y) <= 2;
+    internal static bool SamePlace(PixelPoint a, PixelPoint b) => Math.Abs(a.X - b.X) <= 2 && Math.Abs(a.Y - b.Y) <= 2;
 
     /// <summary>
     /// A saved panel position that still makes sense: the screen holding the
@@ -463,12 +465,22 @@ public partial class MainWindow : Window
         foreach (var b in screens)
         {
             if (!b.Contains(center)) continue;
-            return new PixelPoint(
-                Math.Clamp(saved.X, b.X, Math.Max(b.X, b.Right - size.Width)),
-                Math.Clamp(saved.Y, b.Y, Math.Max(b.Y, b.Bottom - size.Height)));
+            return PulledOnto(b, saved, size);
         }
         return null;
     }
+
+    /// <summary>
+    /// The same for the overlay, whose places are kept per display: any part on
+    /// that one is enough. Before the cameras are known the panel can be twice as
+    /// tall as it was left, and its center past the edge.
+    /// </summary>
+    internal static PixelPoint? RestorablePositionOn(PixelRect display, PixelPoint saved, PixelSize size)
+        => display.Intersects(new PixelRect(saved, size)) ? PulledOnto(display, saved, size) : null;
+
+    private static PixelPoint PulledOnto(PixelRect area, PixelPoint corner, PixelSize size)
+        => new(Math.Clamp(corner.X, area.X, Math.Max(area.X, area.Right - size.Width)),
+               Math.Clamp(corner.Y, area.Y, Math.Max(area.Y, area.Bottom - size.Height)));
 
     /// <summary>A kept-open panel reopens where it was left, if that is still on a screen.</summary>
     private bool RestoreSavedPosition()
@@ -484,7 +496,7 @@ public partial class MainWindow : Window
             var size = new PixelSize((int)Math.Round(Width * screen.Scaling), (int)Math.Round(Height * screen.Scaling));
             if (RestorablePosition(point, size, [screen.WorkingArea]) is { } restored)
             {
-                Position = restored;
+                Position = _place.Put(point, restored);
                 return true;
             }
         }
@@ -493,10 +505,7 @@ public partial class MainWindow : Window
         if (Screens.All.FirstOrDefault(s => s.WorkingArea.Contains(point)) is { } home)
         {
             var size = new PixelSize((int)Math.Round(Width * home.Scaling), (int)Math.Round(Height * home.Scaling));
-            var area = home.WorkingArea;
-            Position = new PixelPoint(
-                Math.Clamp(point.X, area.X, Math.Max(area.X, area.Right - size.Width)),
-                Math.Clamp(point.Y, area.Y, Math.Max(area.Y, area.Bottom - size.Height)));
+            Position = _place.Put(point, PulledOnto(home.WorkingArea, point, size));
             return true;
         }
         return false;
@@ -505,6 +514,7 @@ public partial class MainWindow : Window
     /// <summary>Off Hyprland: a kept-open panel where it was left, a popover near the tray.</summary>
     private void PlaceAsWindow()
     {
+        _place.Forget(); // where it is put now counts
         if (!KeepsOpen || !RestoreSavedPosition()) PositionNearTray();
     }
 

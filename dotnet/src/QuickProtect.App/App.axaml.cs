@@ -26,6 +26,8 @@ public partial class App : Application
     public UpdateChecker Updater { get; private set; } = null!;
     /// <summary>Shared per-camera stream clients (the macOS RTSPClientManager analog).</summary>
     public Video.VideoStreamCoordinator Streams { get; private set; } = null!;
+    /// <summary>Sleep and waking of the computer; anything that holds a connection may subscribe.</summary>
+    public IPowerSignal Power { get; private set; } = null!;
 
     private TrayIcon? _tray;
     private MainWindow? _mainWindow;
@@ -60,7 +62,8 @@ public partial class App : Application
         // The tunnel pins under the identity of the site the stream comes
         // from, not whatever host the URL names, so video and API share one pin.
         Video.FfmpegEngine.Tunnel = new RtspTlsTunnel(Trust, connectHost => Hub.PinKeyFor(connectHost));
-        Streams = new Video.VideoStreamCoordinator(Hub);
+        Streams = new Video.VideoStreamCoordinator(Hub) { IsHeld = Hub.IsHeld };
+        Hub.SiteReconnected += (_, siteId) => Dispatcher.UIThread.Post(() => ResumeSite(siteId));
         // A rejected certificate (API or RTSPS tunnel) shows as the panel's
         // certificate card via Hub.PendingCertificateChange. Once the user trusts
         // the new key, every stream failure so far was the rejection — restart
@@ -72,6 +75,13 @@ public partial class App : Application
             var hasChange = Hub.PendingCertificateChange != null;
             if (hadCertificateChange && !hasChange) Dispatcher.UIThread.Post(Streams.RetryFailedNow);
             hadCertificateChange = hasChange;
+        };
+        Power = PowerSignalFactory.Create();
+        Power.Suspending += SuspendStreamsForSleep;
+        Power.Resumed += () =>
+        {
+            Log.Line("[Sleep] awake — reconnecting");
+            Hub.ResumeAfterWake();
         };
         PinnedWindows = new PinnedWindowManager(Hub, Settings);
         Updater = new UpdateChecker(CurrentVersion());
@@ -498,6 +508,36 @@ public partial class App : Application
         }
     }
 
+    // MARK: - Sleep
+
+    /// <summary>
+    /// The connections wouldn't survive sleep, and the consoles would stream to
+    /// nobody until they notice. An open panel keeps its tiles.
+    /// </summary>
+    private void SuspendStreamsForSleep()
+    {
+        Log.Line("[Sleep] going to sleep — ending streams");
+        Hub.SuspendForSleep();
+        // A camera must not go on turning because the key was never released.
+        (_mainWindow?.DataContext as MainViewModel)?.FocusTile?.PtzStopAll();
+        // Kept alive for a quick reopening, which sleep rules out.
+        if (_mainWindow is not { IsVisible: true }) TeardownStreamsNow();
+        Streams.EndHeldStreams();
+        // The releases get a moment to reach the consoles; sleep waits only
+        // about two seconds for all of this.
+        try { Hub.ReleasesSettled().Wait(TimeSpan.FromSeconds(1)); }
+        catch (AggregateException ex) { Log.Line($"[Sleep] releasing streams: {ex.InnerException?.Message}"); }
+    }
+
+    /// <summary>A console answered after sleep: its grid, focus and pinned streams start again.</summary>
+    private void ResumeSite(string siteId)
+    {
+        Log.Line("[Sleep] console answered — starting its streams");
+        Streams.Resume(siteId);
+        // Cameras that were offline before have no stream to resume.
+        if (_mainWindow is { IsVisible: true, DataContext: MainViewModel vm }) vm.StartAll();
+    }
+
     private void CancelStreamTeardown()
     {
         _streamTeardownTimer?.Stop();
@@ -518,6 +558,7 @@ public partial class App : Application
     {
         // Release server-side stream allocations before the process dies. The
         // keep-alive grace doesn't apply on quit — flush it immediately.
+        Power.Dispose();
         CancelStreamTeardown();
         Hub.CancelFetch();
         _hotkey?.Dispose();

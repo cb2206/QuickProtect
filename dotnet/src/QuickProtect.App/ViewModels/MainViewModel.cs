@@ -31,6 +31,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>The service's error, translated (the service reports catalog keys or raw exception text).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowErrorBanner))]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyState))]
+    [NotifyPropertyChangedFor(nameof(HasTrouble))]
     private string? _errorMessage;
 
     [ObservableProperty]
@@ -48,20 +50,45 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowErrorBanner))]
     [NotifyPropertyChangedFor(nameof(ShowEmptyState))]
     [NotifyPropertyChangedFor(nameof(ShowGrid))]
+    [NotifyPropertyChangedFor(nameof(HasTrouble))]
     private CertificateChange? _certificateChange;
 
     public bool HasCertificateChange => CertificateChange != null;
     public bool ShowErrorBanner => !string.IsNullOrEmpty(ErrorMessage) && !HasCertificateChange;
-    public bool ShowEmptyState => !HasCameras && !HasCertificateChange;
+    /// <summary>Not below an error: nobody knows then whether there are cameras.</summary>
+    public bool ShowEmptyState => !HasCameras && !HasCertificateChange && !ShowErrorBanner;
     public bool ShowGrid => HasCameras && !HasCertificateChange;
 
     /// <summary>Header search box; filters visible tiles by camera name.</summary>
     [ObservableProperty] private string _searchQuery = "";
 
-    /// <summary>Live count of online, visible cameras (header status pill).</summary>
+    /// <summary>
+    /// Online, visible cameras whose stream plays or is only starting (header
+    /// status pill). A lost one doesn't count until its picture is back.
+    /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StreamCountLabel))]
     private int _streamCount;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTrouble))]
+    private bool _hasLostStreams;
+
+    /// <summary>A stream or a console is away: the status pill isn't green then.</summary>
+    public bool HasTrouble => HasLostStreams || ShowErrorBanner || HasCertificateChange;
+
+    private void CountStreams()
+    {
+        var online = Tiles.Where(t => t.IsOnline).ToList();
+        var lost = online.Count(t => t.IsStreamLost);
+        StreamCount = online.Count - lost;
+        HasLostStreams = lost > 0;
+    }
+
+    private void OnTileChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(CameraTileViewModel.IsStreamLost)) CountStreams();
+    }
 
     /// <summary>Localized "N streams" pill text (reuses the macOS catalog key).</summary>
     public string StreamCountLabel
@@ -231,11 +258,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         StartAll();
         StartBitrateUpdates();
         UpdateActivityWatch();
+        // A console that can't be reached is asked again while someone looks.
+        _service.IsPanelOpen = true;
     }
 
     public void PanelHidden()
     {
         _panelHidden = true;
+        _service.IsPanelOpen = false;
         StopBitrateUpdates();
         UpdateActivityWatch();
     }
@@ -528,12 +558,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
         // Add/refresh in profile order.
-        var added = new List<CameraTileViewModel>();
+        var toStart = new List<CameraTileViewModel>();
         for (var i = 0; i < visible.Count; i++)
         {
             var cam = visible[i];
             if (byId.TryGetValue(cam.Id, out var existing))
             {
+                // Back online: it had no stream to come back to.
+                if (!existing.IsOnline && cam.IsOnline && !existing.IsStarted && !IsFocusMode) toStart.Add(existing);
                 existing.UpdateFrom(cam);
                 var currentIndex = Tiles.IndexOf(existing);
                 if (currentIndex != i && i < Tiles.Count) Tiles.Move(currentIndex, i);
@@ -542,17 +574,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 var tile = new CameraTileViewModel(cam, _service, _settings) { GridHidden = IsFocusMode };
                 tile.Activity = ActivityOf(tile);
+                tile.PropertyChanged += OnTileChanged;
                 Tiles.Insert(Math.Min(i, Tiles.Count), tile);
                 TileViews.Add(tile);
-                added.Add(tile);
+                toStart.Add(tile);
             }
         }
         HasCameras = Tiles.Count > 0;
-        StreamCount = Tiles.Count(t => t.IsOnline);
+        CountStreams();
         OnSearchQueryChanged(SearchQuery); // re-apply filter to any new tiles, and lay all of them out
         // Only now do the new ones know their size, and with it their quality.
         // A hidden panel starts its streams when it opens.
-        if (!_panelHidden) StartInTurns(added);
+        if (!_panelHidden) StartInTurns(toStart);
         GridShapeChanged?.Invoke(this, EventArgs.Empty);
 
         // The focus tile isn't in Tiles — refresh it too so the PTZ overlay

@@ -52,6 +52,23 @@ public class PanelPositionTests
             MainWindow.RestorablePosition(new PixelPoint(3520, 266), new PixelSize(1936, 1336), [Laptop, small]));
     }
 
+    /// <summary>On Hyprland every display has a place of its own, and any part of the panel on it counts.</summary>
+    [Theory]
+    [InlineData(3300, 200, 3300, 200)]
+    [InlineData(3300, 1000, 3300, 540)] // too tall until its cameras are known: the center is below the display
+    [InlineData(2984, 1000, 3024, 540)] // and hanging over its left edge as well
+    [InlineData(3024, 0, 3024, 0)]
+    public void PlaceOnItsDisplayIsKept(int x, int y, int atX, int atY)
+    {
+        Assert.Equal(new PixelPoint(atX, atY), MainWindow.RestorablePositionOn(External, new PixelPoint(x, y), Panel));
+    }
+
+    [Fact]
+    public void PlaceOutsideItsDisplayIsDropped()
+    {
+        Assert.Null(MainWindow.RestorablePositionOn(External, new PixelPoint(3300, 1500), Panel));
+    }
+
     [Fact]
     public void PositionTheUserMovedThePanelToIsSaved()
     {

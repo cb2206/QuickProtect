@@ -23,8 +23,13 @@ namespace QuickProtect.App.Video;
 ///    switch completes; a failed allocation (rate limit, unreachable controller)
 ///    is retried with backoff and the tile is told so it can drop its spinner.
 ///  • A client whose URL stops opening (the allocation was deleted on the
-///    controller — by another QuickProtect, say) gets a freshly allocated URL,
-///    with backoff until the stream plays again.
+///    controller — by another QuickProtect, say) or never sends video gets a
+///    freshly allocated URL, with backoff until the stream has played for a while.
+///  • Streams usually fail together, so whatever the coordinator asks for on its
+///    own takes turns: the controller allows about 10 requests a second.
+///  • While a site is held (the computer slept, and its console hasn't answered
+///    since) nothing is asked of it. Desires stand, and <see cref="Resume"/>
+///    starts their streams.
 ///  • A quality the camera doesn't offer is asked for once; its substitute is
 ///    remembered while anyone watches, so reconnects and grid resizes don't
 ///    keep asking.
@@ -47,8 +52,19 @@ public sealed class VideoStreamCoordinator : IDisposable
     private static readonly TimeSpan RetryMax = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ReallocateInitial = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ReallocateMax = TimeSpan.FromSeconds(60);
+    /// <summary>Between two requests nobody is waiting for with a finger on the mouse. Same as macOS.</summary>
+    internal static readonly TimeSpan Turn = TimeSpan.FromMilliseconds(150);
 
     public VideoStreamCoordinator(IStreamAllocator service) => _service = service;
+
+    /// <summary>Whether a camera's streams must wait (see <see cref="ProtectHub.IsHeld(Camera)"/>). Any thread.</summary>
+    public Func<Camera, bool> IsHeld { get; init; } = static _ => false;
+
+    /// <summary>What delays and backoffs are measured with.</summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    /// <summary>When the next turn is free (see <see cref="TakeTurn"/>).</summary>
+    private DateTimeOffset _nextTurn = DateTimeOffset.MinValue;
 
     /// <summary>Creates each camera's client (tests substitute one that never opens FFmpeg).</summary>
     internal Func<VideoStreamClient> ClientFactory { get; init; } = static () => new VideoStreamClient();
@@ -69,7 +85,19 @@ public sealed class VideoStreamCoordinator : IDisposable
         public bool Switching;
         public TimeSpan RetryDelay = RetryInitial;
         public TimeSpan ReallocateDelay = ReallocateInitial;
-        public DateTime NextReallocate = DateTime.MinValue;
+        public DateTimeOffset NextReallocate = DateTimeOffset.MinValue;
+
+        public void ResetBackoff()
+        {
+            RetryDelay = RetryInitial;
+            ResetReallocation();
+        }
+
+        public void ResetReallocation()
+        {
+            ReallocateDelay = ReallocateInitial;
+            NextReallocate = DateTimeOffset.MinValue;
+        }
     }
 
     /// <summary>A consumer's claim on a stream. Dispose to release.</summary>
@@ -113,13 +141,14 @@ public sealed class VideoStreamCoordinator : IDisposable
                 created.Client.AllocationLost += () => OnAllocationLost(created);
                 created.Client.StateChanged += state =>
                 {
-                    if (state != VideoState.Playing) return;
-                    Log.Line($"[Video] {created.Camera.Name}{(created.Lens is { } l ? $":{l}" : "")}: first frame — playing");
-                    lock (_lock)
-                    {
-                        created.ReallocateDelay = ReallocateInitial;
-                        created.NextReallocate = DateTime.MinValue;
-                    }
+                    if (state == VideoState.Playing)
+                        Log.Line($"[Video] {created.Camera.Name}{(created.Lens is { } l ? $":{l}" : "")}: first frame — playing");
+                };
+                // Not at the first frame: a stream that shows one and breaks,
+                // again and again, would never be waited for any longer.
+                created.Client.Recovered += () =>
+                {
+                    lock (_lock) created.ResetReallocation();
                 };
             }
             entry.Camera = camera; // keep enrichment (PTZ flags, online state) fresh
@@ -178,6 +207,46 @@ public sealed class VideoStreamCoordinator : IDisposable
         }
     }
 
+    // MARK: - Holds
+
+    /// <summary>
+    /// Ends every stream of a held site (see <see cref="IsHeld"/>) and gives its
+    /// allocation back. Tiles keep their claim and their last picture.
+    /// </summary>
+    public void EndHeldStreams()
+    {
+        List<Entry> held;
+        lock (_lock) held = _entries.Values.Where(e => IsHeld(e.Camera)).ToList();
+        foreach (var entry in held)
+        {
+            bool wanted;
+            lock (_lock)
+            {
+                wanted = Wanted(entry) != null;
+                entry.Generation++; // calls off whatever was scheduled
+                entry.ResetBackoff();
+            }
+            if (!wanted) continue; // stopped already
+            entry.Client.Hold();
+            ReleaseAllocation(entry);
+        }
+    }
+
+    /// <summary>The site's console has answered: start the streams that waited for it, in turn.</summary>
+    public void Resume(string siteId)
+    {
+        var waiting = new List<(Entry Entry, string Quality, int Gen)>();
+        lock (_lock)
+        {
+            foreach (var e in _entries.Values)
+            {
+                if (e.Camera.SiteId != siteId || e.Switching || e.RequestedQuality != null) continue;
+                if (Wanted(e) is { } want) waiting.Add((e, want, ++e.Generation));
+            }
+        }
+        foreach (var (entry, quality, gen) in waiting) _ = SwitchInTurn(entry, quality, gen, TimeSpan.Zero);
+    }
+
     // MARK: - Effective-quality resolution
 
     private static int Rank(string quality) => quality switch
@@ -234,7 +303,7 @@ public sealed class VideoStreamCoordinator : IDisposable
 
     private async Task SwitchLater(Entry entry, string quality, int gen, TimeSpan delay)
     {
-        await Task.Delay(delay);
+        await Task.Delay(delay, Clock);
         lock (_lock)
         {
             if (entry.Generation != gen) return; // superseded
@@ -242,17 +311,43 @@ public sealed class VideoStreamCoordinator : IDisposable
         await SwitchAsync(entry, quality, gen);
     }
 
+    /// <summary>A switch the coordinator makes on its own, after <paramref name="delay"/> and in turn.</summary>
+    private async Task SwitchInTurn(Entry entry, string quality, int gen, TimeSpan delay)
+    {
+        if (delay > TimeSpan.Zero) await Task.Delay(delay, Clock);
+        TimeSpan turn;
+        lock (_lock)
+        {
+            if (entry.Generation != gen) return; // superseded
+            turn = TakeTurn();
+        }
+        if (turn > TimeSpan.Zero) await SwitchLater(entry, quality, gen, turn);
+        else await SwitchAsync(entry, quality, gen);
+    }
+
+    /// <summary>How long until the turn taken here comes. Caller holds the lock.</summary>
+    private TimeSpan TakeTurn()
+    {
+        var now = Clock.GetUtcNow();
+        // A clock set back must not make everyone wait for the old time.
+        var at = _nextTurn > now && _nextTurn - now < Turn * 1000 ? _nextTurn : now;
+        _nextTurn = at + Turn;
+        return at - now;
+    }
+
     private async Task SwitchAsync(Entry entry, string quality, int gen)
     {
         lock (_lock)
         {
             if (entry.Switching || entry.Generation != gen) return;
+            if (IsHeld(entry.Camera)) return; // Resume starts it
             entry.Switching = true;
         }
         // True once this switch reached a settled state (started, or abandoned
         // because nobody wants the stream any more). A failed allocation is
         // retried with backoff instead of re-resolving in a tight loop.
         var settled = false;
+        var isLeftToResume = false;
         try
         {
             string ask;
@@ -263,7 +358,7 @@ public sealed class VideoStreamCoordinator : IDisposable
                 : await _service.CreateRtspStreamUrlAsync(entry.Camera, ask);
             if (result is not { } r)
             {
-                ScheduleRetry(entry, quality);
+                isLeftToResume = !ScheduleRetry(entry, quality);
                 return;
             }
 
@@ -277,8 +372,8 @@ public sealed class VideoStreamCoordinator : IDisposable
                 var want = Wanted(entry);
                 // The last consumer may have released while the POST was in
                 // flight (panel closed): adopting the allocation now would leak
-                // it server-side.
-                abandoned = want == null;
+                // it server-side. Likewise when the computer goes to sleep.
+                abandoned = want == null || IsHeld(entry.Camera);
                 // Another quality is wanted by now, and a picture is up: don't
                 // hand over to a stream that is on its way out again.
                 superseded = want != null && want != quality && want != r.quality && old != null;
@@ -321,12 +416,13 @@ public sealed class VideoStreamCoordinator : IDisposable
             {
                 entry.Client.Start(FfmpegEngine.MapUrl(r.url));
             }
+            StopIfReleasedMeanwhile(entry);
             settled = true;
         }
         catch (Exception ex)
         {
             Log.Line($"[Video] quality switch failed for {entry.Camera.Name}: {ex.Message}");
-            ScheduleRetry(entry, quality);
+            isLeftToResume = !ScheduleRetry(entry, quality);
         }
         finally
         {
@@ -334,6 +430,9 @@ public sealed class VideoStreamCoordinator : IDisposable
             lock (_lock)
             {
                 entry.Switching = false;
+                // Resume passes over a stream that is still switching. If the
+                // site has answered since it was found held, that was it.
+                if (isLeftToResume && !IsHeld(entry.Camera)) settled = true;
                 if (settled)
                 {
                     wantNow = Wanted(entry);
@@ -344,6 +443,23 @@ public sealed class VideoStreamCoordinator : IDisposable
             // SwitchAsync (Switching was true) — pick it up now.
             if (settled && wantNow != requestedNow) Resolve(entry, immediate: true);
         }
+    }
+
+    /// <summary>
+    /// The last viewer may have left, or the computer gone to sleep, just before
+    /// the client started on an allocation that was given back by then.
+    /// </summary>
+    private void StopIfReleasedMeanwhile(Entry entry)
+    {
+        bool released, wanted;
+        lock (_lock)
+        {
+            released = entry.ActiveQuality == null;
+            wanted = Wanted(entry) != null;
+        }
+        if (!released) return;
+        if (wanted) entry.Client.Hold();
+        else entry.Client.Stop();
     }
 
     /// <summary>
@@ -362,17 +478,15 @@ public sealed class VideoStreamCoordinator : IDisposable
                 if (e.Switching || Wanted(e) is not { } want) continue;
                 if (e.ActiveQuality != null && e.Client.State != VideoState.Failed) continue;
                 e.Fallbacks.Clear();
-                e.RetryDelay = RetryInitial;
-                e.ReallocateDelay = ReallocateInitial;
-                e.NextReallocate = DateTime.MinValue;
+                e.ResetBackoff();
                 due.Add((e, e.RequestedQuality ?? want, ++e.Generation));
             }
         }
-        foreach (var (entry, quality, gen) in due) _ = SwitchAsync(entry, quality, gen);
+        foreach (var (entry, quality, gen) in due) _ = SwitchInTurn(entry, quality, gen, TimeSpan.Zero);
     }
 
     /// <summary>
-    /// The client can't open its URL any more: allocate the same quality again
+    /// The client gets no video out of its URL any more: allocate the same quality again
     /// (the controller answers with a live URL) instead of letting the client
     /// retry a deleted one forever. Rate-limited per entry so a controller whose
     /// RTSP side is down doesn't turn every reconnect into a POST.
@@ -384,15 +498,15 @@ public sealed class VideoStreamCoordinator : IDisposable
         lock (_lock)
         {
             if (entry.Switching || entry.Desires.Count == 0 || entry.RequestedQuality is not { } requested) return;
-            var now = DateTime.UtcNow;
+            var now = Clock.GetUtcNow();
             if (now < entry.NextReallocate) return;
             entry.NextReallocate = now + entry.ReallocateDelay;
             entry.ReallocateDelay = TimeSpan.FromTicks(Math.Min(entry.ReallocateDelay.Ticks * 2, ReallocateMax.Ticks));
             quality = requested;
             gen = ++entry.Generation;
         }
-        Log.Line($"[Video] {entry.Camera.Name}: stream URL no longer opens; allocating a fresh one");
-        _ = SwitchAsync(entry, quality, gen);
+        Log.Line($"[Video] {entry.Camera.Name}: stream URL no longer delivers; allocating a fresh one");
+        _ = SwitchInTurn(entry, quality, gen, TimeSpan.Zero);
     }
 
     /// <summary>
@@ -403,7 +517,8 @@ public sealed class VideoStreamCoordinator : IDisposable
     /// What is wanted may have changed while the request was under way: the
     /// retry is for what is wanted now, as nothing else would ask for it.
     /// </summary>
-    private void ScheduleRetry(Entry entry, string failed)
+    /// <returns>False if the site is held, so that <see cref="Resume"/> has to start the stream.</returns>
+    private bool ScheduleRetry(Entry entry, string failed)
     {
         TimeSpan delay;
         bool playsOn;
@@ -411,9 +526,10 @@ public sealed class VideoStreamCoordinator : IDisposable
         int gen;
         lock (_lock)
         {
-            if (Wanted(entry) is not { } wanted) return; // nobody is watching any more
+            if (Wanted(entry) is not { } wanted) return true; // nobody is watching any more
+            if (IsHeld(entry.Camera)) return false;
             // Back to what is playing: nothing left to ask for.
-            if (wanted != failed && entry.ActiveQuality != null && entry.RequestedQuality == wanted) return;
+            if (wanted != failed && entry.ActiveQuality != null && entry.RequestedQuality == wanted) return true;
             want = wanted;
             gen = ++entry.Generation; // replaces whatever was scheduled meanwhile
             playsOn = entry.ActiveQuality != null;
@@ -422,7 +538,8 @@ public sealed class VideoStreamCoordinator : IDisposable
         }
         if (!playsOn) entry.Client.ReportFailure();
         Log.Line($"[Video] allocation failed for {entry.Camera.Name}; retrying in {delay.TotalSeconds:0.#}s");
-        _ = SwitchLater(entry, want, gen, delay);
+        _ = SwitchInTurn(entry, want, gen, delay);
+        return true;
     }
 
     private void ReleaseAllocation(Entry entry)
